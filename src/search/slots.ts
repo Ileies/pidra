@@ -7,7 +7,7 @@ import { rankTopicImportance } from "../pipeline/topic-lifecycle";
 import { braveSearch, type BraveResult } from "./brave";
 import { extractJson } from "../ai/openai";
 import { recordLoads } from "../notes/loads";
-import { ownerUserId } from "../db/owner";
+import type { TenantId } from "../db/tenant-id";
 import { notesForItem, selectStepNotes } from "../notes/select";
 import type { activeTopics } from "../db";
 
@@ -59,8 +59,8 @@ async function runSlot1(
 }
 
 // Slot 3: self/project reputation monitoring (rotating through notes with scope="search")
-async function runSlot3(runDate: string): Promise<WebSearchResult | null> {
-  const searchTargets = notesForItem(await selectStepNotes(ownerUserId(), "search", runDate));
+async function runSlot3(user: TenantId, runDate: string): Promise<WebSearchResult | null> {
+  const searchTargets = notesForItem(await selectStepNotes(user, "search", runDate));
 
   if (searchTargets.length === 0) return null;
 
@@ -69,7 +69,7 @@ async function runSlot3(runDate: string): Promise<WebSearchResult | null> {
   const dayOfYear = Math.floor((day.getTime() - Date.UTC(day.getUTCFullYear(), 0, 0)) / DAY_MS);
   const picked = searchTargets[dayOfYear % searchTargets.length];
   const target = picked.content;
-  await recordLoads(ownerUserId(), "search", runDate, [picked]);
+  await recordLoads(user,"search", runDate, [picked]);
   const query = `"${target}"`;
 
   const { results } = await braveSearch(query, 5);
@@ -78,12 +78,13 @@ async function runSlot3(runDate: string): Promise<WebSearchResult | null> {
 
 /** Never throws: a failed slot is logged and skipped, so the result has 0 to 3 entries. */
 export async function runAllSlots(
+  user: TenantId,
   topics: (typeof activeTopics.$inferSelect)[],
   runDate: string,
 ): Promise<WebSearchResult[]> {
   const [slot1, slot3] = await Promise.allSettled([
     runSlot1(topics, runDate),
-    runSlot3(runDate),
+    runSlot3(user, runDate),
   ]);
 
   const results: WebSearchResult[] = [];

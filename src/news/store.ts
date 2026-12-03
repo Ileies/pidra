@@ -5,7 +5,6 @@ import { extractions, rawItems } from "../db";
 import type { TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
 import { selectNotes } from "../notes/select";
-import { ownerUserId } from "../db/owner";
 import { DESKS, NEWS_SOURCE_TYPE, deskMessageId, deskSource, type Desk, type DeskId, type NewsWindow } from "./config";
 import type { SearchEvidence } from "./research";
 import { storyFromStored, toExtraction, type Candidate, type DeskStory, type NewsExtraction } from "./validate";
@@ -77,8 +76,8 @@ export async function lastScanEnd(user: TenantId, runDate: string): Promise<Date
  * The contents of the live `intel` notes (expired and deleted ones skipped). Callers treat index 0
  * as the first priority, so the order is oldest note first (`id` breaks ties for a stable order).
  */
-export async function priorities(runDate: string): Promise<string[]> {
-  return (await selectNotes(ownerUserId(), "news", runDate)).map((r) => r.content);
+export async function priorities(user: TenantId, runDate: string): Promise<string[]> {
+  return (await selectNotes(user, "news", runDate)).map((r) => r.content);
 }
 
 export interface ReusedDesks {

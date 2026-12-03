@@ -4,7 +4,6 @@ import type { Skill } from "../src/skills/loader";
 import { dailyReports, extractions, rawItems } from "../src/db/schema";
 import { withPipelineUser } from "../src/db/tenant";
 import { searchReports, tokenize } from "../src/context/lookup";
-import { ownerUserId } from "../src/db/owner";
 import { isLocalDate } from "../src/util/time";
 
 const SECTIONS = ["full", "summary", "sources"] as const;
@@ -65,7 +64,7 @@ const skill: Skill = {
 
     const query = params.query ? String(params.query).trim() : "";
     if (query) {
-      const hits = await searchReports(ownerUserId(), query, { from, to, limit: clampInt(params.limit, 5, 1, MAX_LIMIT) });
+      const hits = await searchReports(user, query, { from, to, limit: clampInt(params.limit, 5, 1, MAX_LIMIT) });
       if (hits.length === 0) {
         const range = from || to ? ` between ${from ?? "the start"} and ${to ?? "today"}` : "";
         return `No briefing${range} contains all of: ${tokenize(query).join(", ")}. Try fewer or shorter words${range ? " or a wider date range" : ""}.`;

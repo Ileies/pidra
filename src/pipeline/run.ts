@@ -114,7 +114,7 @@ async function executePipeline(user: TenantId, date: string, run: { id: string }
       // stories are checked and stored already, so they are written out as they stand.
       tolerant(
         "phase5-news",
-        () => runNewsSection(ctx, date),
+        () => runNewsSection(user, ctx, date),
         () => ({ text: renderNewsFallback(newsItemsOf(ctx.newsItems), ctx.newsDesk.home), tokensIn: 0, tokensOut: 0, aiCalls: 0 }),
         editorErrors,
         "[Phase 5] News editor failed, writing the section from the stories directly:",
@@ -122,7 +122,7 @@ async function executePipeline(user: TenantId, date: string, run: { id: string }
       runQuestionGate(user, ctx, date, questionErrors),
       tolerantQuickActions(user, ctx, date, actionErrors),
     ]);
-    const s2 = await withRetry("phase5-section2", () => runSection2(ctx, date, gate.answers));
+    const s2 = await withRetry("phase5-section2", () => runSection2(user, ctx, date, gate.answers));
 
     const synthesis = {
       section1: s1.text,

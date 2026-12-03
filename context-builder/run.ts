@@ -71,7 +71,7 @@ export async function runContextBuilder(user: TenantId, options: ContextBuilderO
   if (seedOnly) return seedOnlyRun(user);
 
   const memoryWatchdog = startMemoryWatchdog();
-  const config = await loadConfig();
+  const config = await loadConfig(user);
 
   const today = utcDay();
   const runId = `cb-${today}-${Date.now()}`;

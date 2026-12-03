@@ -17,7 +17,6 @@
 import { errMessage } from "../util/text";
 import type { TenantId } from "../db/tenant-id";
 import { activePrompt } from "../ai/active-prompts";
-import { ownerUserId } from "../db/owner";
 import { DeskResearchError, researchDesk, type UsageTotals } from "./research";
 import { loadLongTermContext, type LongTermContext } from "../pipeline/long-term-context";
 import { span } from "../util/trace";
@@ -123,8 +122,8 @@ function deskPayload(desk: Desk, inputs: DeskInputs): Record<string, unknown> {
   }
 }
 
-async function research(desk: Desk, inputs: DeskInputs): Promise<DeskAnswer> {
-  const prompt = await activePrompt(ownerUserId(), desk.section);
+async function research(user: TenantId, desk: Desk, inputs: DeskInputs): Promise<DeskAnswer> {
+  const prompt = await activePrompt(user, desk.section);
   const started = Date.now();
   const result = await researchDesk(desk, prompt.text, deskPayload(desk, inputs), inputs.window, inputs.home);
   return {
@@ -197,7 +196,7 @@ export async function runNewsDesk(
   const [reported, ltc, notesList] = await Promise.all([
     recentlyTold(user, runDate),
     toRun.some((desk) => desk.id === "field" || desk.id === "beat") ? loadContext() : Promise.resolve(null),
-    priorities(runDate),
+    priorities(user, runDate),
   ]);
   const inputs: DeskInputs = {
     window,
@@ -213,7 +212,7 @@ export async function runNewsDesk(
     (reused.length ? `, reusing ${reused.map((d) => d.id).join(", ")} from an earlier run today` : ""),
   );
 
-  const settled = await Promise.allSettled(toRun.map((desk) => span(`news:${desk.id}`, () => research(desk, inputs))));
+  const settled = await Promise.allSettled(toRun.map((desk) => span(`news:${desk.id}`, () => research(user, desk, inputs))));
 
   const candidates: Candidate[] = [...earlier.candidates];
   for (const desk of reused) {
@@ -250,7 +249,7 @@ export async function runNewsDesk(
 
   // After the word-overlap checks, which are certain but narrow: the judge catches the same event
   // in other words or from another outlet, today and on any of the last two weeks.
-  await span("news:repeat-judge", () => judgeRepeats(candidates, inputs.reported, outcome));
+  await span("news:repeat-judge", () => judgeRepeats(user, candidates, inputs.reported, outcome));
 
   if (dryRun) {
     outcome.preview = answers.flatMap(({ answer, candidates: own }) =>
@@ -275,7 +274,7 @@ export async function runNewsDesk(
     );
   }
 
-  if (!dryRun) await span("news:jev-shadow", () => shadowNewsJev(candidates, inputs.reported));
+  if (!dryRun) await span("news:jev-shadow", () => shadowNewsJev(user, candidates, inputs.reported));
 
   // In DESKS order, so logs and anything that lists the desks read the same every day.
   outcome.desks.sort((a, b) => DESKS.findIndex((d) => d.id === a.desk) - DESKS.findIndex((d) => d.id === b.desk));

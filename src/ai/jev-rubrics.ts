@@ -5,7 +5,7 @@
  */
 import { baseline, type PromptSection } from "./prompt-catalog";
 import { resolveActivePrompts } from "./active-prompts";
-import { ownerUserId } from "../db/owner";
+import type { TenantId } from "../db/tenant-id";
 
 export type JevRubricSection = Extract<PromptSection, `jev_${string}`>;
 
@@ -33,8 +33,8 @@ export function parseJevRubric(text: string): Pick<JevRubric, "question" | "crit
   return { question: question.trim(), criteria: criteria.map((level) => (level as string).trim()) };
 }
 
-export async function activeJevRubric(section: JevRubricSection): Promise<JevRubric> {
-  const effective = (await resolveActivePrompts(ownerUserId()))[section];
+export async function activeJevRubric(user: TenantId, section: JevRubricSection): Promise<JevRubric> {
+  const effective = (await resolveActivePrompts(user))[section];
   const parsed = parseJevRubric(effective.text);
   if (parsed) return { ...parsed, rubricVersion: effective.source === "db" ? `v${effective.version}` : "code" };
   console.warn(`[jev] ${section} v${effective.version} does not parse as a rubric, using the code baseline`);

@@ -1,7 +1,6 @@
 import { isUuid } from "../src/util/ids";
 import type { Skill } from "../src/skills/loader";
 import { revertCorrection } from "../src/context/corrections";
-import { ownerUserId } from "../src/db/owner";
 
 const skill: Skill = {
   name: "revert_context_revision",
@@ -13,10 +12,10 @@ const skill: Skill = {
   parameters: {
     correction_id: { type: "string", required: true, description: "UUID of the correction to revert" },
   },
-  execute: async (params) => {
+  execute: async (params, { user }) => {
     const id = String(params.correction_id ?? "").trim();
     if (!isUuid(id)) throw new Error("correction_id must be a UUID");
-    return revertCorrection(ownerUserId(), id);
+    return revertCorrection(user, id);
   },
 };
 

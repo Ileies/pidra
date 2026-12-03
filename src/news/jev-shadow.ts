@@ -7,7 +7,7 @@
 import { activeJevRubric, type JevRubricSection } from "../ai/jev-rubrics";
 import { modeFor, runJevDecision, type JevTask } from "../ai/jev";
 import { recordJevDecision } from "../ai/jev-ledger";
-import { ownerUserId } from "../db/owner";
+import type { TenantId } from "../db/tenant-id";
 import { currentRunId } from "../util/trace";
 import { errMessage } from "../util/text";
 import type { EntryType, Fetch } from "@typesafe-ai/sdk";
@@ -36,6 +36,7 @@ export function storyKey(desk: string, story: DeskStory): string {
 interface Transport { fetch?: Fetch }
 
 async function shadowTask(
+  user: TenantId,
   task: JevTask & ("news_impact" | "news_novelty"),
   section: JevRubricSection,
   question: string,
@@ -45,7 +46,7 @@ async function shadowTask(
   transport?: Transport,
 ): Promise<number> {
   if (modeFor(task) === "off" || eligible.length === 0) return 0;
-  const rubric = await activeJevRubric(section);
+  const rubric = await activeJevRubric(user, section);
   const results = await Promise.all(eligible.map(async ({ desk, story }) => {
     const state = stateOf(story);
     const result = await runJevDecision({
@@ -55,7 +56,7 @@ async function shadowTask(
       ...(transport?.fetch ? { fetch: transport.fetch } : {}),
       questions: { [question]: { type: "score", instructions: rubric.question, criteria: rubric.criteria as [string, string, ...string[]] } },
     });
-    return recordJevDecision(ownerUserId(), result, { runId, subjectKey: storyKey(desk, story), state });
+    return recordJevDecision(user, result, { runId, subjectKey: storyKey(desk, story), state });
   }));
   return results.filter(Boolean).length;
 }
@@ -65,12 +66,12 @@ async function shadowTask(
  * Never throws: a failed call is a ledger row, a failed ledger write is a warning. Returns the number
  * of decisions recorded. `transport` is for synthetic tests only.
  */
-export async function shadowNewsJev(candidates: Candidate[], reported: ReportedStory[], transport?: Transport): Promise<number> {
+export async function shadowNewsJev(user: TenantId, candidates: Candidate[], reported: ReportedStory[], transport?: Transport): Promise<number> {
   const runId = currentRunId();
   if (!runId) return 0;
   const eligible = candidates.filter((c) => !c.stored && !heldBack(c.validation));
-  const run = (task: Parameters<typeof shadowTask>[0], section: JevRubricSection, question: string, stateOf: (story: DeskStory) => EntryType) =>
-    shadowTask(task, section, question, eligible, stateOf, runId, transport).catch((error) => {
+  const run = (task: Parameters<typeof shadowTask>[1], section: JevRubricSection, question: string, stateOf: (story: DeskStory) => EntryType) =>
+    shadowTask(user, task, section, question, eligible, stateOf, runId, transport).catch((error) => {
       console.warn(`[News] Jev shadow ${task} failed: ${errMessage(error)}`);
       return 0;
     });

@@ -1,6 +1,5 @@
 import type { Skill } from "../src/skills/loader";
 import { searchContext, documentOutline } from "../src/context/lookup";
-import { ownerUserId } from "../src/db/owner";
 
 const skill: Skill = {
   name: "read_context",
@@ -17,7 +16,7 @@ const skill: Skill = {
     excerpt_chars: { type: "number", required: false, description: "How much of each document section to return, 100 to 5000 characters. Default: 700. Raise it to read a section in full" },
     include_removed: { type: "boolean", required: false, description: "Also list contacts that were removed (marked REMOVED). Default: false" },
   },
-  execute: async (params) => {
+  execute: async (params, { user }) => {
     const query = String(params.query ?? "").trim();
     if (!query) throw new Error("query is required");
 
@@ -35,14 +34,14 @@ const skill: Skill = {
     const includeRemoved = flag === true || String(flag).trim().toLowerCase() === "true";
 
     if (query.toLowerCase() === "outline") {
-      const headings = await documentOutline(ownerUserId());
+      const headings = await documentOutline(user);
       return headings.length > 0
         ? `Context document headings:\n${headings.map((h) => `- ${h}`).join("\n")}`
         : "No context document available.";
     }
 
     const kind = kindParam;
-    const hits = await searchContext(ownerUserId(), query, kind, {
+    const hits = await searchContext(user, query, kind, {
       limit: optionalNumber(params.limit, "limit"),
       excerptChars: optionalNumber(params.excerpt_chars, "excerpt_chars"),
       includeRemoved,

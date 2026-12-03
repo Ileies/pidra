@@ -6,7 +6,6 @@ import { extractions, activeTopics, sourceQuality, contacts, notes, rawItems } f
 import type { TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
 import { selectNotes, selectNotesForItems, type NoteItem } from "../notes/select";
-import { ownerUserId } from "../db/owner";
 import { eq, and, isNull, inArray } from "drizzle-orm";
 import type { CalendarEvent, TodoItem } from "../ingest/google";
 import { runAllSlots, type WebSearchResult } from "../search/slots";
@@ -93,7 +92,7 @@ export async function runPhase3(
     withPipelineUser(user, (tx) => tx.select({ rawContent: rawItems.rawContent })
       .from(rawItems)
       .where(and(eq(rawItems.userId, user), eq(rawItems.runDate, runDate), eq(rawItems.sourceType, "todo")))),
-    span("phase3-websearch", () => runAllSlots(topicsResult, runDate)).catch((err) => {
+    span("phase3-websearch", () => runAllSlots(user, topicsResult, runDate)).catch((err) => {
       console.warn("[Phase 3] Web search failed, continuing without:", err);
       return [] as WebSearchResult[];
     }),
@@ -116,7 +115,7 @@ export async function runPhase3(
   // Section 1's notes need the items it will receive: a note targeted at a name, sender or keyword
   // loads when it matches at least one of them, so it is selected here and not with the others.
   const notesIntel = await selectNotesForItems(
-    ownerUserId(),
+    user,
     "section1",
     runDate,
     newsletterItems.slice(0, SECTION1_CAPACITY).map(itemForNotes),

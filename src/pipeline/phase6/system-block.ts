@@ -9,7 +9,6 @@ import type { TenantId } from "../../db/tenant-id";
 import { withPipelineUser } from "../../db/tenant";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { createNote } from "../../notes/store";
-import { ownerUserId } from "../../db/owner";
 import { validateNewContacts } from "../contact-suggestions";
 import { processSkillSuggestions } from "./skill-suggestions";
 import { TOPIC_ACTIVE_CAP, isMoreValuable, normalizeTopicImportance, rankTopicImportance, weakestActiveTopic } from "../topic-lifecycle";
@@ -201,7 +200,7 @@ export async function applySection2SystemBlock(user: TenantId, s2System: Section
     // Through the store, so a pipeline-written note is editable and reversible like any other.
     // A malformed one is skipped rather than allowed to fail the step.
     try {
-      await createNote(ownerUserId(), { content: note.content as string, scope: typeof note.scope === "string" ? note.scope : "global" }, { by: "system" });
+      await createNote(user,{ content: note.content as string, scope: typeof note.scope === "string" ? note.scope : "global" }, { by: "system" });
     } catch (err) {
       console.warn(`[Phase 6] Skipped a note from the SYSTEM block: ${errMessage(err)}`);
     }

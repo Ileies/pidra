@@ -11,7 +11,6 @@ import type { TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
 import { selectNotes } from "../notes/select";
 import { activePrompt } from "../ai/active-prompts";
-import { ownerUserId } from "../db/owner";
 import { extractJson, usageTally } from "../ai/openai";
 import { formatForPrompt } from "../context/corrections";
 import { loadLongTermContext, type LongTermContext } from "../pipeline/long-term-context";
@@ -158,7 +157,7 @@ export async function reconcileQueue(
     long_term_context: longTermContext.personalSections || null,
   };
 
-  const prompt = await activePrompt(ownerUserId(), "questions");
+  const prompt = await activePrompt(user,"questions");
   const usage = usageTally();
   const answer = await extractJson<ModelAnswer>(prompt.text, JSON.stringify(payload), {
     schema: SCHEMA,

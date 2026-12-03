@@ -19,8 +19,8 @@ await su`insert into users (id, email) values (${other}, 'other@example.test')`;
 const store = {
   persist: (...args: Parameters<typeof rawStore.persist> extends [unknown, ...infer R] ? R : never) => rawStore.persist(owner, ...args),
   lastScanEnd: (day: string) => rawStore.lastScanEnd(owner, day),
+  priorities: (day: string) => rawStore.priorities(owner, day),
   loadReusedDesks: (desks: Parameters<typeof rawStore.loadReusedDesks>[1], day: string) => rawStore.loadReusedDesks(owner, desks, day),
-  priorities: rawStore.priorities,
 };
 const { DESKS, NEWS_SOURCE_TYPE, deskMessageId } = await import("../src/news/config");
 

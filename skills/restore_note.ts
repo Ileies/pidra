@@ -1,6 +1,5 @@
 import { provenanceOf, type Skill } from "../src/skills/loader";
 import { restoreNote } from "../src/notes/store";
-import { ownerUserId } from "../src/db/owner";
 
 const skill: Skill = {
   name: "restore_note",
@@ -12,7 +11,7 @@ const skill: Skill = {
     note_id: { type: "string", required: true, description: "UUID of the deleted note to restore" },
   },
   execute: async (params, ctx) => {
-    const note = await restoreNote(ownerUserId(), String(params.note_id ?? ""), provenanceOf(ctx));
+    const note = await restoreNote(ctx.user,String(params.note_id ?? ""), provenanceOf(ctx));
     return `Note ${note.id} restored (scope: ${note.scope})`;
   },
 };

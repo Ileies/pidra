@@ -6,7 +6,7 @@
  * Fails open: without a verdict a story is kept, as before the judge existed.
  */
 import { activePrompt } from "../ai/active-prompts";
-import { ownerUserId } from "../db/owner";
+import type { TenantId } from "../db/tenant-id";
 import { extractJson } from "../ai/openai";
 import { errMessage, squash } from "../util/text";
 import { demoteUnlinkedUpdates, heldBack, keepOrder, type Candidate, type ReportedStory } from "./validate";
@@ -96,11 +96,11 @@ function payload(pool: Candidate[], told: ReportedStory[]): string {
  * held back. Makes no call when no fresh story is in play, or when there is nothing to compare it
  * with. Never throws.
  */
-export async function judgeRepeats(candidates: Candidate[], told: ReportedStory[], usage: JudgeUsage): Promise<number> {
+export async function judgeRepeats(user: TenantId, candidates: Candidate[], told: ReportedStory[], usage: JudgeUsage): Promise<number> {
   const pool = candidates.filter(inPlay);
   if (!pool.some((c) => !c.stored) || (told.length === 0 && pool.length < 2)) return 0;
   try {
-    const prompt = await activePrompt(ownerUserId(), "news_dedup");
+    const prompt = await activePrompt(user, "news_dedup");
     usage.aiCalls++;
     const judgement = await extractJson<Judgement>(prompt.text, payload(pool, told), {
       schema: REPEAT_SCHEMA, maxOutputTokens: 6000, reasoningEffort: "medium",

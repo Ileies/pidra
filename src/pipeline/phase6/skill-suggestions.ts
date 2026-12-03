@@ -3,7 +3,6 @@ import type { TenantId } from "../../db/tenant-id";
 import { withPipelineUser } from "../../db/tenant";
 import { getSkill } from "../../skills/loader";
 import { executeSkill } from "../../skills/execute";
-import { ownerUserId } from "../../db/owner";
 
 export async function processSkillSuggestions(
   user: TenantId,
@@ -22,7 +21,7 @@ export async function processSkillSuggestions(
       // Through the shared choke point, which owns the audit row and the risk gating. Only `low`
       // reaches it: a medium-risk skill must not auto-run off a model suggestion, which is why
       // the branch below still just logs one for review.
-      const outcome = await executeSkill(ownerUserId(), skill.name, suggestion.parameters, triggeredBy, { runDate });
+      const outcome = await executeSkill(user,skill.name, suggestion.parameters, triggeredBy, { runDate });
       if (outcome.status === "executed") {
         console.log(`[Phase 6] Skill executed: ${skill.name} - ${outcome.message.slice(0, 80)}`);
       } else {

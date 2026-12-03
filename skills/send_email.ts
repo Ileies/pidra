@@ -1,6 +1,5 @@
 import type { Skill } from "../src/skills/loader";
 import { loadEmailAccounts, smtpHost } from "../src/config/email-accounts";
-import { ownerUserId } from "../src/db/owner";
 import nodemailer from "nodemailer";
 import type SMTPTransport from "nodemailer/lib/smtp-transport";
 import { MAIL_OPTION_PARAMS, describeOptions, mailFields, parseMailOptions } from "../src/skills/mail-options";
@@ -21,7 +20,7 @@ const skill: Skill = {
     body: { type: "string", required: true, description: "Email body (plain text, or HTML when html is true)" },
     ...MAIL_OPTION_PARAMS,
   },
-  execute: async (params) => {
+  execute: async (params, { user }) => {
     const to = String(params.to ?? "").trim();
     const subject = String(params.subject ?? "").trim();
     const body = String(params.body ?? "").trim();
@@ -34,7 +33,7 @@ const skill: Skill = {
     let transportOptions: SMTPTransport.Options;
 
     if (key) {
-      const accounts = await loadEmailAccounts(ownerUserId());
+      const accounts = await loadEmailAccounts(user);
       const account = findSenderAccount(accounts, key);
       if (!account) {
         const available = accounts.flatMap((a) => [a.user, ...(a.aliases ?? [])]).join(", ");

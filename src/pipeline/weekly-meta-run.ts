@@ -7,7 +7,6 @@ import { dailyReports, feedbackEvents, activeTopics, sourceQuality } from "../db
 import type { TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
 import { createNote } from "../notes/store";
-import { ownerUserId } from "../db/owner";
 import { PROPOSAL_PREFIX } from "../notes/select";
 import { and, gte, lte, eq, sql as drizzleSql, desc, count, type SQL } from "drizzle-orm";
 import { PROMPT_SECTIONS, resolveActivePrompts } from "../ai/active-prompts";
@@ -103,11 +102,11 @@ async function computeWeeklyAnalytics(user: TenantId, weekStart: string): Promis
   };
 }
 
-async function generatePromptDiff(analytics: WeeklyAnalytics): Promise<string | null> {
+async function generatePromptDiff(user: TenantId, analytics: WeeklyAnalytics): Promise<string | null> {
   // The effective prompts, not just the rows in `prompt_versions`. The table is empty until the
   // first version is approved, and reviewing nothing was the wrong answer for that state: the
   // baselines in the code are what the week actually ran on.
-  const effective = await resolveActivePrompts(ownerUserId());
+  const effective = await resolveActivePrompts(user);
 
   const analyticsText = `
 Weekly PIDRA Analytics (${analytics.weekStart} to ${analytics.weekEnd}):
@@ -152,10 +151,10 @@ export async function runWeeklyMetaRun(user: TenantId): Promise<void> {
 
   console.log(`[meta-run] ${analytics.runsCompleted} runs | +${analytics.feedbackPlus}/-${analytics.feedbackMinus} feedback`);
 
-  const diff = await generatePromptDiff(analytics);
+  const diff = await generatePromptDiff(user, analytics);
 
   if (diff) {
-    await createNote(ownerUserId(), { content: `${PROPOSAL_PREFIX} (${analytics.weekStart}):\n\n${diff}`, scope: "global" }, { by: "system" });
+    await createNote(user,{ content: `${PROPOSAL_PREFIX} (${analytics.weekStart}):\n\n${diff}`, scope: "global" }, { by: "system" });
     console.log(`[meta-run] Prompt diff saved to notes`);
   } else {
     console.log(`[meta-run] No prompt changes suggested`);

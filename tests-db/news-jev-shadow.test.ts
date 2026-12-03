@@ -6,7 +6,9 @@ import type { TenantId } from "../src/db/tenant-id";
 
 const database = await useTestDatabase();
 const { db, jevDecisions, pipelineRuns } = await import("../src/db");
-const { shadowNewsJev, PRIOR_HEADLINE_LIMIT } = await import("../src/news/jev-shadow");
+const { shadowNewsJev: shadowFor, PRIOR_HEADLINE_LIMIT } = await import("../src/news/jev-shadow");
+const shadowNewsJev = (...args: Parameters<typeof shadowFor> extends [unknown, ...infer R] ? R : never) =>
+  shadowFor(BRIDGE_OWNER_ID as TenantId, ...args);
 const { traceRun } = await import("../src/util/trace");
 const { JEV_MODEL } = await import("../src/ai/jev");
 

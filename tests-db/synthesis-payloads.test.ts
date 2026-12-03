@@ -29,8 +29,10 @@ await useAppConnection(database, {
   notes: ["SELECT"], note_loads: ["SELECT", "INSERT"],
 });
 const synthesis = await import("../src/pipeline/phase5-synthesis");
-const { runSection2, runNewsSection } = synthesis;
 const owner = requireTenantId(BRIDGE_OWNER_ID);
+const runSection2 = (ctx: Parameters<typeof synthesis.runSection2>[1], day: string, answers?: Parameters<typeof synthesis.runSection2>[3]) =>
+  synthesis.runSection2(owner, ctx, day, answers);
+const runNewsSection = (ctx: Parameters<typeof synthesis.runNewsSection>[1], day: string) => synthesis.runNewsSection(owner, ctx, day);
 const other = requireTenantId(crypto.randomUUID());
 const su = superuserSql(database);
 await su`insert into users (id, email) values (${other}, 'other@example.test')`;

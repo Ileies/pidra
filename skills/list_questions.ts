@@ -1,6 +1,5 @@
 import type { Skill } from "../src/skills/loader";
 import { listQuestions, QUESTION_KINDS, QUESTION_STATUSES } from "../src/questions/store";
-import { ownerUserId } from "../src/db/owner";
 
 const skill: Skill = {
   name: "list_questions",
@@ -15,11 +14,11 @@ const skill: Skill = {
     query: { type: "string", required: false, description: "Only questions whose text or answer contains this. Default: no filter" },
     limit: { type: "number", required: false, description: "How many to return, 1 to 200. Default: 100" },
   },
-  execute: async (params) => {
+  execute: async (params, { user }) => {
     const limit = Math.min(Math.max(Math.trunc(Number(params.limit ?? 100)) || 100, 1), 200);
     const status = params.status ? String(params.status).trim().toLowerCase() : "open";
 
-    const rows = await listQuestions(ownerUserId(), {
+    const rows = await listQuestions(user, {
       status,
       kind: params.kind ? String(params.kind) : undefined,
       query: params.query ? String(params.query) : undefined,

@@ -2,7 +2,7 @@
 // was already told (earlier reports and today's News section) before synthesis sees them, using the
 // news desks' `news_dedup` prompt and schema. Called by `phase5-synthesis.ts`.
 import { activePrompt } from "../ai/active-prompts";
-import { ownerUserId } from "../db/owner";
+import type { TenantId } from "../db/tenant-id";
 import { extractJson } from "../ai/openai";
 import { REPEAT_SCHEMA, type Judgement } from "../news/judge";
 import type { ReportedStory } from "../news/validate";
@@ -46,6 +46,7 @@ export function readJudgement(items: { id: string }[], told: ReportedStory[], ju
  * then runs on every item, as before the judge existed. Never throws.
  */
 export async function judgeSection1Repeats(
+  user: TenantId,
   items: ExtractionWithSource[],
   told: ReportedStory[],
   usage: { tokensIn: number; tokensOut: number },
@@ -59,7 +60,7 @@ export async function judgeSection1Repeats(
     told: told.map((t, i) => ({ id: `t${i + 1}`, date: t.date, headline: t.headline, ...(t.summary ? { summary: t.summary } : {}) })),
   });
   try {
-    const prompt = await activePrompt(ownerUserId(), "news_dedup");
+    const prompt = await activePrompt(user,"news_dedup");
     const judgement = await extractJson<Judgement>(prompt.text, payload, {
       schema: REPEAT_SCHEMA, maxOutputTokens: 6000, reasoningEffort: "medium",
       onUsage: (input, output) => { usage.tokensIn += input; usage.tokensOut += output; },

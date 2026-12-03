@@ -1,6 +1,5 @@
 import { provenanceOf, type Skill } from "../src/skills/loader";
 import { getNote, softDeleteNote } from "../src/notes/store";
-import { ownerUserId } from "../src/db/owner";
 
 /**
  * A soft delete: the note leaves the briefing payload immediately, the previous state is kept in
@@ -26,13 +25,13 @@ const skill: Skill = {
     const noteId = String(params.note_id ?? "");
     const guard = String(params.must_contain ?? "").trim().toLowerCase();
     if (guard) {
-      const current = await getNote(ownerUserId(), noteId);
+      const current = await getNote(ctx.user, noteId);
       if (!current) throw new Error(`note ${noteId} not found`);
       if (!current.content.toLowerCase().includes(guard)) {
         throw new Error(`note ${noteId} does not contain "${params.must_contain}", so nothing was deleted. Run list_notes to find the right note`);
       }
     }
-    const note = await softDeleteNote(ownerUserId(), noteId, provenanceOf(ctx));
+    const note = await softDeleteNote(ctx.user, noteId, provenanceOf(ctx));
     return `Note ${note.id} deleted (reversible with restore_note)`;
   },
 };

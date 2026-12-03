@@ -4,7 +4,6 @@
 // `run.ts`. The prompts are the active versions (`activePrompt`), not imported constants. The
 // section outputs must keep the heading shape `report-json.ts` parses.
 import { activePrompt, type PromptSection } from "../ai/active-prompts";
-import { ownerUserId } from "../db/owner";
 import { synthesize, type CallOptions } from "../ai/openai";
 import type { ContextPayload } from "./phase3-context";
 import type { ExtractionWithSource } from "./gate-items";
@@ -62,12 +61,13 @@ function todaysNews(ctx: ContextPayload, runDate: string): ReportedStory[] {
 // The prompt is resolved here rather than imported, so activating a version on /prompts takes
 // effect on the next run without a deploy. `activePrompt` falls back to the code constant.
 async function synthesizeSection(
+  user: TenantId,
   name: string,
   section: PromptSection,
   payload: string,
   opts: CallOptions = {},
 ) {
-  const prompt = await activePrompt(ownerUserId(), section);
+  const prompt = await activePrompt(user, section);
   const label = prompt.source === "db" ? `prompt v${prompt.version}` : "code prompt";
   console.log(`[Phase 5] ${name} synthesis starting (${label})`);
   const result = await synthesize(prompt.text, payload, opts);
@@ -83,10 +83,10 @@ export async function runSection1(user: TenantId, ctx: ContextPayload, runDate: 
   const selected = ctx.newsletterItems.slice(0, SECTION1_CAPACITY);
   const told = await alreadyTold(user, runDate);
   const judgeUsage = { tokensIn: 0, tokensOut: 0 };
-  const verdict = await judgeSection1Repeats(selected, [...told, ...todaysNews(ctx, runDate)], judgeUsage);
+  const verdict = await judgeSection1Repeats(user, selected, [...told, ...todaysNews(ctx, runDate)], judgeUsage);
   const sent = verdict ? selected.filter((i) => !verdict.repeats.has(i.extraction.id)) : selected;
   const payload = buildSection1Payload(ctx, runDate, sent, told, verdict);
-  const result = await synthesizeSection("Section 1", "section1", payload, BRIEFING_SECTION_OPTS);
+  const result = await synthesizeSection(user, "Section 1","section1", payload, BRIEFING_SECTION_OPTS);
   const mark = async (items: ExtractionWithSource[], handoff: string) => {
     if (items.length === 0) return;
     await withPipelineUser(user, (tx) => tx.update(extractions)
@@ -98,8 +98,8 @@ export async function runSection1(user: TenantId, ctx: ContextPayload, runDate: 
   return { ...result, tokensIn: result.tokensIn + judgeUsage.tokensIn, tokensOut: result.tokensOut + judgeUsage.tokensOut };
 }
 
-export function runSection2(ctx: ContextPayload, runDate: string, questionAnswers: QuestionAnswer[] = []) {
-  return synthesizeSection("Section 2", "section2", buildSection2Payload(ctx, runDate, questionAnswers), BRIEFING_SECTION_OPTS);
+export function runSection2(user: TenantId, ctx: ContextPayload, runDate: string, questionAnswers: QuestionAnswer[] = []) {
+  return synthesizeSection(user, "Section 2","section2", buildSection2Payload(ctx, runDate, questionAnswers), BRIEFING_SECTION_OPTS);
 }
 
 /**
@@ -107,7 +107,7 @@ export function runSection2(ctx: ContextPayload, runDate: string, questionAnswer
  * section, and makes no call, on a day with no stories - the desks were off, or all of them failed,
  * which the report says above the briefing rather than in an empty heading.
  */
-export async function runNewsSection(ctx: ContextPayload, runDate: string) {
+export async function runNewsSection(user: TenantId, ctx: ContextPayload, runDate: string) {
   const items = newsItemsOf(ctx.newsItems);
   if (items.length === 0) return { text: "", tokensIn: 0, tokensOut: 0, aiCalls: 0 };
 
@@ -115,10 +115,10 @@ export async function runNewsSection(ctx: ContextPayload, runDate: string) {
     items,
     ctx.newsDesk.home,
     // The `news` step reads intel notes only, so the weekly meta-run's proposals never get here.
-    (await selectNotes(ownerUserId(), "news", runDate)).map((n) => n.content),
+    (await selectNotes(user, "news", runDate)).map((n) => n.content),
     runDate,
   );
 
-  const result = await synthesizeSection("News", "news", payload, BRIEFING_SECTION_OPTS);
+  const result = await synthesizeSection(user, "News","news", payload, BRIEFING_SECTION_OPTS);
   return { text: finishNewsSection(result.text, refs, ctx.newsDesk.home), tokensIn: result.tokensIn, tokensOut: result.tokensOut, aiCalls: 1 };
 }

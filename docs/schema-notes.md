@@ -12,6 +12,8 @@ The schema is split by concern and re-exported from `src/db/schema/index.ts`, so
 - `auth.ts`: `auth_credentials`, `auth_pin`, `auth_sessions`
 - `config.ts`: `prompt_versions`, `disabled_skills`, `enabled_skills`, `skill_executions`, `user_settings`, `email_accounts`, `newsletter_sender_rules`, `rss_feeds`
 
+Also `tenancy.ts` (`users`), `jobs.ts` and `usage.ts` (account-private briefing jobs, run provider attempts and usage metering) and `audio.ts`, staged with the multi-user groundwork (see "Tenancy (staged)" below).
+
 Each table has one writer module; don't add a second writer. Tables described below as append-only (`question_events`, `note_revisions`, `context_corrections`) are never updated or deleted by regular code.
 
 ## Shared configs - don't duplicate
@@ -26,6 +28,16 @@ Each table has one writer module; don't add a second writer. Tables described be
   - `raw_items`, `extractions`, `feedback_events`, `ingest_drops` and `daily_reports` are kept on purpose, so past reports and provenance do not change. Because a source's lifetime stats and delivery list are computed from them by source name, a re-created source's detail page shows its old deliveries.
 - **DB:** `src/db/index.ts`. Re-export everything from there and never open a new connection elsewhere.
 - **Search columns are not in the Drizzle schema.** `daily_reports`, `extractions` and `notes` each carry a generated `search_tsv` tsvector with a GIN index, used by `/api/search`. They live only in `src/db/search-columns.sql` (idempotent `ADD COLUMN IF NOT EXISTS ... GENERATED ALWAYS AS ... STORED` plus the indexes), because declared in the schema each tsvector would come back in every `select()` row. A database built from `src/db/schema/` alone needs that file applied, or `/api/search` fails with "column does not exist". The db-test harness applies it after the exported schema.
+
+## Tenancy (staged, not applied)
+
+The tenancy groundwork is committed but active nowhere: `migrations/0001` to `0013` are unapplied (`docs/operations.md`), and production is still the single-owner schema.
+
+- `users` is the account table. Every account table carries `user_id` (`ownerId()` in `tenancy.ts`), nullable in the Drizzle schema because 0001 only expands; 0003 enforces it `NOT NULL`.
+- Row-level security is enabled and `FORCE`d on every account table, with private owner policies and no unscoped NULL access. 0004 replaces singleton and global keys with owner-scoped ones (`daily_reports` unique on `(user_id, report_date)`; 0012 does the same for note ids), and foreign keys reject cross-owner assignments. Opaque historical JSON and text references carry no foreign key: callers must scope them.
+- The Web login reads a session only through the execute-only lookup function of 0005 (fixed search path, separate no-login owner role), never from `auth_sessions` directly.
+- Run foreign keys have no `ON DELETE` action yet, which account deletion and retention will need (`docs/todo/later.md`).
+- `src/db/search-columns.sql` is superseded by 0006 on a migrated database (per-account GIN indexes).
 
 ## Pipeline data
 

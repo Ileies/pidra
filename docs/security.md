@@ -34,6 +34,16 @@ The highest-impact assets are the mail accounts, Google and other API tokens, th
 - Answering a question starts an unattended chat turn on the `questions` surface, which carries broad medium-risk edit skills (`revise_context`, `remove_context_item`, `add_contact`, `set_source_active`, notes, to-dos, calendar). The question's mail details are untrusted and the prompt says only the answer is an instruction, but that is a prompt rule, not an enforced boundary. Every change is an audited skill call and the context edits are reversible. The assistant can also queue questions itself (`create_question`, at most 10 open).
 - Reports are immutable to skills, notes have a single revision-tracked writer and context corrections are append-only (`docs/architecture-rules.md`).
 
+## Tenancy groundwork (staged, not active)
+
+The production login and routes above are unchanged. The multi-user code is committed but unreachable in production: no migration is applied (`docs/operations.md`) and every tenant route, login and offline profile is gated to a disposable fixture.
+
+- **Database isolation:** every account table has row-level security with `FORCE` and owner-scoped policies, so even the table owner role is filtered (`docs/schema-notes.md`). Tenant queries run in a transaction that pins the account and a 10 s statement timeout (`src/db/tenant.ts`, `dashboard/src/lib/server/tenantQuery.ts`).
+- **Session resolution:** a tenant request resolves the HttpOnly cookie only through `pidra_auth.resolve_session` (`session-resolution.ts`), an execute-only function owned by a separate no-login role. It returns one active session's account and expiry for an exact digest, never lists sessions, and is rechecked on every request. A database outage is not treated as logout.
+- **Fixture-only gating:** the loopback invitation and recovery login (`localBetaAccess.ts`, `PIDRA_TENANT_ACCESS_FIXTURE`), the tenant route allowlist (`offline/localTenantRoute.ts`, dev mode only, 503 on a bad opt-in) and the local offline profile (`VITE_PIDRA_LOCAL_PROFILE`) each need their own explicit flag, a loopback origin and a disposable database. A production build never enables them.
+- **Scope ratchet:** `scripts/check-tenant-scope.ts` (the `tenant-scope` check step) scans `src/`, `skills/`, `context-builder/` and `dashboard/src/` for table accesses with no tenant scope and fails on any not in `scripts/tenant-scope-legacy.tsv`. `bun run check:tenant-readiness` (`--require-all-scoped`) ignores that inventory and must fail until every legacy path is converted.
+- **Not built yet:** tenant logout and session revoke, account deletion and retention, signup, and real recovery-code issuance (`docs/todo/security.md`, `docs/plans/MULTI_USER_PLAN.md`).
+
 ## Data, notifications and operations
 
 - Email account passwords are encrypted in Postgres with AES-256-GCM, keyed by `CONFIG_ENCRYPTION_KEY` in `.env`. The workstation and pronix each keep their own gitignored `.env`; the pronix units load it as an `EnvironmentFile`, not through systemd credentials. The monthly Context Builder also needs the Keep master token on pronix.

@@ -45,6 +45,15 @@ The failure it is built for is not a fast error. A weak signal, a captive portal
 - A queued note edit whose row moved on the server still lands and is flagged, since `note_revisions` keeps both versions.
 - **Never queued:** corrections and contact edits, topic curation, quick actions, pipeline and Context Builder runs, deep dives, revision reverts, skill approvals, the chat and listening to a briefing (the report page's Play button is disabled offline; audio is fetched on demand, never mirrored, and the player downloads each chapter through `net()` with its own 120 s budget). Once the app knows it is offline they are disabled with the reason; a tap before that is answered "Not sent" with what was typed kept.
 
+## Account-scoped profiles (staged, fixture only)
+
+The groundwork for several accounts on one device lives beside the single-owner mirror and never touches it: the profile stores (`dashboard/src/lib/offline/profile-*.ts`) are keyed per account, and the single-owner IndexedDB mirror and outbox are not read or migrated.
+
+- A data-free shell asks `GET /api/offline/profile` for a lease from the HttpOnly cookie and pins that account and device generation for the tab. A verified account switch, logout or recognized expiry closes the view and wipes the content mirror atomically; a stale tab cannot apply its result to the next profile.
+- Queued and failed note drafts are parked by their original account and replay only under that same verified profile; the server rechecks the account before dispatch. A disconnected device cannot learn of a remote revocation, and the store is no protection against someone with browser storage access.
+- Active only under `VITE_PIDRA_LOCAL_PROFILE=1` on a loopback origin with a disposable database. Proof: `bun run test:offline-profiles` in `dashboard/` (`dashboard/scripts/blackhole/account-profiles.ts`) and the `PIDRA_PROFILE_PAGES_BROWSER=1` run in `scripts/migrations/README.md`.
+- Before activation, the page and service worker must share one profile-generation guard, remote intent routes must be fenced, and a pre-cutover queue may move only after positively identifying the legacy owner.
+
 ## Network layer
 
 **Client code never calls `fetch` directly.** `$lib/offline/net.ts` is the one caller (`check-offline.ts` fails on a bare `fetch(` in client code) and owns the budgets, in its `BUDGET` constant:

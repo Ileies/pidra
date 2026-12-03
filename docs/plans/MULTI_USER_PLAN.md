@@ -194,8 +194,16 @@ Gate: in staging, two synthetic users with different languages, time zones and s
 
 ### Phase 3: Accounts and auth
 
+Closed-beta access decision: entry is invite-only, using expiring single-use codes.
+A lost passkey is recovered with a separate single-use code and a verified
+replacement passkey. Only their atomic commit invalidates the recovered account's old
+passkeys and active sessions; a cancelled or invalid attempt leaves both unchanged.
+Migration `0013` and the loopback Chromium rehearsal exercise this with two fictional
+accounts. The fixture takes explicit test expiries; the real recovery-code lifetime,
+issuance and delivery, identity verification, PIN policy, and rollout remain open.
+
 - [ ] Signup: email, verification link, rate limit, bot protection on the endpoint, no account enumeration in responses, minimum age statement.
-- [ ] Login: passkey with a username-aware challenge (today `allowCredentials` is empty and any resident passkey answers), email magic link as fallback and recovery, optional app-lock PIN. Rewrite `register/challenge` (today hard-coded `userName: "pidra"`, `userID: "pidra-owner"`). Remove `AUTH_SETUP_TOKEN` as the bootstrap for customers (keep a break-glass path for the operator).
+- [ ] Login: passkey with a username-aware challenge (today `allowCredentials` is empty and any resident passkey answers), closed-beta recovery as described above; whether to support a separate email magic-link fallback and optional app-lock PIN remains open. Rewrite `register/challenge` (today hard-coded `userName: "pidra"`, `userID: "pidra-owner"`). Remove `AUTH_SETUP_TOKEN` as the bootstrap for customers (keep a break-glass path for the operator).
 - [ ] Sessions reference a user, `locals.user` is set in `hooks.server.ts`, with idle timeout, device list, revoke one or all, and revoke on password or email change. Consider the `__Host-` cookie prefix.
 - [ ] Move in-memory auth state (challenges, pkv nonces, IP lockouts, per-nonce PIN counters in `ExpiringMap`) to Postgres, so a restart or a second process does not reset limits. Set `ADDRESS_HEADER` and `XFF_DEPTH` correctly behind nginx or the lockout keys on 127.0.0.1 for everyone (unverified, check the unit).
 - [ ] CSRF: enforce an Origin check on every state-changing JSON endpoint, not only form posts (`docs/todo/security.md` already lists this as open). Required before the first stranger logs in.

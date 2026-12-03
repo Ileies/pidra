@@ -18,6 +18,12 @@ Open security work, ordered by impact; every entry was re-checked against the co
 - **[SECURITY] Auth lifecycle:** Review `userVerification: "preferred"` alongside the separate PIN; require verification when supported and tested. Require fresh proof for credential enrollment, removal and PIN changes; define an offline recovery procedure. Consider the `__Host-` cookie prefix and an idle timeout, then test login, logout, revocation and session expiry.
 - **[SECURITY] Push subscriptions:** Bind subscriptions to sessions or devices and remove or invalidate them on revocation. Keep briefing push text short enough for a lock screen, without report summary content.
 
+## Multi-user groundwork (staged, see `docs/plans/MULTI_USER_PLAN.md`)
+
+- **[SECURITY] Tenant logout:** There is no tenant logout or session revoke yet; the execute-only lookup can only resolve a session. Add revoke-one and revoke-all before any tenant route goes live.
+- **[SECURITY] Setup token comparison:** `AUTH_SETUP_TOKEN` is compared with `!==` in `dashboard/src/routes/setup/+page.server.ts`, not in constant time. Compare SHA-256 digests with `timingSafeEqual`, as the SMS webhook does.
+- **[INFRA] Statement timeout:** The tenant statement timeout is 10 s (`src/db/tenant.ts`, `dashboard/src/lib/server/tenantQuery.ts`); check it against the largest tenant writes before going live.
+
 ## Host, secrets and recovery
 
 - **[INFRA] Service isolation:** Confirm deployed bind addresses and firewall rules, and keep the bridge loopback-only. The units already run as the sandboxed `pidra` user with `DATA_DIR` as the only writable place (`docs/security.md`); verify on pronix that the sandbox holds (what `create_file` can actually reach, which options Bun tolerates) rather than only reading the unit.

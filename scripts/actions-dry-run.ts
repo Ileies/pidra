@@ -19,6 +19,7 @@ import { utcDay } from "../src/util/time";
 import { and, eq } from "drizzle-orm";
 import { db, rawItems } from "../src/db";
 import { proposeQuickActions } from "../src/actions/propose";
+import { ownerUserId } from "../src/db/owner";
 import type { CalendarEvent } from "../src/ingest/google";
 import { loadLongTermContext } from "../src/pipeline/long-term-context";
 
@@ -35,6 +36,7 @@ const [calendarRows, longTermContext] = await Promise.all([
 const calendarItems = parseJsonRows<CalendarEvent>(calendarRows);
 
 const result = await proposeQuickActions(
+  ownerUserId(),
   {
     calendarItems,
     longTermContext,

@@ -12,7 +12,7 @@ The schema is split by concern and re-exported from `src/db/schema/index.ts`, so
 - `auth.ts`: `auth_credentials`, `auth_pin`, `auth_sessions`
 - `config.ts`: `prompt_versions`, `disabled_skills`, `enabled_skills`, `skill_executions`, `user_settings`, `email_accounts`, `newsletter_sender_rules`, `rss_feeds`
 
-Also `tenancy.ts` (`users`), `jobs.ts` and `usage.ts` (account-private briefing jobs, run provider attempts and usage metering) and `audio.ts`, staged with the multi-user groundwork (see "Tenancy (staged)" below).
+Also `tenancy.ts` (`users`), `jobs.ts` and `usage.ts` (account-private briefing jobs, run provider attempts and usage metering) and `audio.ts`, added with the multi-user groundwork (see "Tenancy" below).
 
 Each table has one writer module; don't add a second writer. Tables described below as append-only (`question_events`, `note_revisions`, `context_corrections`) are never updated or deleted by regular code.
 
@@ -29,13 +29,13 @@ Each table has one writer module; don't add a second writer. Tables described be
 - **DB:** `src/db/index.ts`. Re-export everything from there and never open a new connection elsewhere.
 - **Search columns are not in the Drizzle schema.** `daily_reports`, `extractions` and `notes` each carry a generated `search_tsv` tsvector with a GIN index, used by `/api/search`. They live only in `src/db/search-columns.sql` (idempotent `ADD COLUMN IF NOT EXISTS ... GENERATED ALWAYS AS ... STORED` plus the indexes), because declared in the schema each tsvector would come back in every `select()` row. A database built from `src/db/schema/` alone needs that file applied, or `/api/search` fails with "column does not exist". The db-test harness applies it after the exported schema.
 
-## Tenancy (owner-only activation built, not yet run on production)
+## Tenancy (owner-only activation applied to production)
 
-`migrations/0001` to `0013` are not yet applied to production, which is still the single-owner schema. The owner-only activation is built and rehearsed on a production dump: `cutover.ts` applies all of them except 0005 in one transaction after backfilling every row to the sole owner, and the owner bridge (`user_id NOT NULL DEFAULT nullif(current_setting('app.user_id', true),'')::uuid` plus `ALTER ROLE ... SET app.user_id`) lets unconverted legacy code run under forced RLS (runbook in `docs/operations.md`).
+Production has the tenant layout since 2026-12-03: `migrations/0001` to `0004` and `0006` to `0013` are applied, 0005 is skipped (ledger gap at 5, `schema_migration_skips`). `cutover.ts` applied them in one transaction after backfilling every row to the sole owner (the owner user id is recorded in the database only), and the owner bridge (`user_id NOT NULL DEFAULT nullif(current_setting('app.user_id', true),'')::uuid` plus `ALTER ROLE ... SET app.user_id`) lets unconverted legacy code run under forced RLS (runbook in `docs/operations.md`).
 
 - `users` is the account table. Every account table carries `user_id` (`ownerId()` in `tenancy.ts`), nullable in the Drizzle schema because 0001 only expands; 0003 enforces it `NOT NULL`.
 - Row-level security is enabled and `FORCE`d on every account table, with private owner policies and no unscoped NULL access. 0004 replaces singleton and global keys with owner-scoped ones (`daily_reports` unique on `(user_id, report_date)`; 0012 does the same for note ids), and foreign keys reject cross-owner assignments. Opaque historical JSON and text references carry no foreign key: callers must scope them.
-- The Web login reads a session only through the execute-only lookup function of 0005 (fixed search path, separate no-login owner role), never from `auth_sessions` directly. The owner cutover skips 0005 (it needs a superuser and two isolated roles), so on a bridged database that lookup does not exist yet and the legacy session code stays in use; 0005 is a later step for the tenant session lookup.
+- The Web login reads a session only through the execute-only lookup function of 0005 (fixed search path, separate no-login owner role), never from `auth_sessions` directly. The owner cutover skips 0005 (it needs a superuser and two isolated roles), so on the bridged production database that lookup does not exist and the legacy session code stays in use; 0005 is a later step for the tenant session lookup.
 - Run foreign keys have no `ON DELETE` action yet, which account deletion and retention will need (`docs/todo/later.md`).
 - `src/db/search-columns.sql` is superseded by 0006 on a migrated database (per-account GIN indexes).
 

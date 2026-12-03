@@ -15,6 +15,7 @@
  * one action), this file (the call and the caps).
  */
 import { activePrompt } from "../../ai/active-prompts";
+import { ownerUserId } from "../../db/owner";
 import { extractJson, usageTally } from "../../ai/openai";
 import { calendarTimeZone } from "../../ingest/google";
 import { recordLoads } from "../../notes/loads";
@@ -116,7 +117,7 @@ export async function proposeQuickActions(ctx: ActionInputs, runDate: string): P
   const events = new Map(ctx.calendarItems.map((event, i) => [`c${i + 1}`, event]));
   const tasks = new Map(openTasks.map((task, i) => [`t${i + 1}`, task]));
 
-  const prompt = await activePrompt("quick_actions");
+  const prompt = await activePrompt(ownerUserId(), "quick_actions");
   const usage = usageTally();
   const answer = await extractJson<{ actions: ModelAction[] }>(
     prompt.text,

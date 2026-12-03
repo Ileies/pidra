@@ -14,6 +14,7 @@ mock.module("../src/ai/openai", () => ({ extractJson: async () => ({ relationshi
 const { db, rawItems, extractions, sourceQuality, sourceDailyScores, contacts, dailyReports, promptVersions } = await import("../src/db");
 const { eq } = await import("drizzle-orm");
 const sql = database.sql;
+const OWNER = (await import("../src/db/owner")).ownerUserId();
 
 const ownerOf = (table: string) => sql.unsafe(`select distinct user_id from ${table}`).then((rows: { user_id: string }[]) => rows.map((r) => r.user_id));
 
@@ -112,21 +113,21 @@ describe("pipeline writers", () => {
 describe("single-owner configuration writers", () => {
   test("setSkillEnabled is idempotent on (user_id, skill_name) in both tables", async () => {
     const { setSkillEnabled } = await import("../src/skills/overrides");
-    await setSkillEnabled("list_notes", false);
-    await setSkillEnabled("list_notes", false);
-    await setSkillEnabled("send_email", true);
-    await setSkillEnabled("send_email", true);
+    await setSkillEnabled(OWNER, "list_notes", false);
+    await setSkillEnabled(OWNER, "list_notes", false);
+    await setSkillEnabled(OWNER, "send_email", true);
+    await setSkillEnabled(OWNER, "send_email", true);
     expect(await sql`select skill_name from disabled_skills`).toEqual([{ skill_name: "list_notes" }]);
     expect(await sql`select skill_name from enabled_skills`).toEqual([{ skill_name: "send_email" }]);
   });
 
   test("prompt versions number per owner and section, and only one is active", async () => {
     const { createPromptVersion, approvePromptVersion } = await import("../src/ai/prompt-store");
-    const first = await createPromptVersion({ section: "section1", promptText: "one" });
-    const second = await createPromptVersion({ section: "section1", promptText: "two" });
+    const first = await createPromptVersion(OWNER, { section: "section1", promptText: "one" });
+    const second = await createPromptVersion(OWNER, { section: "section1", promptText: "two" });
     expect([first.version, second.version]).toEqual([1, 2]);
-    await approvePromptVersion(first.id);
-    await approvePromptVersion(second.id);
+    await approvePromptVersion(OWNER, first.id);
+    await approvePromptVersion(OWNER, second.id);
     const rows = await db.select().from(promptVersions).orderBy(promptVersions.version);
     expect(rows.map((r) => [r.version, r.active])).toEqual([[1, false], [2, true]]);
     await expect((async () => { await sql`update prompt_versions set active = true where version = 1`; })()).rejects.toThrow(/prompt_versions_one_active/);

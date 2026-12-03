@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { contacts, db } from "../db";
 import { activePrompt } from "../ai/active-prompts";
+import { ownerUserId } from "../db/owner";
 import { extractJson } from "../ai/openai";
 
 interface AnswerClassification {
@@ -31,7 +32,7 @@ const ANSWER_CLASSIFICATION_SCHEMA = {
 export async function teachContact(identifier: string, answer: string, firstSeen: string): Promise<void> {
   let classification: AnswerClassification;
   try {
-    const prompt = await activePrompt("answer_classification");
+    const prompt = await activePrompt(ownerUserId(), "answer_classification");
     classification = await extractJson<AnswerClassification>(prompt.text, answer, {
       schema: ANSWER_CLASSIFICATION_SCHEMA,
       reasoningEffort: "low",

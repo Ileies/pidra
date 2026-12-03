@@ -9,6 +9,7 @@ import { PROPOSAL_PREFIX } from "../notes/select";
 import { and, gte, lte, eq, sql as drizzleSql, desc, count, type SQL } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { PROMPT_SECTIONS, resolveActivePrompts } from "../ai/active-prompts";
+import { ownerUserId } from "../db/owner";
 import { synthesize } from "../ai/openai";
 
 export interface WeeklyAnalytics {
@@ -102,7 +103,7 @@ async function generatePromptDiff(analytics: WeeklyAnalytics): Promise<string | 
   // The effective prompts, not just the rows in `prompt_versions`. The table is empty until the
   // first version is approved, and reviewing nothing was the wrong answer for that state: the
   // baselines in the code are what the week actually ran on.
-  const effective = await resolveActivePrompts();
+  const effective = await resolveActivePrompts(ownerUserId());
 
   const analyticsText = `
 Weekly PIDRA Analytics (${analytics.weekStart} to ${analytics.weekEnd}):

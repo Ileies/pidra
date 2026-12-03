@@ -5,6 +5,7 @@ import { contacts, db, extractions, rawItems, sourceQuality } from "../db";
 import { recordLoads } from "../notes/loads";
 import { selectStepNotes } from "../notes/select";
 import { resolveActivePrompts } from "../ai/active-prompts";
+import { ownerUserId } from "../db/owner";
 import { extractJson } from "../ai/openai";
 import { loadEmailAccounts } from "../config/email-accounts";
 import { eq, isNull, sql } from "drizzle-orm";
@@ -46,7 +47,7 @@ export async function runPhase2(runDate: string): Promise<void> {
   const accounts = await loadEmailAccounts();
   const accountInstructions = new Map(accounts.map((a) => [a.user, a.customInstructions ?? null]));
 
-  const prompts = await resolveActivePrompts();
+  const prompts = await resolveActivePrompts(ownerUserId());
   const [knownContacts, noteRows] = await Promise.all([
     db
       .select({ identifier: contacts.identifier, name: contacts.name, relationship: contacts.relationship, contextNotes: contacts.contextNotes })

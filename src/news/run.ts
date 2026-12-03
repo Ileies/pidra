@@ -16,6 +16,7 @@
 
 import { errMessage } from "../util/text";
 import { activePrompt } from "../ai/active-prompts";
+import { ownerUserId } from "../db/owner";
 import { DeskResearchError, researchDesk, type UsageTotals } from "./research";
 import { loadLongTermContext, type LongTermContext } from "../pipeline/long-term-context";
 import { span } from "../util/trace";
@@ -122,7 +123,7 @@ function deskPayload(desk: Desk, inputs: DeskInputs): Record<string, unknown> {
 }
 
 async function research(desk: Desk, inputs: DeskInputs): Promise<DeskAnswer> {
-  const prompt = await activePrompt(desk.section);
+  const prompt = await activePrompt(ownerUserId(), desk.section);
   const started = Date.now();
   const result = await researchDesk(desk, prompt.text, deskPayload(desk, inputs), inputs.window, inputs.home);
   return {

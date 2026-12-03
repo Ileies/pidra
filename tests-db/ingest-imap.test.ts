@@ -3,7 +3,9 @@
 // either. Only the IMAP connection and the unsubscribe-link lookup are stubs.
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import { useTestDatabase } from "./fixtures/database";
+import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
+import { superuserSql, useAppConnection } from "./fixtures/app-connection";
+import { requireTenantId } from "../src/db/tenant-id";
 
 const connection = {
   mails: [] as string[],
@@ -55,8 +57,13 @@ mock.module("../src/ingest/unsubscribe", () => ({
 }));
 
 const database = await useTestDatabase();
+await useAppConnection(database, { raw_items: ["SELECT", "INSERT"], ingest_drops: ["SELECT", "INSERT", "DELETE"], source_quality: ["SELECT", "INSERT", "UPDATE"] });
 const { db, rawItems, ingestDrops, sourceQuality } = await import("../src/db");
 const { ingestImapAccount } = await import("../src/ingest/imap");
+const owner = requireTenantId(BRIDGE_OWNER_ID);
+const other = requireTenantId(crypto.randomUUID());
+const su = superuserSql(database);
+await su`insert into users (id, email) values (${other}, 'other@example.test')`;
 
 const DAY = "2026-10-06";
 const account = { label: "news", host: "imap.example.com", user: "news@example.com", password: "x", folder: "INBOX", isNewsAccount: true, customInstructions: null };
@@ -80,7 +87,7 @@ function mail(o: { from?: string; subject?: string; id?: string | null; body?: s
 }
 
 const ingest = (opts: { account?: Partial<typeof account> & { ignore?: string[] }; rss?: string[]; checked?: Set<string>; date?: string } = {}) =>
-  ingestImapAccount({ ...account, ...opts.account }, opts.date ?? DAY, config, new Set(opts.rss ?? []), opts.checked ?? new Set());
+  ingestImapAccount(owner, { ...account, ...opts.account }, opts.date ?? DAY, config, new Set(opts.rss ?? []), opts.checked ?? new Set());
 const items = () => db.select().from(rawItems).orderBy(rawItems.messageId);
 const drops = () => db.select().from(ingestDrops).orderBy(ingestDrops.messageId);
 
@@ -253,6 +260,17 @@ describe("the connection", () => {
     connection.searchError = new Error("search failed");
     await expect(ingest()).rejects.toThrow("search failed");
     expect(connection.ended).toBe(2);
+  });
+
+  test("another account's mail, drops and source rows are neither deduplicated against nor rewritten", async () => {
+    await su`insert into raw_items (user_id, run_date, source_type, source_name, message_id, raw_content) values (${other}, ${DAY}, 'personal_email', 'alice@example.com', 'same@mail.example.com', 'theirs')`;
+    await su`insert into ingest_drops (user_id, run_date, account_id, message_id, reason) values (${other}, ${DAY}, ${account.user}, 'theirs-drop', 'empty')`;
+    connection.mails = [mail({ id: "same" })];
+    expect(await ingest()).toBe(1);
+
+    expect(await su`select user_id from raw_items order by user_id`).toHaveLength(2);
+    expect(await su`select user_id from ingest_drops where user_id = ${other}`).toHaveLength(1);
+    expect((await su`select raw_content from raw_items where user_id = ${other}`)[0].raw_content).toBe("theirs");
   });
 
   test("a connection error propagates", async () => {

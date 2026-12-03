@@ -3,19 +3,36 @@
 // bad entry must be skipped and never stop the good ones. Only the skill-suggestion processor is a
 // mock (it would run real skills); the topic capacity rules are the real ones.
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { useTestDatabase } from "./fixtures/database";
+import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
+import { superuserSql, useAppConnection } from "./fixtures/app-connection";
+import { requireTenantId } from "../src/db/tenant-id";
 
 const suggestions: { suggestions: unknown[]; runDate: string; triggeredBy: string }[] = [];
 mock.module("../src/pipeline/phase6/skill-suggestions", () => ({
-  processSkillSuggestions: async (list: unknown[], runDate: string, triggeredBy: string) => {
+  processSkillSuggestions: async (_user: unknown, list: unknown[], runDate: string, triggeredBy: string) => {
     suggestions.push({ suggestions: list, runDate, triggeredBy });
   },
 }));
 
 const database = await useTestDatabase();
+await useAppConnection(database, {
+  active_topics: ["SELECT", "INSERT", "UPDATE"], contacts: ["SELECT", "INSERT"],
+  notes: ["SELECT", "INSERT", "UPDATE"], note_revisions: ["SELECT", "INSERT"],
+});
 const { db, activeTopics } = await import("../src/db");
-const block = await import("../src/pipeline/phase6/system-block");
+const rawBlock = await import("../src/pipeline/phase6/system-block");
 const { TOPIC_ACTIVE_CAP } = await import("../src/pipeline/topic-lifecycle");
+
+const owner = requireTenantId(BRIDGE_OWNER_ID);
+const other = requireTenantId(crypto.randomUUID());
+const su = superuserSql(database);
+await su`insert into users (id, email) values (${other}, 'other@example.test')`;
+/** The block applied for the owner account; `block.parseSystemBlock` is the pure parser. */
+const block = {
+  parseSystemBlock: rawBlock.parseSystemBlock,
+  applySection1SystemBlock: (b: Parameters<typeof rawBlock.applySection1SystemBlock>[1], runDate: string) => rawBlock.applySection1SystemBlock(owner, b, runDate),
+  applySection2SystemBlock: (b: Parameters<typeof rawBlock.applySection2SystemBlock>[1]) => rawBlock.applySection2SystemBlock(owner, b),
+};
 
 const DAY = "2026-10-05";
 const YESTERDAY = "2026-10-04";
@@ -213,6 +230,20 @@ describe("applySection2SystemBlock", () => {
       { identifier: "known@example.com", name: "Original", relationship: null, priority: "normal" },
       { identifier: "new@example.com", name: "New Person", relationship: "colleague", priority: "normal" },
     ]);
+  });
+
+  test("another account's topics and contacts are neither updated nor counted", async () => {
+    await su`insert into contacts (user_id, identifier, name) values (${other}, 'shared@example.com', 'Theirs')`;
+    const [theirs] = await su`insert into active_topics (user_id, headline, domain, running_summary, first_seen, last_updated, status, importance, update_count)
+      values (${other}, 'Their topic', 'AI', 'theirs', '2026-09-01', '2026-10-04', 'active', 'normal', 1) returning id`;
+    await rawBlock.applySection1SystemBlock(owner, { updated_topics: [{ id: theirs.id, status: "active", new_summary: "hijacked" }], new_topics: [{ headline: "Mine", domain: "AI", summary: "s" }] }, DAY);
+    await rawBlock.applySection2SystemBlock(owner, { new_contacts: [{ identifier: "shared@example.com", name: "Mine too" }] });
+
+    expect((await su`select running_summary from active_topics where id = ${theirs.id}`)[0].running_summary).toBe("theirs");
+    expect(await su`select user_id from active_topics where headline = 'Mine'`).toEqual([{ user_id: owner }]);
+    expect(await su`select user_id, name from contacts order by user_id`).toEqual(
+      [owner, other].sort().map((id) => ({ user_id: id, name: id === owner ? "Mine too" : "Theirs" })),
+    );
   });
 
   test("a new_contacts that is not a list does not fail the block", async () => {

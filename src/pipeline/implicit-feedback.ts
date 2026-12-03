@@ -3,7 +3,9 @@
 // rows of type `downstream_action` (signalValue 5 calendar, 4 task), at most one per extraction ever.
 import { google } from "googleapis";
 import { googleAuth } from "../ingest/google-client";
-import { db, extractions, rawItems, feedbackEvents, pipelineRuns } from "../db";
+import { extractions, rawItems, feedbackEvents, pipelineRuns } from "../db";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
 import { eq, and, sql } from "drizzle-orm";
 
 function extractKeywords(json: unknown): string[] {
@@ -30,22 +32,22 @@ function extractKeywords(json: unknown): string[] {
   return [...kw];
 }
 
-export async function runImplicitFeedback(runDate: string): Promise<void> {
+export async function runImplicitFeedback(user: TenantId, runDate: string): Promise<void> {
   console.log(`[ImplicitFeedback] Checking calendar/todo overlap for ${runDate}`);
 
   // When the day's briefing started is the lower bound for "newly added" events/tasks. Midnight
   // UTC when no run is recorded for the day.
-  const [run] = await db
+  const [run] = await withPipelineUser(user, (tx) => tx
     .select({ startedAt: sql<string | null>`to_char(min(${pipelineRuns.startedAt}) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')` })
     .from(pipelineRuns)
-    .where(eq(pipelineRuns.runDate, runDate));
+    .where(and(eq(pipelineRuns.userId, user), eq(pipelineRuns.runDate, runDate))));
   const updatedMin = new Date(run?.startedAt ?? `${runDate}T00:00:00Z`);
 
-  const rows = await db
+  const rows = await withPipelineUser(user, (tx) => tx
     .select({ id: extractions.id, extractedJson: extractions.extractedJson })
     .from(extractions)
-    .innerJoin(rawItems, eq(rawItems.id, extractions.rawItemId))
-    .where(and(eq(extractions.runDate, runDate), eq(rawItems.sourceType, "newsletter")));
+    .innerJoin(rawItems, and(eq(rawItems.id, extractions.rawItemId), eq(rawItems.userId, extractions.userId)))
+    .where(and(eq(extractions.userId, user), eq(extractions.runDate, runDate), eq(rawItems.sourceType, "newsletter"))));
 
   if (rows.length === 0) return;
 
@@ -54,10 +56,10 @@ export async function runImplicitFeedback(runDate: string): Promise<void> {
     .filter((r) => r.keywords.length > 0);
 
   // Makes the job idempotent: an extraction gets its downstream_action event once, on any day.
-  const existing = await db
+  const existing = await withPipelineUser(user, (tx) => tx
     .select({ extractionId: feedbackEvents.extractionId })
     .from(feedbackEvents)
-    .where(eq(feedbackEvents.eventType, "downstream_action"));
+    .where(and(eq(feedbackEvents.userId, user), eq(feedbackEvents.eventType, "downstream_action"))));
   const alreadyFed = new Set(existing.map((r) => r.extractionId));
 
   const auth = googleAuth();
@@ -99,14 +101,15 @@ export async function runImplicitFeedback(runDate: string): Promise<void> {
 
   // The first source an item matches decides its signal: a calendar event (5) outranks a to-do (4).
   const sources: [string[], number][] = [[calTexts, 5], [todoTexts, 4]];
-  let written = 0;
+  const events: (typeof feedbackEvents.$inferInsert)[] = [];
   for (const { id, keywords } of items) {
     if (alreadyFed.has(id)) continue;
     const match = sources.find(([texts]) => texts.some((text) => keywords.some((k) => text.includes(k))));
     if (!match) continue;
-    await db.insert(feedbackEvents).values({ extractionId: id, eventType: "downstream_action", signalValue: match[1] });
-    written++;
+    events.push({ userId: user, extractionId: id, eventType: "downstream_action", signalValue: match[1] });
   }
+  if (events.length > 0) await withPipelineUser(user, (tx) => tx.insert(feedbackEvents).values(events));
+  const written = events.length;
 
   console.log(`[ImplicitFeedback] Wrote ${written} downstream_action event(s) from ${calTexts.length} cal / ${todoTexts.length} task entries`);
 }

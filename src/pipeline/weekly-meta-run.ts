@@ -3,12 +3,13 @@
 // (never applied; a prompt only changes through `propose_prompt_version`, confirmed on /skills,
 // see docs/architecture-rules.md).
 import { daysAgo, addDays } from "../util/time";
-import { db, dailyReports, extractions, feedbackEvents, activeTopics, sourceQuality } from "../db";
+import { dailyReports, feedbackEvents, activeTopics, sourceQuality } from "../db";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
 import { createNote } from "../notes/store";
 import { ownerUserId } from "../db/owner";
 import { PROPOSAL_PREFIX } from "../notes/select";
 import { and, gte, lte, eq, sql as drizzleSql, desc, count, type SQL } from "drizzle-orm";
-import type { PgTable } from "drizzle-orm/pg-core";
 import { PROMPT_SECTIONS, resolveActivePrompts } from "../ai/active-prompts";
 import { synthesize } from "../ai/openai";
 
@@ -31,40 +32,43 @@ export interface WeeklyAnalytics {
   resolvedTopicCount: number;
 }
 
-async function countWhere(table: PgTable, where: SQL | undefined): Promise<number> {
-  const [row] = await db.select({ c: count() }).from(table).where(where);
+/** Topics of `user` matching `where`, counted. */
+async function countTopics(user: TenantId, where: SQL | undefined): Promise<number> {
+  const [row] = await withPipelineUser(user, (tx) => tx.select({ c: count() }).from(activeTopics)
+    .where(and(eq(activeTopics.userId, user), where)));
   return Number(row.c);
 }
 
-async function computeWeeklyAnalytics(weekStart: string): Promise<WeeklyAnalytics> {
+async function computeWeeklyAnalytics(user: TenantId, weekStart: string): Promise<WeeklyAnalytics> {
   const weekEnd = addDays(weekStart, 6);
 
   const [reports, [feedbackRow], activeTopicCount, resolvedTopicCount, sourcesAll] = await Promise.all([
-    db
+    withPipelineUser(user, (tx) => tx
       .select()
       .from(dailyReports)
-      .where(and(gte(dailyReports.reportDate, weekStart), lte(dailyReports.reportDate, weekEnd))),
-    db
+      .where(and(eq(dailyReports.userId, user), gte(dailyReports.reportDate, weekStart), lte(dailyReports.reportDate, weekEnd)))),
+    withPipelineUser(user, (tx) => tx
       .select({
         plus: drizzleSql<number>`count(*) filter (where event_type = 'explicit_plus')`,
         minus: drizzleSql<number>`count(*) filter (where event_type = 'explicit_minus')`,
       })
       .from(feedbackEvents)
       .where(and(
+        eq(feedbackEvents.userId, user),
         gte(drizzleSql`(created_at AT TIME ZONE 'UTC')::date`, drizzleSql`${weekStart}::date`),
         lte(drizzleSql`(created_at AT TIME ZONE 'UTC')::date`, drizzleSql`${weekEnd}::date`),
-      )),
-    countWhere(activeTopics, eq(activeTopics.status, "active")),
-    countWhere(activeTopics, and(
+      ))),
+    countTopics(user, eq(activeTopics.status, "active")),
+    countTopics(user, and(
       eq(activeTopics.status, "resolved"),
       gte(activeTopics.lastUpdated, weekStart),
       lte(activeTopics.lastUpdated, weekEnd),
     )),
-    db
+    withPipelineUser(user, (tx) => tx
       .select({ sourceName: sourceQuality.sourceName, score: sourceQuality.compositeScore30d })
       .from(sourceQuality)
-      .where(eq(sourceQuality.isActive, true))
-      .orderBy(desc(sourceQuality.compositeScore30d)),
+      .where(and(eq(sourceQuality.userId, user), eq(sourceQuality.isActive, true)))
+      .orderBy(desc(sourceQuality.compositeScore30d))),
   ]);
 
   const totalTokensIn = reports.reduce((s, r) => s + (r.tokensIn ?? 0), 0);
@@ -135,7 +139,7 @@ Weekly PIDRA Analytics (${analytics.weekStart} to ${analytics.weekEnd}):
   return text || null;
 }
 
-export async function runWeeklyMetaRun(): Promise<void> {
+export async function runWeeklyMetaRun(user: TenantId): Promise<void> {
   const today = new Date();
   // Compute analytics for the week that just ended (Mon–Sun)
   const dayOfWeek = today.getUTCDay(); // 0=Sun
@@ -144,7 +148,7 @@ export async function runWeeklyMetaRun(): Promise<void> {
 
   console.log(`[meta-run] Computing weekly analytics for week of ${weekStart}`);
 
-  const analytics = await computeWeeklyAnalytics(weekStart);
+  const analytics = await computeWeeklyAnalytics(user, weekStart);
 
   console.log(`[meta-run] ${analytics.runsCompleted} runs | +${analytics.feedbackPlus}/-${analytics.feedbackMinus} feedback`);
 

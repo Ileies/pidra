@@ -3,10 +3,14 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { setPrivateEnv } from "./fixtures/dashboard";
 import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
+import { ALL_TABLE_GRANTS, useAppConnection } from "./fixtures/app-connection";
+import { requireTenantId } from "../src/db/tenant-id";
 
 process.env.OPENAI_API_KEY ??= "synthetic-key-for-import";
 const database = await useTestDatabase();
+await useAppConnection(database, ALL_TABLE_GRANTS);
 setPrivateEnv();
+const owner = requireTenantId(BRIDGE_OWNER_ID);
 
 let relationship = "colleague";
 mock.module("../src/ai/openai", () => ({ extractJson: async () => ({ relationship, spam_or_irrelevant: false }) }));
@@ -54,8 +58,8 @@ describe("pipeline writers", () => {
     const today = new Date().toISOString().slice(0, 10); // inside the rolling 30-day window
     const [raw] = await db.insert(rawItems).values({ runDate: today, sourceType: "newsletter", sourceName: "Digest", messageId: "m1" }).returning();
     await db.insert(extractions).values({ rawItemId: raw.id, runDate: today, relevanceScore: 4 });
-    await writeSourceDailyScores(today, false);
-    await writeSourceDailyScores(today, false);
+    await writeSourceDailyScores(owner, today, false);
+    await writeSourceDailyScores(owner, today, false);
     expect(await db.select().from(sourceDailyScores)).toHaveLength(1);
     const quality = await db.select().from(sourceQuality);
     expect(quality).toHaveLength(1);
@@ -65,8 +69,8 @@ describe("pipeline writers", () => {
   test("runPhase6 rewrites the day's report on (user_id, report_date)", async () => {
     const { runPhase6 } = await import("../src/pipeline/phase6-memory");
     const synthesis = { section1: "First section", section2: "Second section", news: "", tokensIn: 1, tokensOut: 2, aiCalls: 3 };
-    await runPhase6("2026-10-05", synthesis, 0, 0);
-    await runPhase6("2026-10-05", { ...synthesis, section1: "Rewritten section" }, 0, 0);
+    await runPhase6(owner, "2026-10-05", synthesis, 0, 0);
+    await runPhase6(owner, "2026-10-05", { ...synthesis, section1: "Rewritten section" }, 0, 0);
     const rows = await db.select().from(dailyReports);
     expect(rows).toHaveLength(1);
     expect(rows[0].fullReport).toContain("Rewritten section");
@@ -104,8 +108,8 @@ describe("pipeline writers", () => {
     try {
       const feeds = [{ sourceName: "Feed", url: `http://127.0.0.1:${server.port}/rss` }];
       await sql`insert into rss_feeds (source_name, url) values ('Feed', ${feeds[0].url})`;
-      expect((await ingestRssFeeds("2026-10-05", feeds)).count).toBe(2);
-      expect((await ingestRssFeeds("2026-10-05", feeds)).count).toBe(0);
+      expect((await ingestRssFeeds(owner, "2026-10-05", feeds)).count).toBe(2);
+      expect((await ingestRssFeeds(owner, "2026-10-05", feeds)).count).toBe(0);
       expect(await sql`select count(*)::int as n from raw_items`).toEqual([{ n: 2 }]);
     } finally { server.stop(true); }
   });

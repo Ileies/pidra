@@ -16,8 +16,9 @@
  */
 import { squash } from "../util/text";
 import { and, eq } from "drizzle-orm";
-import { db, extractions, rawItems } from "../db";
-import { ownerUserId } from "../db/owner";
+import { extractions, rawItems } from "../db";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
 import { staleContextCandidates } from "./stale-context-questions";
 import { capCreated, mechanicalPlan } from "../questions/plan";
 import { reconcileQueue, type CandidateInput } from "../questions/reconcile";
@@ -58,8 +59,8 @@ function splitMail(raw: string | null): { subject: string | null; body: string }
 }
 
 /** This run's mail that the classifier could not place, minus anything a question already carries. */
-async function candidatesFor(runDate: string, asked: ReadonlySet<string>): Promise<CandidateInput[]> {
-  const rows = await db
+async function candidatesFor(user: TenantId, runDate: string, asked: ReadonlySet<string>): Promise<CandidateInput[]> {
+  const rows = await withPipelineUser(user, (tx) => tx
     .select({
       id: extractions.id,
       questionForUser: extractions.questionForUser,
@@ -69,8 +70,8 @@ async function candidatesFor(runDate: string, asked: ReadonlySet<string>): Promi
       extractedJson: extractions.extractedJson,
     })
     .from(extractions)
-    .innerJoin(rawItems, eq(rawItems.id, extractions.rawItemId))
-    .where(and(eq(extractions.runDate, runDate), eq(extractions.unknownContext, true)));
+    .innerJoin(rawItems, and(eq(rawItems.id, extractions.rawItemId), eq(rawItems.userId, extractions.userId)))
+    .where(and(eq(extractions.userId, user), eq(extractions.runDate, runDate), eq(extractions.unknownContext, true))));
 
   return rows
     .filter((row) => !asked.has(row.id))
@@ -97,10 +98,10 @@ async function candidatesFor(runDate: string, asked: ReadonlySet<string>): Promi
  * job only asks now, it no longer sits for hours waiting to be answered. Costs the notes and
  * nothing else when it fails; the answers stay unabsorbed and the next run tries again.
  */
-function tolerantAbsorb(errors: StepAttemptError[]) {
+function tolerantAbsorb(user: TenantId, errors: StepAttemptError[]) {
   return tolerant(
     "phase4-review",
-    () => absorbReviewAnswers(ownerUserId()),
+    () => absorbReviewAnswers(user),
     () => ({ tokensIn: 0, tokensOut: 0, aiCalls: 0 }),
     errors,
     "[Phase 4] Review answers not absorbed, the next run retries:",
@@ -112,12 +113,11 @@ function tolerantAbsorb(errors: StepAttemptError[]) {
  * The reconcile call is tolerant: when it exhausts its retries the queue still gets the
  * candidates through `mechanicalPlan`, and its attempts go to `step_errors`.
  */
-async function openQuestions(ctx: ContextPayload, runDate: string, errors: StepAttemptError[]) {
-  const user = ownerUserId();
+async function openQuestions(user: TenantId, ctx: ContextPayload, runDate: string, errors: StepAttemptError[]) {
   const asked = await askedExtractionIds(user);
   const [mailCandidates, staleCandidates] = await Promise.all([
-    candidatesFor(runDate, asked),
-    staleContextCandidates(runDate, asked),
+    candidatesFor(user, runDate, asked),
+    staleContextCandidates(user, runDate, asked),
   ]);
   const discovered = await tolerant(
     "phase4-discover",
@@ -127,7 +127,7 @@ async function openQuestions(ctx: ContextPayload, runDate: string, errors: StepA
     "[Phase 4] Question discovery failed, this run asks nothing new about the reader:",
   );
   const candidates = [...mailCandidates, ...staleCandidates, ...discovered.candidates];
-  const absorbed = await tolerantAbsorb(errors);
+  const absorbed = await tolerantAbsorb(user, errors);
 
   const reconciled = await tolerant(
     "phase4-questions",
@@ -146,8 +146,8 @@ async function openQuestions(ctx: ContextPayload, runDate: string, errors: StepA
   };
 }
 
-async function recentAnswers(): Promise<QuestionAnswer[]> {
-  return (await listRecentlyAnswered(ownerUserId(), ANSWER_DAYS))
+async function recentAnswers(user: TenantId): Promise<QuestionAnswer[]> {
+  return (await listRecentlyAnswered(user, ANSWER_DAYS))
     .filter((q) => q.kind === "item" && q.answer)
     .map((q) => ({
       question: q.question,
@@ -162,8 +162,8 @@ async function recentAnswers(): Promise<QuestionAnswer[]> {
  * already given. It never waits: a question raised this morning is answered whenever the reader
  * gets to it, and Section 2 of a later run uses the answer.
  */
-export async function runQuestionGate(ctx: ContextPayload, runDate: string, errors: StepAttemptError[]): Promise<GateResult> {
-  const opened = await withRetry("phase4", () => openQuestions(ctx, runDate, errors));
+export async function runQuestionGate(user: TenantId, ctx: ContextPayload, runDate: string, errors: StepAttemptError[]): Promise<GateResult> {
+  const opened = await withRetry("phase4", () => openQuestions(user, ctx, runDate, errors));
   const usage = { tokensIn: opened.tokensIn, tokensOut: opened.tokensOut, aiCalls: opened.aiCalls };
 
   const raised = opened.raised.length;
@@ -172,5 +172,5 @@ export async function runQuestionGate(ctx: ContextPayload, runDate: string, erro
       ? "[Phase 4] Nothing of this run's to ask"
       : `[Phase 4] ${raised} question(s) of this run's are open on /questions - Section 2 does not wait for them`,
   );
-  return { fired: raised > 0, answers: await recentAnswers(), newQuestionCount: opened.newQuestionCount, ...usage };
+  return { fired: raised > 0, answers: await recentAnswers(user), newQuestionCount: opened.newQuestionCount, ...usage };
 }

@@ -14,13 +14,13 @@
  *   bun run src/job.ts context-builder
  */
 
+import { ownerUserId } from "./db/owner";
 import { utcDay } from "./util/time";
 import { runPipeline } from "./pipeline/run";
 import { runImplicitFeedback } from "./pipeline/implicit-feedback";
 import { runWeeklySourceScoring } from "./pipeline/weekly-source-scoring";
 import { runWeeklyMetaRun } from "./pipeline/weekly-meta-run";
 import { pruneDeletedNotes } from "./notes/store";
-import { ownerUserId } from "./db/owner";
 import { runContextBuilder } from "../context-builder/run";
 
 const today = () => utcDay();
@@ -28,10 +28,10 @@ const today = () => utcDay();
 // Job names are the argument of the systemd units; renaming one means changing the nixos flake too.
 // `date` is passed to every job but only `pipeline` and `feedback` use it.
 const JOBS: Record<string, (date: string) => Promise<unknown>> = {
-  "pipeline": (date) => runPipeline(date),
-  "feedback": (date) => runImplicitFeedback(date),
-  "source-scoring": () => runWeeklySourceScoring(),
-  "meta-run": () => runWeeklyMetaRun(),
+  "pipeline": (date) => runPipeline(ownerUserId(), date),
+  "feedback": (date) => runImplicitFeedback(ownerUserId(), date),
+  "source-scoring": () => runWeeklySourceScoring(ownerUserId()),
+  "meta-run": () => runWeeklyMetaRun(ownerUserId()),
   "prune": async () => {
     await pruneDeletedNotes(ownerUserId());
   },

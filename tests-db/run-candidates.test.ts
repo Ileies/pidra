@@ -2,11 +2,21 @@
 // its verdicts and News editor position, personal items left out, idempotent, and kept after a rerun
 // deletes the extraction rows.
 import { beforeEach, describe, expect, test } from "bun:test";
-import { useTestDatabase } from "./fixtures/database";
+import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
+import { superuserSql, useAppConnection } from "./fixtures/app-connection";
+import { requireTenantId } from "../src/db/tenant-id";
 
 const database = await useTestDatabase();
+await useAppConnection(database, {
+  pipeline_runs: ["SELECT", "INSERT"], run_candidates: ["SELECT", "INSERT", "UPDATE"], raw_items: ["SELECT"], extractions: ["SELECT"],
+});
 const { db, pipelineRuns, runCandidates } = await import("../src/db");
-const { recordRunCandidates } = await import("../src/evaluation/run-candidates");
+const { recordRunCandidates: record } = await import("../src/evaluation/run-candidates");
+const owner = requireTenantId(BRIDGE_OWNER_ID);
+const other = requireTenantId(crypto.randomUUID());
+const su = superuserSql(database);
+await su`insert into users (id, email) values (${other}, 'other@example.test')`;
+const recordRunCandidates = (runId: string, day: string) => record(owner, runId, day);
 
 const DAY = "2026-10-05";
 let runId = "";
@@ -75,6 +85,16 @@ describe("run candidate ledger", () => {
     await extraction(world, story("world", 4));
     await recordRunCandidates(runId, DAY);
     await database.sql`delete from extractions`;
+    expect(await rows()).toHaveLength(1);
+  });
+
+  test("another account's extractions of the same date are never recorded", async () => {
+    const [theirRaw] = await su`insert into raw_items (user_id, run_date, source_type, source_name, raw_content) values (${other}, ${DAY}, 'web_news', 'news:world', 'x') returning id`;
+    await su`insert into extractions (user_id, raw_item_id, run_date, extracted_json, relevance_score, gate_passed) values (${other}, ${theirRaw.id}, ${DAY}, ${JSON.stringify(story("world", 4))}::jsonb, 4, true)`;
+    const world = await delivery("web_news", "news:world");
+    await extraction(world, story("world", 3));
+
+    expect(await recordRunCandidates(runId, DAY)).toBe(1);
     expect(await rows()).toHaveLength(1);
   });
 

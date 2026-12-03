@@ -10,8 +10,6 @@ process.env.PIDRA_OWNER_USER_ID ??= TEST_OWNER;
 export const dbModule = (db: unknown) => ({
   ...schema,
   db,
-  rawItemExists: async () => false,
-  existingMessageIds: async () => new Set<string>(),
 });
 
 /**

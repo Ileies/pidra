@@ -1,7 +1,9 @@
 import type Imap from "imap";
 import { and, eq } from "drizzle-orm";
-import { db, ingestDrops, rawItems, existingMessageIds, sourceQuality } from "../db";
-import { ownerUserId } from "../db/owner";
+import { ingestDrops, rawItems, sourceQuality } from "../db";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
+import { existingMessageIds } from "./known-messages";
 import { parseImapMessage, prepareImapMessage } from "./imap-message";
 import { openImap } from "./imap-client";
 import { imapSince } from "./imap-window";
@@ -44,9 +46,10 @@ function fetchMessagesSince(imap: Imap, folder: string, since: Date): Promise<Bu
  * run, 1 to 3 days back); omitted, it is `IMAP_LOOKBACK_DAYS` (default 1) before now. News accounts are
  * classified newsletter vs personal by ./sources.ts; the first mail of each newsletter source also
  * fills `source_quality.unsubscribe_url`. `checkedUnsubscribeSources` is shared across accounts and
- * mutated. Returns how many items were stored. Connection errors throw.
+ * mutated. Returns how many items were stored. Connection errors throw. Every write is its own short
+ * scoped unit for `user`; the mailbox fetch and the unsubscribe fallback run with no DB connection held.
  */
-export async function ingestImapAccount(account: EmailAccount, runDate: string, newsletterConfig: NewsletterConfig, rssSourceNames: Set<string>, checkedUnsubscribeSources: Set<string>, sinceOverride?: Date): Promise<number> {
+export async function ingestImapAccount(user: TenantId, account: EmailAccount, runDate: string, newsletterConfig: NewsletterConfig, rssSourceNames: Set<string>, checkedUnsubscribeSources: Set<string>, sinceOverride?: Date): Promise<number> {
   console.log(`[Ingest/IMAP] [${account.user}] Connecting to ${account.host}...`);
 
   const imap = await openImap(account);
@@ -63,7 +66,8 @@ export async function ingestImapAccount(account: EmailAccount, runDate: string, 
 
   // This account's drops for this date are rewritten, not appended to: Phase 1 is wrapped in
   // `withRetry`, and three attempts must not read as three times the mail.
-  await db.delete(ingestDrops).where(and(eq(ingestDrops.runDate, runDate), eq(ingestDrops.accountId, account.user)));
+  await withPipelineUser(user, (tx) => tx.delete(ingestDrops)
+    .where(and(eq(ingestDrops.userId, user), eq(ingestDrops.runDate, runDate), eq(ingestDrops.accountId, account.user))));
 
   let stored = 0;
   let dropped = 0;
@@ -72,7 +76,7 @@ export async function ingestImapAccount(account: EmailAccount, runDate: string, 
 
   for (let start = 0; start < raw.length; start += PARSE_BATCH) {
     const batch = await Promise.all(raw.slice(start, start + PARSE_BATCH).map(parseImapMessage));
-    const known = await existingMessageIds(ownerUserId(), batch.flatMap((p) => (p.messageId ? [p.messageId] : [])));
+    const known = await existingMessageIds(user, batch.flatMap((p) => (p.messageId ? [p.messageId] : [])));
     const drops: (typeof ingestDrops.$inferInsert)[] = [];
     const items: (typeof rawItems.$inferInsert)[] = [];
 
@@ -88,13 +92,13 @@ export async function ingestImapAccount(account: EmailAccount, runDate: string, 
       if (newsletterSource && !checkedUnsubscribeSources.has(newsletterSource)) {
         checkedUnsubscribeSources.add(newsletterSource);
         const unsubscribeUrl = await findUnsubscribeLink(parsed);
-        await db
+        await withPipelineUser(user, (tx) => tx
           .insert(sourceQuality)
-          .values({ sourceName: newsletterSource, unsubscribeUrl, unsubscribeCheckedAt: new Date().toISOString() })
+          .values({ userId: user, sourceName: newsletterSource, unsubscribeUrl, unsubscribeCheckedAt: new Date().toISOString() })
           .onConflictDoUpdate({
             target: [sourceQuality.userId, sourceQuality.sourceName],
             set: { unsubscribeUrl, unsubscribeCheckedAt: new Date().toISOString() },
-          });
+          }));
       }
 
       if (prepared.kind === "drop") {
@@ -107,9 +111,12 @@ export async function ingestImapAccount(account: EmailAccount, runDate: string, 
     }
 
     dropped += drops.length;
-    if (drops.length > 0) await db.insert(ingestDrops).values(drops);
+    if (drops.length > 0) {
+      await withPipelineUser(user, (tx) => tx.insert(ingestDrops).values(drops.map((drop) => ({ ...drop, userId: user }))));
+    }
     if (items.length > 0) {
-      const inserted = await db.insert(rawItems).values(items).onConflictDoNothing({ target: [rawItems.userId, rawItems.messageId] }).returning({ id: rawItems.id });
+      const inserted = await withPipelineUser(user, (tx) => tx.insert(rawItems).values(items.map((item) => ({ ...item, userId: user })))
+        .onConflictDoNothing({ target: [rawItems.userId, rawItems.messageId] }).returning({ id: rawItems.id }));
       stored += inserted.length;
     }
   }

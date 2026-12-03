@@ -32,6 +32,18 @@ export function toCalendarEvent(event: CalendarProviderEvent & { id: string }): 
   };
 }
 
+/** `raw_items.source_name` of every calendar snapshot row. */
+export const CALENDAR_SOURCE = "Google Calendar";
+
+/** The `raw_items` snapshot of one provider event: keyed `calendar:<id>`, the projection as content, the provider's creation time. */
+export function calendarSnapshotRow(id: string, event: CalendarProviderEvent) {
+  return {
+    messageId: `calendar:${id}`,
+    rawContent: JSON.stringify(toCalendarEvent({ ...event, id })),
+    receivedAt: event.created ?? null,
+  };
+}
+
 /** The existing primary-calendar read, in elapsed days from the caller's explicit clock. */
 export function primaryCalendarWindow(now: Date) {
   return {

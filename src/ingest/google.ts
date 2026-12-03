@@ -1,9 +1,10 @@
 import { errMessage } from "../util/text";
 import { google, type calendar_v3 } from "googleapis";
 import { googleAuth } from "./google-client";
-import { db, rawItems, rawItemExists } from "../db";
+import type { TenantId } from "../db/tenant-id";
 import { timeZoneOrUtc } from "../util/time";
-import { primaryCalendarWindow, toCalendarEvent, type CalendarEvent } from "./calendar-events";
+import { CALENDAR_SOURCE, calendarSnapshotRow, primaryCalendarWindow, toCalendarEvent, type CalendarEvent } from "./calendar-events";
+import { upsertRawSnapshot, type SnapshotRow } from "./raw-snapshot";
 
 /**
  * Google Calendar and Tasks: ingest (Phase 1, as `raw_items` snapshots) plus the API helpers the
@@ -114,47 +115,27 @@ export async function listCalendarEvents(
 }
 
 /**
- * A snapshot, not an append log: `message_id` (`calendar:<id>` / `todo:<id>`) has no run date, so an
- * open item is refreshed in place (`run_date` moves to today). One that completes or leaves the
- * window stops being refreshed and drops out of Phase 3's `run_date = today` read on its own.
+ * Calendar and todo rows are snapshots, not an append log (`upsertRawSnapshot`): `message_id`
+ * (`calendar:<id>` / `todo:<id>`) has no run date, so an open item is refreshed in place (`run_date`
+ * moves to today). One that completes or leaves the window stops being refreshed and drops out of
+ * Phase 3's `run_date = today` read on its own.
  */
-async function upsertSnapshot(
-  runDate: string,
-  sourceType: "calendar" | "todo",
-  sourceName: string,
-  messageId: string,
-  content: CalendarEvent | TodoItem,
-  receivedAt: string | null | undefined,
-): Promise<void> {
-  const rawContent = JSON.stringify(content);
-  await db
-    .insert(rawItems)
-    .values({ runDate, sourceType, sourceName, messageId, rawContent, receivedAt: receivedAt ?? null })
-    .onConflictDoUpdate({ target: [rawItems.userId, rawItems.messageId], set: { runDate, rawContent, receivedAt: receivedAt ?? null } });
-}
 
 /** Snapshots the next 7 days of primary-calendar events (max 50). Returns how many were stored. */
-export async function ingestGoogleCalendar(runDate: string): Promise<number> {
+export async function ingestGoogleCalendar(user: TenantId, runDate: string): Promise<number> {
   const calendar = getCalendarClient();
 
   const response = await calendar.events.list(primaryCalendarWindow(new Date()));
 
-  const events = response.data.items ?? [];
-  let stored = 0;
-
-  for (const event of events) {
-    if (!event.id) continue;
-
-    await upsertSnapshot(runDate, "calendar", "Google Calendar", `calendar:${event.id}`, toCalendarEvent({ ...event, id: event.id }), event.created);
-    stored++;
-  }
+  const rows = (response.data.items ?? []).flatMap((event) => event.id ? [calendarSnapshotRow(event.id, event)] : []);
+  const stored = (await upsertRawSnapshot(user, runDate, "calendar", CALENDAR_SOURCE, rows)).length;
 
   console.log(`[Ingest/Google] ${stored} calendar events`);
   return stored;
 }
 
 /** Snapshots every open task across all lists. Returns how many were stored. */
-export async function ingestGoogleTasks(runDate: string): Promise<number> {
+export async function ingestGoogleTasks(user: TenantId, runDate: string): Promise<number> {
   const tasks = getTasksClient();
 
   const listsResponse = await tasks.tasklists.list({ maxResults: 20 });
@@ -175,6 +156,7 @@ export async function ingestGoogleTasks(runDate: string): Promise<number> {
         pageToken,
       });
 
+      const rows: SnapshotRow[] = [];
       for (const task of tasksResponse.data.items ?? []) {
         if (!task.id || task.status === "completed") continue;
 
@@ -187,9 +169,9 @@ export async function ingestGoogleTasks(runDate: string): Promise<number> {
           status: task.status ?? "needsAction",
         };
 
-        await upsertSnapshot(runDate, "todo", "Google Tasks", `todo:${task.id}`, content, task.updated);
-        stored++;
+        rows.push({ messageId: `todo:${task.id}`, rawContent: JSON.stringify(content), receivedAt: task.updated ?? null });
       }
+      stored += (await upsertRawSnapshot(user, runDate, "todo", "Google Tasks", rows)).length;
 
       pageToken = tasksResponse.data.nextPageToken ?? undefined;
     } while (pageToken);

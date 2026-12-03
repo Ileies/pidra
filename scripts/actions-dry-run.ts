@@ -21,6 +21,7 @@ import { db, rawItems } from "../src/db";
 import { proposeQuickActions } from "../src/actions/propose";
 import { ownerUserId } from "../src/db/owner";
 import type { CalendarEvent } from "../src/ingest/google";
+import { ownerUserId } from "../src/db/owner";
 import { loadLongTermContext } from "../src/pipeline/long-term-context";
 
 const date = process.argv.slice(2).find((a) => isDateKey(a)) ?? utcDay();
@@ -30,7 +31,7 @@ const [calendarRows, longTermContext] = await Promise.all([
     .select({ rawContent: rawItems.rawContent })
     .from(rawItems)
     .where(and(eq(rawItems.runDate, date), eq(rawItems.sourceType, "calendar"))),
-  loadLongTermContext(),
+  loadLongTermContext(ownerUserId()),
 ]);
 
 const calendarItems = parseJsonRows<CalendarEvent>(calendarRows);

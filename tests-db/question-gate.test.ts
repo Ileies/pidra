@@ -2,7 +2,9 @@
 // what the reconcile call is shown, what the queue holds afterwards, the fallback when that call keeps
 // failing, and which answers reach Section 2. The model call is the only mock; retries do not wait.
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { useTestDatabase } from "./fixtures/database";
+import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
+import { superuserSql, useAppConnection } from "./fixtures/app-connection";
+import { requireTenantId } from "../src/db/tenant-id";
 
 type Any = Record<string, any>;
 const calls: Any[] = [];
@@ -41,8 +43,17 @@ mock.module("../src/util/retry", () => ({
 }));
 
 const database = await useTestDatabase();
+await useAppConnection(database, {
+  raw_items: ["SELECT"], extractions: ["SELECT"], contacts: ["SELECT"], questions: ["SELECT", "INSERT", "UPDATE"],
+  question_events: ["SELECT", "INSERT"], notes: ["SELECT", "INSERT", "UPDATE"], note_revisions: ["SELECT", "INSERT"], note_loads: ["SELECT", "INSERT"],
+  prompt_versions: ["SELECT"], user_settings: ["SELECT"], daily_reports: ["SELECT"], chat_conversations: ["SELECT"],
+});
 const { db, questions } = await import("../src/db");
 const { runQuestionGate } = await import("../src/pipeline/phase4-questiongate");
+const owner = requireTenantId(BRIDGE_OWNER_ID);
+const other = requireTenantId(crypto.randomUUID());
+const su = superuserSql(database);
+await su`insert into users (id, email) values (${other}, 'other@example.test')`;
 
 const DAY = "2026-10-05";
 const noContext = { longTermContext: { corrections: [], intelSections: "", personalSections: "", interestSections: "", generatedAt: null, problem: null } } as never;
@@ -67,7 +78,7 @@ async function mail(over: { source?: string | null; content?: string | null; jso
   return row.id as string;
 }
 
-const gate = (errors: Any[] = []) => runQuestionGate(noContext, DAY, errors);
+const gate = (errors: Any[] = []) => runQuestionGate(owner, noContext, DAY, errors);
 const queue = async () => (await database.sql`select kind, question, status, sources from questions order by created_at, id`) as Any[];
 
 describe("which mail becomes a candidate", () => {
@@ -91,16 +102,28 @@ describe("which mail becomes a candidate", () => {
     expect((await queue()).find((q) => q.sources[0].from === "sam@example.com")!.sources).toEqual([{ extraction_id: id, from: "sam@example.com", subject: "Invoice 42", source_type: "personal_email", run_date: DAY }]);
   });
 
+  test("another account's unplaced mail and flagged contact are never a candidate", async () => {
+    const [raw] = await su`insert into raw_items (user_id, run_date, source_type, source_name, raw_content) values (${other}, ${DAY}::date, 'personal_email', 'theirs@example.com', 'Subject: Secret\n\nbody') returning id`;
+    await su`insert into extractions (user_id, raw_item_id, run_date, extracted_json, unknown_context, question_for_user) values (${other}, ${raw.id}, ${DAY}::date, '{"type":"x"}'::jsonb, true, 'Who is theirs?')`;
+    await su`insert into contacts (user_id, identifier, name, relationship, first_seen) values (${other}, 'theirs@example.com', 'theirs', 'friend', '2026-08-01'::date)`;
+    await mail({ source: "mine@example.com" });
+    await gate();
+
+    expect(calls[0].candidates.map((c: Any) => c.about.from)).toEqual(["mine@example.com"]);
+  });
+
   test("a mail without a question of its own is asked about who the sender is", async () => {
     await mail({ question: "   ", source: "noreply@example.com" });
     await mail({ question: null, source: null, content: null, json: {} });
     await gate();
 
-    expect(calls[0].candidates.map((c: Any) => c.question)).toEqual([
+    // The query has no ORDER BY, so the candidates are compared in a fixed order.
+    const candidates: Any[] = [...calls[0].candidates].sort((a, b) => a.question.localeCompare(b.question));
+    expect(candidates.map((c) => c.question)).toEqual([
       "Who or what is noreply@example.com, and why did they get in touch?",
       "Who or what is unknown, and why did they get in touch?",
     ]);
-    expect(calls[0].candidates[1]).toMatchObject({ about: { subject: null }, mail: { type: null, urgency: null, action_required: null, excerpt: "" } });
+    expect(candidates[1]).toMatchObject({ about: { subject: null }, mail: { type: null, urgency: null, action_required: null, excerpt: "" } });
   });
 
   test("a mail an open question already carries is not asked again, so a re-run adds nothing", async () => {

@@ -14,7 +14,7 @@ import { activePrompt } from "../ai/active-prompts";
 import { ownerUserId } from "../db/owner";
 import { extractJson, usageTally } from "../ai/openai";
 import { formatForPrompt } from "../context/corrections";
-import { loadTenantLongTermContext, type LongTermContext } from "../pipeline/long-term-context";
+import { loadLongTermContext, type LongTermContext } from "../pipeline/long-term-context";
 import type { QueuePlan } from "./apply-plan";
 import { buildPlan, capCreated, emptyPlan, type ModelAnswer } from "./plan";
 import { listOpen, listRecentlyAnswered, type Candidate, type Question } from "./store";
@@ -112,7 +112,7 @@ export async function reconcileQueue(
 
   const senders = sendersOf(open, candidates);
   const [longTermContext, answered, noteRows, contactRows] = await Promise.all([
-    opts.longTermContext ?? loadTenantLongTermContext(user),
+    opts.longTermContext ?? loadLongTermContext(user),
     listRecentlyAnswered(user, ANSWER_MEMORY_DAYS),
     selectNotes(user, "reconcile", today),
     senders.length > 0

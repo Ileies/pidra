@@ -4,14 +4,16 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { useTestDatabase } from "./fixtures/database";
 import {
-  braveCalls, DAY, defaultStories, loadContext, modelCalls, NOW, resetNewsDesks, storedDeliveries, storedStories, stub, type Any,
+  braveCalls, DAY, defaultStories, loadContext, modelCalls, NEWS_DESK_GRANTS, NOW, OWNER, resetNewsDesks, storedDeliveries, storedStories, stub, type Any,
 } from "./fixtures/news-desks";
+import { useAppConnection } from "./fixtures/app-connection";
 
 const database = await useTestDatabase();
+await useAppConnection(database, NEWS_DESK_GRANTS);
 const { runNewsDesk } = await import("../src/news/run");
 const { SEARCH_BUDGET } = await import("../src/news/config");
 
-const run = (date = DAY, now = NOW, extra: Any = {}) => runNewsDesk(date, { now, loadContext, ...extra });
+const run = (date = DAY, now = NOW, extra: Any = {}) => runNewsDesk(OWNER, date, { now, loadContext, ...extra });
 const cite = (...sources: { id: string; publisher: string }[]) => (desk: string) => [{ ...defaultStories(desk)[0], sources }];
 const finalCall = () => modelCalls.find((c) => c.kind === "final")!;
 

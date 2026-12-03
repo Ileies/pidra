@@ -1,7 +1,7 @@
 import { and, eq, gt, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { deepen } from "../../ai/deepen";
-import { pipelineRuns } from "../../db/schema";
+import { pipelineRuns } from "../../db";
 import { ownerUserId } from "../../db/owner";
 import { withPipelineUser } from "../../db/tenant";
 import { runPipeline } from "../../pipeline/run";
@@ -19,16 +19,12 @@ pipeline.post("/api/pipeline/run", async (c) => {
   const [active] = await withPipelineUser(user, (tx) => tx
     .select({ id: pipelineRuns.id })
     .from(pipelineRuns)
-    .where(and(
-      eq(pipelineRuns.userId, user),
-      eq(pipelineRuns.status, "running"),
-      gt(pipelineRuns.startedAt, sql`now() - make_interval(hours => ${BLOCKING_RUN_HOURS})`),
-    ))
+    .where(and(eq(pipelineRuns.userId, user), eq(pipelineRuns.status, "running"), gt(pipelineRuns.startedAt, sql`now() - make_interval(hours => ${BLOCKING_RUN_HOURS})`)))
     .limit(1));
   if (active) throw new HttpError("A pipeline run is already in progress", 409);
 
   const date = utcDay();
-  runPipeline(date).catch(console.error);
+  runPipeline(user, date).catch(console.error);
   return c.json({ status: "started", date });
 });
 

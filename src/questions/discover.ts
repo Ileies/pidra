@@ -12,7 +12,7 @@ import { activePrompt } from "../ai/active-prompts";
 import { ownerUserId } from "../db/owner";
 import { extractJson, usageTally } from "../ai/openai";
 import { formatForPrompt } from "../context/corrections";
-import { loadTenantLongTermContext, type LongTermContext } from "../pipeline/long-term-context";
+import { loadLongTermContext, type LongTermContext } from "../pipeline/long-term-context";
 import { addDays, daysAgo } from "../util/time";
 import { squash } from "../util/text";
 import type { CandidateInput } from "./reconcile";
@@ -207,7 +207,7 @@ export async function discoverQuestions(
   }
 
   const [longTermContext, noteRows, contactRows, calendar, tasks, mail, news, asked] = await Promise.all([
-    opts.longTermContext ?? loadTenantLongTermContext(user),
+    opts.longTermContext ?? loadLongTermContext(user),
     selectNotes(user, "reconcile", today),
     withPipelineUser(user, (tx) => tx
       .select({ name: contacts.name, identifier: contacts.identifier, relationship: contacts.relationship })

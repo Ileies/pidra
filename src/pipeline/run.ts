@@ -4,15 +4,16 @@
 // Retry and failure model: docs/operations.md.
 import { utcDay } from "../util/time";
 import { errMessage } from "../util/text";
-import { eq } from "drizzle-orm";
-import { db, pipelineRuns } from "../db";
+import type { TenantId } from "../db/tenant-id";
+import { ownerUserId } from "../db/owner";
 import { runPhase1 } from "./phase1-ingest";
 import { runPhase2 } from "./phase2-extract";
 import { runPhase3 } from "./phase3-context";
 import { runQuestionGate } from "./phase4-questiongate";
 import { newsItemsOf, runNewsSection, runSection1, runSection2 } from "./phase5-synthesis";
 import { runPhase6 } from "./phase6-memory";
-import { BLOCKING_RUN_HOURS, sweepStaleRuns } from "./stale-runs";
+import { BLOCKING_RUN_HOURS } from "./stale-runs";
+import { beginTenantRun, finishTenantRun, sweepTenantStaleRuns } from "./tenant-run-store";
 import { withRetry, tolerant, StepError } from "./withRetry";
 import type { StepAttemptError } from "./withRetry";
 import { sendPushNotifications, sendFailureNotification, sendNewQuestionsNotification } from "../push";
@@ -20,7 +21,6 @@ import { EMPTY_NEWS_DESK, runNewsDesk, type NewsDeskOutcome } from "../news/run"
 import { renderNewsFallback } from "../news/format";
 import { proposeQuickActions } from "../actions/propose";
 import { saveProposals } from "../actions/store";
-import { ownerUserId } from "../db/owner";
 import { span, traceRun } from "../util/trace";
 import { recordRunCandidates } from "../evaluation/run-candidates";
 import type { ContextPayload } from "./phase3-context";
@@ -31,11 +31,10 @@ import { shareLongTermContext, type LongTermContext } from "./long-term-context"
  * the reader can do without, so a step that exhausted its retries costs the buttons and nothing
  * else: its attempts go into `step_errors` for `/runs`, and the report is written as usual.
  */
-function tolerantQuickActions(ctx: ContextPayload, date: string, errors: StepAttemptError[]) {
+function tolerantQuickActions(user: TenantId, ctx: ContextPayload, date: string, errors: StepAttemptError[]) {
   return tolerant(
     "phase5-actions",
     async () => {
-      const user = ownerUserId();
       const result = await proposeQuickActions(user, ctx, date);
       await saveProposals(user, date, result.proposals);
       return result;
@@ -52,9 +51,9 @@ function tolerantQuickActions(ctx: ContextPayload, date: string, errors: StepAtt
  * so a desk step that exhausted its retries degrades to "no news" plus a recorded failure, and the
  * report says so above the briefing.
  */
-async function tolerantNewsDesk(date: string, loadContext: () => Promise<LongTermContext>): Promise<NewsDeskOutcome> {
+async function tolerantNewsDesk(user: TenantId, date: string, loadContext: () => Promise<LongTermContext>): Promise<NewsDeskOutcome> {
   try {
-    return await runNewsDesk(date, { loadContext });
+    return await runNewsDesk(user, date, { loadContext });
   } catch (err) {
     const error = errMessage(err);
     console.error(`[News] Giving up on the news desks: ${error}`);
@@ -68,52 +67,41 @@ function topStory(news: string): string | null {
   return match ? match[1].replace(/^(UPDATE|Unconfirmed):\s*/i, "").trim() : null;
 }
 
-export async function runPipeline(runDate?: string): Promise<string> {
+/** The daily briefing run of one account. `user` comes from the job entry, never from a request. */
+export async function runPipeline(user: TenantId, runDate?: string): Promise<string> {
   const date = runDate ?? utcDay();
   console.log(`\n=== PIDRA Pipeline - ${date} ===\n`);
 
   const start = Date.now();
 
   // Housekeeping must never keep the briefing from running.
-  await sweepStaleRuns(new Date(), BLOCKING_RUN_HOURS).catch((err) => console.error("[Pipeline] Could not sweep abandoned runs:", err));
+  await sweepTenantStaleRuns(user, new Date(), BLOCKING_RUN_HOURS).catch((err) => console.error("[Pipeline] Could not sweep abandoned runs:", err));
 
   // `pipeline_runs_one_running` admits one running row per day: a concurrent run loses cleanly.
-  const [run] = await db
-    .insert(pipelineRuns)
-    .values({ runDate: date, status: "running" })
-    .onConflictDoNothing()
-    .returning({ id: pipelineRuns.id });
-  if (!run) throw new Error(`A pipeline run for ${date} is already in progress`);
+  const runId = await beginTenantRun(user, date);
+  if (!runId) throw new Error(`A pipeline run for ${date} is already in progress`);
+  const run = { id: runId };
 
   // The root span of `pipeline_run_steps`: every step below nests under it, which is what
   // `/runs/[id]` draws.
-  return traceRun(ownerUserId(), run.id, () => executePipeline(date, run, start));
+  return traceRun(user, run.id, () => executePipeline(user, date, run, start));
 }
 
-async function executePipeline(date: string, run: { id: string }, start: number): Promise<string> {
+async function executePipeline(user: TenantId, date: string, run: { id: string }, start: number): Promise<string> {
   const markFailed = async (step: string, stepErrors: StepAttemptError[]) => {
-    await db
-      .update(pipelineRuns)
-      .set({
-        status: "failed",
-        failedStep: step,
-        stepErrors,
-        completedAt: new Date().toISOString(),
-        durationMs: Date.now() - start,
-      })
-      .where(eq(pipelineRuns.id, run.id));
+    await finishTenantRun(user, run.id, "failed", { failedStep: step, stepErrors, durationMs: Date.now() - start });
   };
 
   try {
     // Started first and awaited only before Phase 3: the desks need nothing the ingest produces,
     // and at half a minute to five minutes each on the flex tier (in parallel), running them after
     // Phase 2 would add all of that to every morning. Phase 3 is where their stories meet the gate.
-    const loadContext = shareLongTermContext();
-    const newsDesk = span("news", () => tolerantNewsDesk(date, loadContext));
-    const ingest = await withRetry("phase1", () => runPhase1(date));
-    await withRetry("phase2", () => runPhase2(date));
+    const loadContext = shareLongTermContext(user);
+    const newsDesk = span("news", () => tolerantNewsDesk(user, date, loadContext));
+    const ingest = await withRetry("phase1", () => runPhase1(user, date));
+    await withRetry("phase2", () => runPhase2(user, date));
     const news = await newsDesk;
-    const ctx = await withRetry("phase3", () => runPhase3(date, news, loadContext));
+    const ctx = await withRetry("phase3", () => runPhase3(user, date, news, loadContext));
 
     // Section 1, the News section, the quick actions and the question gate run in parallel.
     // Section 2 starts once these are done; the gate only reconciles questions and never waits for answers.
@@ -121,7 +109,7 @@ async function executePipeline(date: string, run: { id: string }, start: number)
     const actionErrors: StepAttemptError[] = [];
     const questionErrors: StepAttemptError[] = [];
     const [s1, newsSection, gate, actions] = await Promise.all([
-      withRetry("phase5-section1", () => runSection1(ctx, date)),
+      withRetry("phase5-section1", () => runSection1(user, ctx, date)),
       // The editor is the one step here with a fallback that loses nothing but polish: the
       // stories are checked and stored already, so they are written out as they stand.
       tolerant(
@@ -131,8 +119,8 @@ async function executePipeline(date: string, run: { id: string }, start: number)
         editorErrors,
         "[Phase 5] News editor failed, writing the section from the stories directly:",
       ),
-      runQuestionGate(ctx, date, questionErrors),
-      tolerantQuickActions(ctx, date, actionErrors),
+      runQuestionGate(user, ctx, date, questionErrors),
+      tolerantQuickActions(user, ctx, date, actionErrors),
     ]);
     const s2 = await withRetry("phase5-section2", () => runSection2(ctx, date, gate.answers));
 
@@ -147,6 +135,7 @@ async function executePipeline(date: string, run: { id: string }, start: number)
 
     const report = await withRetry("phase6", () =>
       runPhase6(
+        user,
         date,
         synthesis,
         ctx.newsletterItems.length + ctx.personalItems.length + ctx.newsItems.length,
@@ -157,7 +146,7 @@ async function executePipeline(date: string, run: { id: string }, start: number)
     );
 
     // Frozen now, while the gate, handoff and citation verdicts agree; a later rerun can replace the extractions.
-    await span("candidate-ledger", () => recordRunCandidates(run.id, date));
+    await span("candidate-ledger", () => recordRunCandidates(user, run.id, date));
 
     const durationMs = Date.now() - start;
     const ts = new Date().toISOString();
@@ -166,21 +155,17 @@ async function executePipeline(date: string, run: { id: string }, start: number)
     // "completed" because a report was written and the dashboard should not cry wolf about it.
     // A news desk that failed is such a source: its step is "news", which is what the dashboard's
     // `ingestFailures` reads besides "phase1", so the gap is stated above the briefing too.
-    await db
-      .update(pipelineRuns)
-      .set({
-        status: "completed",
-        completedAt: ts,
-        durationMs,
-        stepErrors: [
-          ...ingest.failures.map((f) => ({ step: "phase1", attempt: 1, error: `${f.source}: ${f.error}`, ts })),
-          ...news.failures.map((f) => ({ step: "news", attempt: 1, error: `${f.source}: ${f.error}`, ts })),
-          ...editorErrors,
-          ...actionErrors,
-          ...questionErrors,
-        ],
-      })
-      .where(eq(pipelineRuns.id, run.id));
+    const closed = await finishTenantRun(user, run.id, "completed", {
+      durationMs,
+      stepErrors: [
+        ...ingest.failures.map((f) => ({ step: "phase1", attempt: 1, error: `${f.source}: ${f.error}`, ts })),
+        ...news.failures.map((f) => ({ step: "news", attempt: 1, error: `${f.source}: ${f.error}`, ts })),
+        ...editorErrors,
+        ...actionErrors,
+        ...questionErrors,
+      ],
+    });
+    if (!closed) console.warn("[Pipeline] The run was no longer running when it finished (closed as abandoned meanwhile?)");
 
     // The top story when there is one: it is what the reader most needs from a lock screen, and
     // it is public news rather than anything personal.
@@ -200,7 +185,7 @@ async function executePipeline(date: string, run: { id: string }, start: number)
     // existed. A few seconds of latency at the very end of a 79 s run costs nothing.
     await span("push", () =>
       sendPushNotifications(
-        ownerUserId(),
+        user,
         date,
         notificationSummary,
         [...ingest.failures, ...news.failures].map((f) => f.source),
@@ -211,7 +196,7 @@ async function executePipeline(date: string, run: { id: string }, start: number)
     // version of the briefing above, so they get their own notification rather than a mention
     // folded into the summary. Awaited for the same reason the briefing push is (see above).
     if (gate.newQuestionCount > 0) {
-      await span("push-questions", () => sendNewQuestionsNotification(ownerUserId(), date, gate.newQuestionCount).catch(console.error));
+      await span("push-questions", () => sendNewQuestionsNotification(user, date, gate.newQuestionCount).catch(console.error));
     }
 
     console.log(`\n=== Pipeline complete in ${Math.round(durationMs / 1000)}s ===\n`);
@@ -222,7 +207,7 @@ async function executePipeline(date: string, run: { id: string }, start: number)
     await markFailed(step, stepErrors);
     // Awaited, unlike the success notification: nothing runs after this but the rethrow, and a
     // fire-and-forget send would race the process exiting under systemd.
-    await sendFailureNotification(ownerUserId(), date, step).catch(console.error);
+    await sendFailureNotification(user, date, step).catch(console.error);
     console.error(`\n=== Pipeline FAILED at ${step} in ${Math.round((Date.now() - start) / 1000)}s ===\n`);
     throw err;
   }
@@ -231,5 +216,5 @@ async function executePipeline(date: string, run: { id: string }, start: number)
 // Run directly: bun run src/pipeline/run.ts
 if (import.meta.main) {
   // Never send briefing text to stdout or the service journal. The database owns the archive.
-  runPipeline().catch(console.error);
+  runPipeline(ownerUserId()).catch(console.error);
 }

@@ -1,7 +1,9 @@
 /** What the news desk run reads from and writes to the database, so `run.ts` is only the orchestration. */
 
 import { and, eq, inArray, lt, max } from "drizzle-orm";
-import { db, extractions, rawItems } from "../db";
+import { extractions, rawItems } from "../db";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
 import { selectNotes } from "../notes/select";
 import { ownerUserId } from "../db/owner";
 import { DESKS, NEWS_SOURCE_TYPE, deskMessageId, deskSource, type Desk, type DeskId, type NewsWindow } from "./config";
@@ -63,11 +65,11 @@ function storedWindow(rawContent: string | null): NewsWindow | null {
 }
 
 /** `received_at` (= the window end) of the newest earlier desk delivery; null on the very first run. */
-export async function lastScanEnd(runDate: string): Promise<Date | null> {
-  const [row] = await db
+export async function lastScanEnd(user: TenantId, runDate: string): Promise<Date | null> {
+  const [row] = await withPipelineUser(user, (tx) => tx
     .select({ end: max(rawItems.receivedAt) })
     .from(rawItems)
-    .where(and(eq(rawItems.sourceType, NEWS_SOURCE_TYPE), lt(rawItems.runDate, runDate)));
+    .where(and(eq(rawItems.userId, user), eq(rawItems.sourceType, NEWS_SOURCE_TYPE), lt(rawItems.runDate, runDate))));
   return row?.end ? new Date(row.end) : null;
 }
 
@@ -95,11 +97,11 @@ export interface ReusedDesks {
  * takes part in the duplicate check, so a desk re-run after a failure cannot repeat a story another
  * desk stored this morning.
  */
-export async function loadReusedDesks(desks: Desk[], runDate: string): Promise<ReusedDesks> {
-  const deliveries = await db
+export async function loadReusedDesks(user: TenantId, desks: Desk[], runDate: string): Promise<ReusedDesks> {
+  const deliveries = await withPipelineUser(user, (tx) => tx
     .select({ id: rawItems.id, sourceName: rawItems.sourceName, rawContent: rawItems.rawContent })
     .from(rawItems)
-    .where(inArray(rawItems.messageId, desks.map((desk) => deskMessageId(runDate, desk.id))));
+    .where(and(eq(rawItems.userId, user), inArray(rawItems.messageId, desks.map((desk) => deskMessageId(runDate, desk.id))))));
 
   const deskOf = new Map(desks.map((desk) => [deskSource(desk.id), desk.id]));
   const deskByDelivery = new Map(deliveries.flatMap((d) => (deskOf.has(d.sourceName ?? "") ? [[d.id, deskOf.get(d.sourceName!)!] as const] : [])));
@@ -111,10 +113,10 @@ export async function loadReusedDesks(desks: Desk[], runDate: string): Promise<R
   };
   if (deliveries.length === 0) return reused;
 
-  const rows = await db
+  const rows = await withPipelineUser(user, (tx) => tx
     .select({ json: extractions.extractedJson, rawItemId: extractions.rawItemId })
     .from(extractions)
-    .where(inArray(extractions.rawItemId, deliveries.map((d) => d.id)));
+    .where(and(eq(extractions.userId, user), inArray(extractions.rawItemId, deliveries.map((d) => d.id)))));
 
   for (const row of rows) {
     const deskId = deskByDelivery.get(row.rawItemId!);
@@ -133,11 +135,12 @@ export async function loadReusedDesks(desks: Desk[], runDate: string): Promise<R
 }
 
 /** Stores one desk's delivery and its stories. Returns how many stories were stored. */
-export async function persist(answer: DeskAnswer, candidates: Candidate[], runDate: string, window: NewsWindow): Promise<number> {
-  return db.transaction(async (tx) => {
+export async function persist(user: TenantId, answer: DeskAnswer, candidates: Candidate[], runDate: string, window: NewsWindow): Promise<number> {
+  return withPipelineUser(user, async (tx) => {
     const [delivery] = await tx
       .insert(rawItems)
       .values({
+        userId: user,
         runDate,
         sourceType: NEWS_SOURCE_TYPE,
         sourceName: deskSource(answer.desk.id),
@@ -154,6 +157,7 @@ export async function persist(answer: DeskAnswer, candidates: Candidate[], runDa
 
     for (const { story, validation } of candidates) {
       await tx.insert(extractions).values({
+        userId: user,
         rawItemId: delivery.id,
         runDate,
         extractedJson: toExtraction(answer.desk.id, story, validation),

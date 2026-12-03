@@ -2,8 +2,10 @@
 // update, capacity of 15 active topics, revival shortlist). Pure helpers used by Phase 3
 // (`revivableTopics`), Phase 6 (`ageTopics`) and `phase6/system-block.ts` (capacity decisions).
 import { addDays } from "../util/time";
-import { inArray } from "drizzle-orm";
-import { activeTopics, db } from "../db";
+import { and, eq, inArray } from "drizzle-orm";
+import { activeTopics } from "../db";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
 
 export const TOPIC_DORMANT_DAYS = 7;
 export const TOPIC_ARCHIVE_DAYS = 30;
@@ -79,16 +81,19 @@ export function revivableTopics(topics: Topic[], stories: Story[]): Topic[] {
     .map(({ topic }) => topic);
 }
 
-export async function ageTopics(runDate: string): Promise<void> {
-  const rows = await db.select({ id: activeTopics.id, status: activeTopics.status, lastUpdated: activeTopics.lastUpdated })
-    .from(activeTopics);
+export async function ageTopics(user: TenantId, runDate: string): Promise<void> {
+  const rows = await withPipelineUser(user, (tx) => tx
+    .select({ id: activeTopics.id, status: activeTopics.status, lastUpdated: activeTopics.lastUpdated })
+    .from(activeTopics).where(eq(activeTopics.userId, user)));
   const dormant = rows.filter((row) => agedTopicStatus(row.status, row.lastUpdated, runDate) === "dormant").map((row) => row.id);
   const archived = rows.filter((row) => agedTopicStatus(row.status, row.lastUpdated, runDate) === "archived").map((row) => row.id);
   if (dormant.length) {
-    await db.update(activeTopics).set({ status: "dormant" }).where(inArray(activeTopics.id, dormant));
+    await withPipelineUser(user, (tx) => tx.update(activeTopics).set({ status: "dormant" })
+      .where(and(eq(activeTopics.userId, user), inArray(activeTopics.id, dormant))));
   }
   if (archived.length) {
-    await db.update(activeTopics).set({ status: "archived" }).where(inArray(activeTopics.id, archived));
+    await withPipelineUser(user, (tx) => tx.update(activeTopics).set({ status: "archived" })
+      .where(and(eq(activeTopics.userId, user), inArray(activeTopics.id, archived))));
   }
   if (dormant.length || archived.length) {
     console.log(`[Phase 6] Topics: ${dormant.length} dormant, ${archived.length} archived`);

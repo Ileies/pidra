@@ -2,7 +2,7 @@ import { contacts, contextCorrections, dailyReports } from "../db/schema";
 import type { TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
 import { and, desc, eq, gte, lte, sql as drizzleSql, type SQL } from "drizzle-orm";
-import { loadTenantLongTermContext } from "../pipeline/long-term-context";
+import { loadLongTermContext } from "../pipeline/long-term-context";
 
 /**
  * Read side of the context revision loop: what the assistant looks at before proposing a correction
@@ -92,7 +92,7 @@ export async function searchContext(user: TenantId, query: string, kind?: string
 
   // A bare "all" skips the document (`documentOutline` lists its headings).
   if (want("document") && !listAll) {
-    const ctx = await loadTenantLongTermContext(user);
+    const ctx = await loadLongTermContext(user);
     // Both halves joined: the split is a daily-prompt concern.
     hits.push(...searchDocument([ctx.personalSections, ctx.intelSections].filter(Boolean).join("\n\n"), tokens, perKind, excerptChars));
   }
@@ -171,7 +171,7 @@ export async function searchReports(
 
 /** The document's heading list, so the chat can name a real `target_key` for a document correction. */
 export async function documentOutline(user: TenantId): Promise<string[]> {
-  const ctx = await loadTenantLongTermContext(user);
+  const ctx = await loadLongTermContext(user);
   return [ctx.personalSections, ctx.intelSections]
     .filter(Boolean)
     .join("\n")

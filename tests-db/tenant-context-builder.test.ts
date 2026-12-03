@@ -25,7 +25,7 @@ const app = await createTenantAppRole(db, {
 process.env.DATABASE_URL = app.url;
 
 const harvest = await import("../context-builder/run-tracking");
-const { loadTenantLongTermContext, shareTenantLongTermContext } = await import("../src/pipeline/long-term-context");
+const { loadLongTermContext, shareLongTermContext } = await import("../src/pipeline/long-term-context");
 const now = "2030-01-03T01:00:00Z";
 const complete = (user: typeof a, id: string, document: Parameters<typeof harvest.finalizeRun>[2]["document"], itemsIndexed: number) =>
   harvest.finalizeRun(user, id, { itemsIndexed, outputPath: null, document });
@@ -45,12 +45,12 @@ test("resuming and finishing one Context Builder run never sees or changes the o
   expect(await complete(a,runA,doc("alpha only"),5)).toBe(true);
   expect(await complete(a,runA,doc("late rewrite"),7)).toBe(false);
   expect(await harvest.getResumableRun(a)).toBeNull();
-  expect((await loadTenantLongTermContext(b)).problem).toBe("no completed Context Builder run");
+  expect((await loadLongTermContext(b)).problem).toBe("no completed Context Builder run");
   expect(await complete(b,runB,doc("beta only"),6)).toBe(true);
 
   await db.sql.unsafe("INSERT INTO context_corrections (user_id,target_kind,target_key,operation,statement) "
     + "VALUES ($1,'document','section 2','complement','alpha correction'),($2,'document','section 2','complement','beta correction')",[a,b]);
-  const [ours,theirs] = await Promise.all([shareTenantLongTermContext(a)(),shareTenantLongTermContext(b)()]);
+  const [ours,theirs] = await Promise.all([shareLongTermContext(a)(),shareLongTermContext(b)()]);
   expect(ours.personalSections).toContain("alpha only");
   expect(ours.personalSections).not.toContain("beta only");
   expect(theirs.personalSections).toContain("beta only");

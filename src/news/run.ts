@@ -15,6 +15,7 @@
  */
 
 import { errMessage } from "../util/text";
+import type { TenantId } from "../db/tenant-id";
 import { activePrompt } from "../ai/active-prompts";
 import { ownerUserId } from "../db/owner";
 import { DeskResearchError, researchDesk, type UsageTotals } from "./research";
@@ -169,8 +170,9 @@ export interface RunOptions {
  * the pipeline, since another whole attempt could spend the same day's Brave budget twice.
  */
 export async function runNewsDesk(
+  user: TenantId,
   runDate: string,
-  { now = new Date(), dryRun = false, loadContext = loadLongTermContext }: RunOptions = {},
+  { now = new Date(), dryRun = false, loadContext = () => loadLongTermContext(user) }: RunOptions = {},
 ): Promise<NewsDeskOutcome> {
   const plan = enabledDesks();
   const home = homeConfig();
@@ -185,15 +187,15 @@ export async function runNewsDesk(
     return outcome;
   }
 
-  const earlier = await loadReusedDesks(plan.desks, runDate);
-  const window = earlier.window ?? newsWindow(now, await lastScanEnd(runDate));
+  const earlier = await loadReusedDesks(user, plan.desks, runDate);
+  const window = earlier.window ?? newsWindow(now, await lastScanEnd(user, runDate));
   outcome.window = window;
 
   const toRun = plan.desks.filter((desk) => !earlier.desks.has(desk.id));
   const reused = plan.desks.filter((desk) => earlier.desks.has(desk.id));
 
   const [reported, ltc, notesList] = await Promise.all([
-    recentlyTold(runDate),
+    recentlyTold(user, runDate),
     toRun.some((desk) => desk.id === "field" || desk.id === "beat") ? loadContext() : Promise.resolve(null),
     priorities(runDate),
   ]);
@@ -258,7 +260,7 @@ export async function runNewsDesk(
   for (const { answer, candidates: own } of answers) {
     let stored: number;
     try {
-      stored = dryRun ? own.length : await persist(answer, own, runDate, window);
+      stored = dryRun ? own.length : await persist(user, answer, own, runDate, window);
     } catch (error) {
       const detail = errMessage(error);
       outcome.failures.push({ source: deskSource(answer.desk.id), error: detail });

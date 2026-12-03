@@ -2,7 +2,7 @@
 // check, the shared plumbing (uuid guard, CORS, error mapping) and the three write surfaces the
 // dashboard proxies to (questions, quick actions, notes). Stores and SQL are real; see fixtures/bridge.ts.
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { useTestDatabase } from "./fixtures/database";
+import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
 import { calls, loadBridge, resetStubs, stub } from "./fixtures/bridge";
 
 const database = await useTestDatabase();
@@ -96,7 +96,7 @@ describe("the shared plumbing", () => {
   test("a store's HttpError keeps its own status and message, anything else is a bare 500", async () => {
     const missing = await call(`/api/notes/${MISSING}`, { method: "DELETE" });
     expect(missing.status).toBe(404);
-    expect(await missing.json()).toEqual({ error: `note ${MISSING} not found` });
+    expect(await missing.json()).toEqual({ error: "note not found" });
 
     const notUuid = await call("/api/notes/abc", { method: "DELETE" });
     expect(notUuid.status).toBe(400);
@@ -123,7 +123,7 @@ describe("/api/questions", () => {
     const res = await post(q.id, "answer", { answer: "  Yes, until 6 pm  " });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ id: q.id, status: "answered" });
-    expect(calls.filter(([name]) => name === "processAnswer")).toEqual([["processAnswer", [q.id]]]);
+    expect(calls.filter(([name]) => name === "processAnswer")).toEqual([["processAnswer", [BRIDGE_OWNER_ID, q.id]]]);
     release();
 
     const [row] = await database.sql`select status, answer from questions where id = ${q.id}`;
@@ -156,7 +156,7 @@ describe("/api/questions", () => {
     const open = await seed({ question: "Still open?" });
 
     expect(await (await post(stuck.id, "reprocess")).json()).toEqual({ id: stuck.id, status: "answered" });
-    expect(calls).toEqual([["processAnswer", [stuck.id]]]);
+    expect(calls).toEqual([["processAnswer", [BRIDGE_OWNER_ID, stuck.id]]]);
     const refused = await post(acted.id, "reprocess");
     expect(refused.status).toBe(409);
     expect(await refused.json()).toEqual({ error: "The answer was already acted on" });

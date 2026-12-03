@@ -1,5 +1,7 @@
 import { sql } from "drizzle-orm";
-import { contacts, db } from "../db";
+import { contacts } from "../db/schema";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
 import { activePrompt } from "../ai/active-prompts";
 import { extractJson } from "../ai/openai";
 
@@ -28,7 +30,7 @@ const ANSWER_CLASSIFICATION_SCHEMA = {
  * that sender's permanent description. A row a correction has locked is left alone: the reader's
  * correction outranks a quick answer. A failure here never loses the answer, which is already recorded.
  */
-export async function teachContact(identifier: string, answer: string, firstSeen: string): Promise<void> {
+export async function teachContact(user: TenantId, identifier: string, answer: string, firstSeen: string): Promise<void> {
   let classification: AnswerClassification;
   try {
     const prompt = await activePrompt("answer_classification");
@@ -44,12 +46,12 @@ export async function teachContact(identifier: string, answer: string, firstSeen
   const relationship = classification.relationship.trim();
   if (classification.spam_or_irrelevant || !relationship) return;
 
-  await db
+  await withPipelineUser(user, (tx) => tx
     .insert(contacts)
-    .values({ identifier, relationship, firstSeen })
+    .values({ userId: user, identifier, relationship, firstSeen })
     .onConflictDoUpdate({
       target: [contacts.userId, contacts.identifier],
       set: { relationship, updatedAt: sql`now()` },
       setWhere: sql`${contacts.locked} IS NOT TRUE`,
-    });
+    }));
 }

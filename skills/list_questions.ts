@@ -1,5 +1,6 @@
 import type { Skill } from "../src/skills/loader";
 import { listQuestions, QUESTION_KINDS, QUESTION_STATUSES } from "../src/questions/store";
+import { ownerUserId } from "../src/db/owner";
 
 const skill: Skill = {
   name: "list_questions",
@@ -18,7 +19,7 @@ const skill: Skill = {
     const limit = Math.min(Math.max(Math.trunc(Number(params.limit ?? 100)) || 100, 1), 200);
     const status = params.status ? String(params.status).trim().toLowerCase() : "open";
 
-    const rows = await listQuestions({
+    const rows = await listQuestions(ownerUserId(), {
       status,
       kind: params.kind ? String(params.kind) : undefined,
       query: params.query ? String(params.query) : undefined,

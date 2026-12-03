@@ -7,6 +7,8 @@ import { useTestDatabase } from "./fixtures/database";
 const database = await useTestDatabase();
 const { db, questions } = await import("../src/db");
 const { applyPlan } = await import("../src/questions/apply-plan");
+const { ownerUserId } = await import("../src/db/owner");
+const user = ownerUserId();
 
 const TODAY = "2026-10-05";
 const MISSING = "00000000-0000-4000-8000-000000000000";
@@ -51,7 +53,7 @@ const events = async (id: string) =>
 describe("an empty plan", () => {
   test("writes nothing and touches nothing", async () => {
     await seed();
-    expect(await applyPlan(empty, TODAY)).toEqual([]);
+    expect(await applyPlan(user,empty, TODAY)).toEqual([]);
     expect(await database.sql`select count(*)::int as n from question_events`).toEqual([{ n: 0 }]);
   });
 });
@@ -59,7 +61,7 @@ describe("an empty plan", () => {
 describe("rewrites", () => {
   test("replace the text, keep the old one in the history with the reason, and log it", async () => {
     const q = await seed({ question: "Who is Anna?" });
-    const touched = await applyPlan({ ...empty, rewrites: [{ id: q.id, question: "Who is Anna, and is she a client?", reason: "too thin" }] }, TODAY);
+    const touched = await applyPlan(user,{ ...empty, rewrites: [{ id: q.id, question: "Who is Anna, and is she a client?", reason: "too thin" }] }, TODAY);
 
     const after = await row(q.id);
     expect(after.question).toBe("Who is Anna, and is she a client?");
@@ -71,15 +73,15 @@ describe("rewrites", () => {
 
   test("the same text is not a rewrite: no history entry, no event", async () => {
     const q = await seed({ question: "Who is Anna?" });
-    await applyPlan({ ...empty, rewrites: [{ id: q.id, question: "Who is Anna?", reason: "same" }] }, TODAY);
+    await applyPlan(user,{ ...empty, rewrites: [{ id: q.id, question: "Who is Anna?", reason: "same" }] }, TODAY);
     expect((await row(q.id)).history).toEqual([]);
     expect(await events(q.id)).toEqual([]);
   });
 
   test("a second rewrite appends to the history instead of replacing it", async () => {
     const q = await seed({ question: "A?" });
-    await applyPlan({ ...empty, rewrites: [{ id: q.id, question: "B?", reason: "one" }] }, TODAY);
-    await applyPlan({ ...empty, rewrites: [{ id: q.id, question: "C?", reason: "two" }] }, TODAY);
+    await applyPlan(user,{ ...empty, rewrites: [{ id: q.id, question: "B?", reason: "one" }] }, TODAY);
+    await applyPlan(user,{ ...empty, rewrites: [{ id: q.id, question: "C?", reason: "two" }] }, TODAY);
     const after = await row(q.id);
     expect(after.history.map((h) => h.question)).toEqual(["A?", "B?"]);
     expect(after.question).toBe("C?");
@@ -91,7 +93,7 @@ describe("questions that are not open, or do not exist", () => {
     const answered = await seed({ question: "Answered", status: "answered", answer: "yes" });
     const open = await seed({ question: "Open" });
     const ids = [answered.id, MISSING];
-    const touched = await applyPlan(
+    const touched = await applyPlan(user,
       {
         rewrites: ids.map((id) => ({ id, question: "changed", reason: "r" })),
         resolves: ids.map((id) => ({ id, reason: "r" })),
@@ -117,7 +119,7 @@ describe("questions that are not open, or do not exist", () => {
 describe("resolves", () => {
   test("close the question with the reason and log it", async () => {
     const q = await seed();
-    await applyPlan({ ...empty, resolves: [{ id: q.id, reason: "answered by a later mail" }] }, TODAY);
+    await applyPlan(user,{ ...empty, resolves: [{ id: q.id, reason: "answered by a later mail" }] }, TODAY);
     expect(await row(q.id)).toMatchObject({ status: "resolved", status_detail: "answered by a later mail" });
     expect(await events(q.id)).toEqual([{ event: "resolved", reason: "answered by a later mail", detail: null }]);
   });
@@ -125,7 +127,7 @@ describe("resolves", () => {
   test("a question resolved in the plan can no longer be merged into or attached to", async () => {
     const gone = await seed({ question: "Gone" });
     const keeper = await seed({ question: "Keeper" });
-    const touched = await applyPlan(
+    const touched = await applyPlan(user,
       {
         ...empty,
         resolves: [{ id: gone.id, reason: "done" }],
@@ -144,7 +146,7 @@ describe("merges", () => {
   test("the target inherits the mails, the asked count and the earliest first-asked date; the source points at it", async () => {
     const target = await seed({ question: "Target", sources: [source("a@example.com")], timesAsked: 2, firstAsked: "2026-10-02" });
     const merged = await seed({ question: "Merged", sources: [source("b@example.com")], timesAsked: 4, firstAsked: "2026-09-20" });
-    await applyPlan({ ...empty, merges: [{ id: merged.id, into: target.id, reason: "same person" }] }, TODAY);
+    await applyPlan(user,{ ...empty, merges: [{ id: merged.id, into: target.id, reason: "same person" }] }, TODAY);
 
     const t = await row(target.id);
     expect(t.sources.map((s) => s.from)).toEqual(["a@example.com", "b@example.com"]);
@@ -157,7 +159,7 @@ describe("merges", () => {
   test("a target with the earlier first-asked date keeps it", async () => {
     const target = await seed({ firstAsked: "2026-09-01" });
     const merged = await seed({ firstAsked: "2026-10-02" });
-    await applyPlan({ ...empty, merges: [{ id: merged.id, into: target.id, reason: "r" }] }, TODAY);
+    await applyPlan(user,{ ...empty, merges: [{ id: merged.id, into: target.id, reason: "r" }] }, TODAY);
     expect((await row(target.id)).first_asked).toBe("2026-09-01");
   });
 });
@@ -165,7 +167,7 @@ describe("merges", () => {
 describe("attaches", () => {
   test("a new mail on an open question counts as one more asking, on today's date", async () => {
     const q = await seed({ sources: [source("a@example.com")], timesAsked: 2, lastAsked: "2026-10-03" });
-    const touched = await applyPlan({ ...empty, attaches: [{ candidate: candidate("again", "b@example.com"), to: q.id }] }, TODAY);
+    const touched = await applyPlan(user,{ ...empty, attaches: [{ candidate: candidate("again", "b@example.com"), to: q.id }] }, TODAY);
 
     expect(touched).toEqual([q.id]);
     const after = await row(q.id);
@@ -176,7 +178,7 @@ describe("attaches", () => {
 
   test("two candidates on one question are asked once more, not twice, and both mails are kept", async () => {
     const q = await seed({ timesAsked: 2 });
-    await applyPlan(
+    await applyPlan(user,
       { ...empty, attaches: [{ candidate: candidate("x", "a@example.com"), to: q.id }, { candidate: candidate("y", "b@example.com"), to: q.id }] },
       TODAY,
     );
@@ -188,7 +190,7 @@ describe("attaches", () => {
 
   test("a question already asked today keeps its count, and a candidate without a mail adds no source", async () => {
     const q = await seed({ timesAsked: 2, lastAsked: TODAY });
-    const touched = await applyPlan({ ...empty, attaches: [{ candidate: candidate("again", null), to: q.id }] }, TODAY);
+    const touched = await applyPlan(user,{ ...empty, attaches: [{ candidate: candidate("again", null), to: q.id }] }, TODAY);
     expect(touched).toEqual([q.id]);
     expect(await row(q.id)).toMatchObject({ times_asked: 2, last_asked: TODAY, sources: [] });
   });
@@ -196,7 +198,7 @@ describe("attaches", () => {
 
 describe("created and dropped", () => {
   test("a new question opens with its mails and today's dates, and is reported as touched", async () => {
-    const touched = await applyPlan(
+    const touched = await applyPlan(user,
       { ...empty, created: [{ kind: "review", question: "Who is Anna?", candidates: [candidate("x", "a@example.com"), candidate("y", null), candidate("z", "b@example.com")] }] },
       TODAY,
     );
@@ -210,7 +212,7 @@ describe("created and dropped", () => {
   });
 
   test("a dropped candidate is kept as a resolved question with the reason, and is not reported as touched", async () => {
-    const touched = await applyPlan({ ...empty, dropped: [{ candidate: candidate("Spam sender?", "ads@example.com"), reason: "newsletter" }] }, TODAY);
+    const touched = await applyPlan(user,{ ...empty, dropped: [{ candidate: candidate("Spam sender?", "ads@example.com"), reason: "newsletter" }] }, TODAY);
 
     expect(touched).toEqual([]);
     const [kept] = (await database.sql`select id, kind, question, status, status_detail from questions`) as { id: string; kind: string; question: string; status: string; status_detail: string }[];

@@ -5,13 +5,15 @@
  * How the answer becomes a plan (and the fail-open rules) lives in `plan.ts`; this file builds the
  * model's input and makes the call.
  */
-import { and, inArray, isNull } from "drizzle-orm";
-import { contacts, db } from "../db";
+import { and, eq, inArray, isNull } from "drizzle-orm";
+import { contacts } from "../db/schema";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
 import { selectNotes } from "../notes/select";
 import { activePrompt } from "../ai/active-prompts";
 import { extractJson, usageTally } from "../ai/openai";
 import { formatForPrompt } from "../context/corrections";
-import { loadLongTermContext, type LongTermContext } from "../pipeline/long-term-context";
+import { loadTenantLongTermContext, type LongTermContext } from "../pipeline/long-term-context";
 import type { QueuePlan } from "./apply-plan";
 import { buildPlan, capCreated, emptyPlan, type ModelAnswer } from "./plan";
 import { listOpen, listRecentlyAnswered, type Candidate, type Question } from "./store";
@@ -97,21 +99,25 @@ function sendersOf(open: Question[], candidates: Candidate[]): string[] {
  * yesterday may have answered one of them.
  */
 export async function reconcileQueue(
+  user: TenantId,
   candidates: CandidateInput[],
   today: string,
   opts: { longTermContext?: LongTermContext } = {},
 ): Promise<ReconcileResult> {
-  const open = await listOpen();
+  const open = await listOpen(user);
   if (open.length === 0 && candidates.length === 0) {
     return { plan: emptyPlan(), openCount: 0, tokensIn: 0, tokensOut: 0, aiCalls: 0 };
   }
 
   const senders = sendersOf(open, candidates);
   const [longTermContext, answered, noteRows, contactRows] = await Promise.all([
-    opts.longTermContext ?? loadLongTermContext(),
-    listRecentlyAnswered(ANSWER_MEMORY_DAYS),
-    selectNotes("reconcile", today),
-    senders.length > 0 ? db.select().from(contacts).where(and(inArray(contacts.identifier, senders), isNull(contacts.removedAt))) : Promise.resolve([]),
+    opts.longTermContext ?? loadTenantLongTermContext(user),
+    listRecentlyAnswered(user, ANSWER_MEMORY_DAYS),
+    selectNotes(user, "reconcile", today),
+    senders.length > 0
+      ? withPipelineUser(user, (tx) => tx.select().from(contacts)
+        .where(and(eq(contacts.userId, user), inArray(contacts.identifier, senders), isNull(contacts.removedAt))))
+      : Promise.resolve([]),
   ]);
 
   const openIds = new Map(open.map((q, i) => [`q${i + 1}`, q]));

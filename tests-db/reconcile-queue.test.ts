@@ -26,6 +26,8 @@ mock.module("../src/ai/active-prompts", () => ({ activePrompt: async () => ({ te
 const database = await useTestDatabase();
 const { db, questions, contacts, notes } = await import("../src/db");
 const { reconcileQueue } = await import("../src/questions/reconcile");
+const { ownerUserId } = await import("../src/db/owner");
+const user = ownerUserId();
 
 const TODAY = "2026-10-05";
 const noContext = { longTermContext: { corrections: [], intelSections: "", personalSections: "", interestSections: "", generatedAt: null, problem: null } };
@@ -47,14 +49,14 @@ async function open(question: string, from = "shop@example.com") {
 
 describe("reconcileQueue", () => {
   test("makes no call and returns an empty plan when there is nothing to reconcile", async () => {
-    const result = await reconcileQueue([], TODAY, noContext);
+    const result = await reconcileQueue(user,[], TODAY, noContext);
     expect(calls).toHaveLength(0);
     expect(result).toEqual({ plan: { rewrites: [], resolves: [], merges: [], attaches: [], created: [], dropped: [] }, openCount: 0, tokensIn: 0, tokensOut: 0, aiCalls: 0 });
   });
 
   test("still asks when only open questions exist, since a note may have answered one", async () => {
     await open("Who is shop@example.com?");
-    const result = await reconcileQueue([], TODAY, noContext);
+    const result = await reconcileQueue(user,[], TODAY, noContext);
     expect(calls).toHaveLength(1);
     expect(result.openCount).toBe(1);
     expect(result.aiCalls).toBe(1);
@@ -64,7 +66,7 @@ describe("reconcileQueue", () => {
   test("shows the model short ids for open questions and candidates, and nothing it has no use for", async () => {
     await open("Who is shop@example.com?");
     await open("What is this invoice for?", "billing@example.com");
-    await reconcileQueue([candidate("Is this order expected?"), candidate("What is the offer?", null)], TODAY, noContext);
+    await reconcileQueue(user,[candidate("Is this order expected?"), candidate("What is the offer?", null)], TODAY, noContext);
 
     const { input, options, prompt } = calls[0]!;
     expect(prompt).toBe("reconcile the queue");
@@ -92,7 +94,7 @@ describe("reconcileQueue", () => {
       { content: "A news interest", scope: "intel" },
       { content: "Deleted note", scope: "personal", deletedAt: "2026-09-20T00:00:00Z" as never },
     ]);
-    await reconcileQueue([candidate("Is this order expected?", "gone@example.com")], TODAY, noContext);
+    await reconcileQueue(user,[candidate("Is this order expected?", "gone@example.com")], TODAY, noContext);
 
     const { input } = calls[0]!;
     expect(input.known_contacts).toEqual([{ identifier: "shop@example.com", name: "The Shop", relationship: "online store", notes: "orders books" }]);
@@ -106,7 +108,7 @@ describe("reconcileQueue", () => {
     ]);
     await open("Who is this?");
     const longTermContext = { ...noContext.longTermContext, personalSections: "# 1. Identity\nlives in Zurich" };
-    await reconcileQueue([], TODAY, { longTermContext });
+    await reconcileQueue(user,[], TODAY, { longTermContext });
 
     const { input } = calls[0]!;
     expect(input.recently_answered.map((a: any) => [a.question, a.answer, a.about])).toEqual([["Recent?", "Yes, expected", ["shop@example.com"]]]);
@@ -128,7 +130,7 @@ describe("reconcileQueue", () => {
       ],
       new_questions: [1, 2, 3, 4, 5].map((i) => ({ id: `n${i}`, question: `New question ${i}?` })),
     };
-    const result = await reconcileQueue(["a", "b", "c", "d", "e", "f"].map((s) => candidate(`Question ${s}?`)), TODAY, noContext);
+    const result = await reconcileQueue(user,["a", "b", "c", "d", "e", "f"].map((s) => candidate(`Question ${s}?`)), TODAY, noContext);
 
     expect(result.plan.rewrites).toEqual([{ id: q.id, question: "Who runs the shop?", reason: "clearer" }]);
     expect(result.plan.attaches.map((a) => a.to)).toEqual([q.id]);
@@ -139,6 +141,6 @@ describe("reconcileQueue", () => {
   test("a failing model call propagates, so the caller can fall back to the mechanical plan", async () => {
     await open("Who is this?");
     fail = new Error("model unavailable");
-    await expect(reconcileQueue([candidate("Q?")], TODAY, noContext)).rejects.toThrow("model unavailable");
+    await expect(reconcileQueue(user, [candidate("Q?")], TODAY, noContext)).rejects.toThrow("model unavailable");
   });
 });

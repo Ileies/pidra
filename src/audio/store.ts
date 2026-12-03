@@ -10,34 +10,19 @@
  * `pipeline_runs.audio_cost_usd` of the date's newest run.
  */
 
-import { HttpError } from "../util/errors";
+import { AudioError } from "./errors";
 import { and, desc, eq, lt, ne, sql } from "drizzle-orm";
 import { db, dailyReports, pipelineRuns, reportAudio } from "../db";
 import { speechCostUsd } from "./cost";
 import { speak, TTS_MODEL, TTS_VOICE } from "../ai/openai";
-import { buildChapters, chunkText, estimateDurationMs, mp3DurationMs, type Chapter, type Segment } from "./chapters";
+import { buildChapters, type Chapter } from "./chapters";
+import { manifestFor, renderSpeech, type ManifestChapter, type SpokenAudio } from "./render";
 
-/** One speech request takes at most 2000 tokens; German runs near 3 characters a token. */
-const MAX_REQUEST_CHARS = 3500;
+export { AudioError } from "./errors";
+export type { ManifestChapter } from "./render";
+
 const KEEP_DAYS = 30;
-
-/** Speech requests in flight at once for one chapter: first-play latency without a burst on the flex tier. */
-const SPEAK_CONCURRENCY = 3;
-
 const VARIANT = `${TTS_MODEL}:${TTS_VOICE}`;
-
-export class AudioError extends HttpError {}
-
-export interface ManifestChapter {
-  key: string;
-  section: string;
-  title: string;
-  words: number;
-  segments: Segment[];
-  /** Exact once the chapter has been spoken, an estimate before. */
-  durationMs: number;
-  cached: boolean;
-}
 
 async function chaptersFor(date: string): Promise<Chapter[]> {
   const [row] = await db.select({ reportJson: dailyReports.reportJson }).from(dailyReports).where(eq(dailyReports.reportDate, date)).limit(1);
@@ -53,18 +38,7 @@ export async function audioManifest(date: string): Promise<{ voice: string; chap
     .where(and(eq(reportAudio.reportDate, date), eq(reportAudio.variant, VARIANT)));
   const cached = new Map(rows.map((row) => [row.key, row.durationMs]));
 
-  return {
-    voice: TTS_VOICE,
-    chapters: chapters.map((chapter) => ({
-      key: chapter.key,
-      section: chapter.section,
-      title: chapter.title,
-      words: chapter.words,
-      segments: chapter.segments,
-      durationMs: cached.get(chapter.key) ?? estimateDurationMs(chapter.text),
-      cached: cached.has(chapter.key),
-    })),
-  };
+  return manifestFor(TTS_VOICE, chapters, cached);
 }
 
 /** Adds to the newest run of the date, the one the report came from. A date with no run row (an old report) has nowhere to book it. */
@@ -79,17 +53,10 @@ async function addAudioCost(date: string, usd: number): Promise<void> {
   await db.update(pipelineRuns).set({ audioCostUsd: sql`${pipelineRuns.audioCostUsd} + ${usd}` }).where(eq(pipelineRuns.id, latest.id));
 }
 
-const inFlight = new Map<string, Promise<{ audio: Buffer; durationMs: number }>>();
+const inFlight = new Map<string, Promise<SpokenAudio>>();
 
-async function generate(date: string, chapter: Chapter): Promise<{ audio: Buffer; durationMs: number }> {
-  const chunks = chunkText(chapter.text, MAX_REQUEST_CHARS);
-  const parts: Buffer[] = [];
-  for (let start = 0; start < chunks.length; start += SPEAK_CONCURRENCY) {
-    parts.push(...await Promise.all(chunks.slice(start, start + SPEAK_CONCURRENCY).map((chunk) => speak(chunk))));
-  }
-  // MP3 frames are self-contained, so the pieces of a long chapter simply follow one another.
-  const audio = Buffer.concat(parts);
-  const durationMs = mp3DurationMs(audio);
+async function generate(date: string, chapter: Chapter): Promise<SpokenAudio> {
+  const { audio, durationMs } = await renderSpeech(chapter.text, speak);
 
   const inserted = await db
     .insert(reportAudio)
@@ -103,7 +70,7 @@ async function generate(date: string, chapter: Chapter): Promise<{ audio: Buffer
   return { audio, durationMs };
 }
 
-export async function chapterAudio(date: string, key: string): Promise<{ audio: Buffer; durationMs: number }> {
+export async function chapterAudio(date: string, key: string): Promise<SpokenAudio> {
   const [hit] = await db
     .select({ audio: reportAudio.audio, durationMs: reportAudio.durationMs })
     .from(reportAudio)

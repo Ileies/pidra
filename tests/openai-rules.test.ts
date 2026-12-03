@@ -6,10 +6,14 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 
 type Params = Record<string, unknown>;
-type Reply = { status?: string; output_text?: string; output?: unknown[]; usage?: { input_tokens: number; output_tokens: number }; incomplete_details?: { reason: string } };
+type Reply = { status?: string; output_text?: string; output?: unknown[];
+  usage?: { input_tokens: number; output_tokens: number };
+  incomplete_details?: { reason: string }; };
 
 let responseCalls: Params[] = [];
+let responseOptions: (Params | undefined)[] = [];
 let speechCalls: Params[] = [];
+let speechOptions: (Params | undefined)[] = [];
 let script: (Reply | Error)[] = [];
 let speechScript: (Error | null)[] = [];
 let sleeps: number[] = [];
@@ -17,8 +21,9 @@ let sleepSpy: ReturnType<typeof spyOn>;
 
 class FakeOpenAI {
   responses = {
-    create: async (params: Params) => {
+    create: async (params: Params, options?: Params) => {
       responseCalls.push(params);
+      responseOptions.push(options);
       const next = script.shift() ?? { output_text: "{}", usage: { input_tokens: 1, output_tokens: 1 } };
       if (next instanceof Error) throw next;
       return { status: "completed", output: [], ...next };
@@ -26,8 +31,9 @@ class FakeOpenAI {
   };
   audio = {
     speech: {
-      create: async (params: Params) => {
+      create: async (params: Params, options?: Params) => {
         speechCalls.push(params);
+        speechOptions.push(options);
         const failure = speechScript.shift();
         if (failure) throw failure;
         return { arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer };
@@ -38,14 +44,16 @@ class FakeOpenAI {
 
 mock.module("openai", () => ({ default: FakeOpenAI }));
 process.env.OPENAI_API_KEY ??= "test-key";
-const { extractJson, synthesize, converse, speak, withFlexRetry, usageTally } = await import("../src/ai/openai?openai-rules-test");
+const { extractJson, synthesize, converse, speak, withFlexRetry, usageTally } =await import("../src/ai/openai?openai-rules-test");
 
 const httpError = (status: number) => Object.assign(new Error(`HTTP ${status}`), { status });
 const named = (name: string) => Object.assign(new Error(name), { name });
 
 beforeEach(() => {
   responseCalls = [];
+  responseOptions = [];
   speechCalls = [];
+  speechOptions = [];
   script = [];
   speechScript = [];
   sleeps = [];
@@ -75,6 +83,7 @@ test("extractJson, synthesize and converse all send store:false, flex, max_outpu
   await converse("sys", [{ role: "user", content: "hi" }], { tools: [{ type: "function", name: "t", description: "", parameters: {}, strict: false }] });
 
   expect(responseCalls).toHaveLength(3);
+  expect(responseOptions).toEqual([undefined, undefined, undefined]);
   responseCalls.forEach(expectRules);
 });
 
@@ -196,6 +205,7 @@ test("speech is the one call without store and service_tier, and it keeps the re
   const mp3 = await speak("Good morning.");
 
   expect(speechCalls).toHaveLength(2);
+  expect(speechOptions).toEqual([undefined, undefined]);
   for (const params of speechCalls) {
     expect(params).not.toHaveProperty("store");
     expect(params).not.toHaveProperty("service_tier");

@@ -39,6 +39,18 @@ export async function useTestDatabase(options: { owner?: boolean } = {}): Promis
   // Overwritten, never read: Bun loads `.env`, whose DATABASE_URL is the production database.
   process.env.DATABASE_URL = url.href;
   const sql = new SQL(url.href, { max: 2 });
+  // The harness login is a superuser here, which `withPipelineUser` refuses: application code under
+  // test (`src/db`) connects as a plain role instead. `sql` and `url` stay the superuser's.
+  const appRole = testLayout() === "owner-bridge" ? null : `${name}_app`;
+  if (appRole) {
+    await admin.unsafe(`create role ${appRole} login nosuperuser nobypassrls`);
+    await sql.unsafe(`grant usage on schema public to ${appRole}`);
+    await sql.unsafe(`grant all on all tables in schema public to ${appRole}`);
+    await sql.unsafe(`grant all on all sequences in schema public to ${appRole}`);
+    const appUrl = new URL(url.href);
+    appUrl.username = appRole;
+    process.env.DATABASE_URL = appUrl.href;
+  }
   if (createOwner) {
     await sql`insert into users (id, email, email_verified_at, role) values (${BRIDGE_OWNER_ID}, 'owner@bridge.example.test', now(), 'admin')`;
   }
@@ -46,7 +58,31 @@ export async function useTestDatabase(options: { owner?: boolean } = {}): Promis
   afterAll(async () => {
     await sql.close();
     await admin.unsafe(`drop database if exists ${name} with (force)`);
+    if (appRole) await admin.unsafe(`drop role if exists ${appRole}`);
     await admin.close();
   });
   return { name, url: url.href, sql };
+}
+
+/**
+ * The harness superuser on this clone, for rows of a second account and for reading across accounts:
+ * the owner-bridge login is pinned to one account by RLS and cannot insert into `users`. The caller closes it.
+ */
+export function superuserSql(database: TestDatabase): SQL {
+  const raw = process.env.PIDRA_TEST_SUPERUSER_URL;
+  if (!raw) throw new Error("PIDRA_TEST_SUPERUSER_URL is not set: run these tests with `bun run test:db`");
+  const url = new URL(raw);
+  url.pathname = `/${database.name}`;
+  assertThrowawayUrl(url.href);
+  return new SQL(url.href, { max: 1 });
+}
+
+/** Adds a second account row, as the superuser. */
+export async function addAccount(database: TestDatabase, id: string, email: string): Promise<void> {
+  const su = superuserSql(database);
+  try {
+    await su`insert into users (id, email, email_verified_at, role) values (${id}, ${email}, now(), 'admin')`;
+  } finally {
+    await su.close();
+  }
 }

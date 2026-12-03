@@ -4,7 +4,9 @@
  * Stores a state hash and a subject key, not source text. A ledger failure never reaches the caller.
  */
 import { sql } from "drizzle-orm";
-import { db, jevDecisions } from "../db";
+import { jevDecisions } from "../db/schema";
+import { withPipelineUser } from "../db/tenant";
+import type { TenantId } from "../db/tenant-id";
 import { errMessage } from "../util/text";
 import type { JevResult } from "./jev";
 import type { Questions } from "@typesafe-ai/sdk";
@@ -24,10 +26,11 @@ export function stateHash(state: unknown): string {
 }
 
 /** Returns false for an `off` result (nothing recorded) and when the write failed. */
-export async function recordJevDecision<Q extends Questions>(result: JevResult<Q>, entry: JevLedgerEntry): Promise<boolean> {
+export async function recordJevDecision<Q extends Questions>(user: TenantId, result: JevResult<Q>, entry: JevLedgerEntry): Promise<boolean> {
   if (result.status === "off") return false;
   const ok = result.status === "ok";
   const values = {
+    userId: user,
     runId: entry.runId,
     task: result.task,
     subjectKey: entry.subjectKey,
@@ -45,11 +48,11 @@ export async function recordJevDecision<Q extends Questions>(result: JevResult<Q
     influencedReport: entry.influencedReport ?? false,
   };
   try {
-    await db.insert(jevDecisions).values(values).onConflictDoUpdate({
+    await withPipelineUser(user, (tx) => tx.insert(jevDecisions).values(values).onConflictDoUpdate({
       target: [jevDecisions.runId, jevDecisions.task, jevDecisions.subjectKey, jevDecisions.model, jevDecisions.rubricVersion],
       set: values,
-      setWhere: sql`${jevDecisions.status} <> 'ok'`,
-    });
+      setWhere: sql`${jevDecisions.status} <> 'ok' and ${jevDecisions.userId} = ${user}`,
+    }));
     return true;
   } catch (error) {
     console.warn(`jev ledger write failed: ${errMessage(error)}`);

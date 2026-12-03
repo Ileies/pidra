@@ -1,10 +1,13 @@
 import webpush from "web-push";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { db, pushSubscriptions, questions, reportActions } from "./db";
+import { pushSubscriptions, questions, reportActions } from "./db/schema";
+import { withPipelineUser } from "./db/tenant";
+import type { TenantId } from "./db/tenant-id";
 
 /**
  * Web Push sender (reads `push_subscriptions`; the dashboard writes them). Callers: the pipeline end
- * (success/failure), the question flow. Payload shape is consumed by the dashboard service worker.
+ * (success/failure), the question flow. Every send reaches only `user`'s own subscriptions. Payload
+ * shape is consumed by the dashboard service worker.
  */
 
 /** VAPID contact: env config, not a constant, because it is a personal address (`mailto:` or https URL). */
@@ -19,10 +22,10 @@ if (PUSH_CONFIGURED) {
   console.warn("[push] PUBLIC_VAPID_KEY / VAPID_PRIVATE_KEY unset - notifications are disabled.");
 }
 
-/** Delivers one payload to every subscription, dropping the ones the push service has retired. */
-async function deliver(payload: string): Promise<void> {
+/** Delivers one payload to every subscription of `user`, dropping the ones the push service has retired. */
+async function deliver(user: TenantId, payload: string): Promise<void> {
   if (!PUSH_CONFIGURED) return;
-  const subs = await db.select().from(pushSubscriptions);
+  const subs = await withPipelineUser(user, (tx) => tx.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, user)));
   if (subs.length === 0) return;
 
   const results = await Promise.allSettled(
@@ -45,7 +48,10 @@ async function deliver(payload: string): Promise<void> {
       console.error(`[push] Failed to notify ${subs[i].endpoint.slice(0, 60)}…:`, err);
     }
   });
-  if (stale.length > 0) await db.delete(pushSubscriptions).where(inArray(pushSubscriptions.endpoint, stale));
+  if (stale.length > 0) {
+    await withPipelineUser(user, (tx) => tx.delete(pushSubscriptions)
+      .where(and(eq(pushSubscriptions.userId, user), inArray(pushSubscriptions.endpoint, stale))));
+  }
 
   const sent = results.filter((r) => r.status === "fulfilled").length;
   console.log(`[push] Sent ${sent}/${subs.length} push notifications.`);
@@ -58,19 +64,20 @@ async function deliver(payload: string): Promise<void> {
  * push never fires and a degraded morning would look normal.
  */
 export async function sendPushNotifications(
+  user: TenantId,
   date: string,
   summary: string | null,
   failedSources: string[] = [],
 ): Promise<void> {
-  const [pending] = await db
+  const [pending] = await withPipelineUser(user, (tx) => tx
     .select({ n: sql<number>`count(*)::int` })
     .from(reportActions)
-    .where(and(eq(reportActions.runDate, date), eq(reportActions.status, "proposed")))
+    .where(and(eq(reportActions.userId, user), eq(reportActions.runDate, date), eq(reportActions.status, "proposed"))))
     .catch(() => [{ n: 0 }]);
-  const [open] = await db
+  const [open] = await withPipelineUser(user, (tx) => tx
     .select({ n: sql<number>`count(*)::int` })
     .from(questions)
-    .where(eq(questions.status, "open"))
+    .where(and(eq(questions.userId, user), eq(questions.status, "open"))))
     .catch(() => [{ n: 0 }]);
   const body = summary?.slice(0, 120) ?? "Today's briefing is ready.";
   // Named up to three (actionable from the lock screen), then counted.
@@ -84,6 +91,7 @@ export async function sendPushNotifications(
   // `date` is carried separately from `url` so the service worker can tag the notification per
   // day, instead of stacking one per run (E5).
   await deliver(
+    user,
     JSON.stringify({
       title: degraded ? `PIDRA - ${date} (${degraded})` : `PIDRA - ${date}`,
       body,
@@ -132,8 +140,9 @@ export function pickBriefingActions(ctx: {
  * degraded briefing. `kind: "questions"` gives it its own notification tag (`questions-<date>`) so it
  * neither replaces nor is replaced by the briefing push.
  */
-export async function sendNewQuestionsNotification(date: string, count: number): Promise<void> {
+export async function sendNewQuestionsNotification(user: TenantId, date: string, count: number): Promise<void> {
   await deliver(
+    user,
     JSON.stringify({
       kind: "questions",
       title: count === 1 ? "PIDRA - 1 new question" : `PIDRA - ${count} new questions`,
@@ -152,8 +161,9 @@ export async function sendNewQuestionsNotification(date: string, count: number):
  * is indistinguishable from a run still in progress. Dashboard PWA only (docs/architecture-rules.md:
  * dashboard-only notifications); carries just the failed step, details are on `/runs`.
  */
-export async function sendFailureNotification(date: string, step: string): Promise<void> {
+export async function sendFailureNotification(user: TenantId, date: string, step: string): Promise<void> {
   await deliver(
+    user,
     JSON.stringify({
       title: `PIDRA - ${date} failed`,
       body: `The pipeline stopped at ${step}. No briefing today; open /runs for the attempt log.`,

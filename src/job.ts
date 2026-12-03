@@ -21,6 +21,7 @@ import { runWeeklySourceScoring } from "./pipeline/weekly-source-scoring";
 import { runWeeklyMetaRun } from "./pipeline/weekly-meta-run";
 import { pruneDeletedNotes } from "./notes/store";
 import { runContextBuilder } from "../context-builder/run";
+import { ownerUserId } from "./db/owner";
 
 const today = () => utcDay();
 
@@ -38,7 +39,7 @@ const JOBS: Record<string, (date: string) => Promise<unknown>> = {
   // a delta rather than a rebuild of three years of mail. `forceUpdate` rather than letting
   // detectMode decide, so that a run left wedged by the previous month is retired instead of
   // resumed - its checkpoint describes a mailbox state a month stale.
-  "context-builder": () => runContextBuilder({ forceUpdate: true }),
+  "context-builder": () => runContextBuilder(ownerUserId(), { forceUpdate: true }),
 };
 
 const [name, dateArg] = process.argv.slice(2);

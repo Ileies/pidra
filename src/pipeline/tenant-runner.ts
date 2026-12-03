@@ -1,6 +1,6 @@
 // Local tenant briefing orchestration. Legacy provider stages are not ready to be plugged in here.
 import { z } from "zod";
-import { span, traceTenantRun } from "../util/trace";
+import { span, traceRun } from "../util/trace";
 import { requireTenantId, type TenantId } from "../db/tenant-id";
 import { publishTenantReport, type TenantReportDraft } from "./tenant-report-store";
 import { beginTenantRun, finishTenantRun, sweepTenantStaleRuns } from "./tenant-run-store";
@@ -25,7 +25,7 @@ export async function runTenantBriefing(
   const run = await beginTenantRun(tenant, localDate, scheduledJobId);
   if (!run) return "already_running";
   try {
-    return await traceTenantRun(tenant, run, async () => {
+    return await traceRun(tenant, run, async () => {
       const usage = createRunProviderUsage(tenant,run);
       const draft = await span("draft", () => buildDraft(tenant, localDate, usage, run));
       return await publishTenantReport(tenant, run, { ...draft, date: localDate }, elapsed(), scheduledJobId)

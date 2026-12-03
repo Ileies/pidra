@@ -1,5 +1,7 @@
-import { eq, inArray } from "drizzle-orm";
-import { db, extractions, rawItems } from "../db";
+import { and, eq, inArray } from "drizzle-orm";
+import { extractions, rawItems } from "../db/schema";
+import { withPipelineUser } from "../db/tenant";
+import type { TenantId } from "../db/tenant-id";
 import { HttpError } from "../util/errors";
 import { forModel } from "../util/extracted";
 import { renderPromptText } from "./active-prompts";
@@ -7,9 +9,9 @@ import { synthesize } from "./openai";
 import { DEEPEN_PROMPT } from "./prompts";
 import { braveSearch } from "../search/brave";
 
-/** A longer read of up to 10 extracted items, grounded in a news search on the first one's headline. */
-export async function deepen(ids: string[]): Promise<string> {
-  const rows = await db
+/** A longer read of up to 10 of `user`'s extracted items, grounded in a news search on the first one's headline. */
+export async function deepen(user: TenantId, ids: string[]): Promise<string> {
+  const rows = await withPipelineUser(user, (tx) => tx
     .select({
       id: extractions.id,
       extractedJson: extractions.extractedJson,
@@ -17,8 +19,8 @@ export async function deepen(ids: string[]): Promise<string> {
       sourceType: rawItems.sourceType,
     })
     .from(extractions)
-    .leftJoin(rawItems, eq(rawItems.id, extractions.rawItemId))
-    .where(inArray(extractions.id, ids));
+    .leftJoin(rawItems, and(eq(rawItems.userId, user), eq(rawItems.id, extractions.rawItemId)))
+    .where(and(eq(extractions.userId, user), inArray(extractions.id, ids))));
 
   if (rows.length === 0) throw new HttpError("Items not found", 404);
 
@@ -39,6 +41,6 @@ export async function deepen(ids: string[]): Promise<string> {
     web_search_results: webResults || null,
   });
 
-  const { text } = await synthesize(await renderPromptText(DEEPEN_PROMPT), userContent);
+  const { text } = await synthesize(await renderPromptText(user, DEEPEN_PROMPT), userContent);
   return text;
 }

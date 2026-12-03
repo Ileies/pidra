@@ -21,6 +21,7 @@ import { renderNewsFallback } from "../news/format";
 import { proposeQuickActions } from "../actions/propose";
 import { saveProposals } from "../actions/store";
 import { span, traceRun } from "../util/trace";
+import { ownerUserId } from "../db/owner";
 import { recordRunCandidates } from "../evaluation/run-candidates";
 import type { ContextPayload } from "./phase3-context";
 import { shareLongTermContext, type LongTermContext } from "./long-term-context";
@@ -85,7 +86,7 @@ export async function runPipeline(runDate?: string): Promise<string> {
 
   // The root span of `pipeline_run_steps`: every step below nests under it, which is what
   // `/runs/[id]` draws.
-  return traceRun(run.id, () => executePipeline(date, run, start));
+  return traceRun(ownerUserId(), run.id, () => executePipeline(date, run, start));
 }
 
 async function executePipeline(date: string, run: { id: string }, start: number): Promise<string> {
@@ -198,6 +199,7 @@ async function executePipeline(date: string, run: { id: string }, start: number)
     // existed. A few seconds of latency at the very end of a 79 s run costs nothing.
     await span("push", () =>
       sendPushNotifications(
+        ownerUserId(),
         date,
         notificationSummary,
         [...ingest.failures, ...news.failures].map((f) => f.source),
@@ -208,7 +210,7 @@ async function executePipeline(date: string, run: { id: string }, start: number)
     // version of the briefing above, so they get their own notification rather than a mention
     // folded into the summary. Awaited for the same reason the briefing push is (see above).
     if (gate.newQuestionCount > 0) {
-      await span("push-questions", () => sendNewQuestionsNotification(date, gate.newQuestionCount).catch(console.error));
+      await span("push-questions", () => sendNewQuestionsNotification(ownerUserId(), date, gate.newQuestionCount).catch(console.error));
     }
 
     console.log(`\n=== Pipeline complete in ${Math.round(durationMs / 1000)}s ===\n`);
@@ -219,7 +221,7 @@ async function executePipeline(date: string, run: { id: string }, start: number)
     await markFailed(step, stepErrors);
     // Awaited, unlike the success notification: nothing runs after this but the rethrow, and a
     // fire-and-forget send would race the process exiting under systemd.
-    await sendFailureNotification(date, step).catch(console.error);
+    await sendFailureNotification(ownerUserId(), date, step).catch(console.error);
     console.error(`\n=== Pipeline FAILED at ${step} in ${Math.round((Date.now() - start) / 1000)}s ===\n`);
     throw err;
   }

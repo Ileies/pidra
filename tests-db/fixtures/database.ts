@@ -50,3 +50,42 @@ export async function useTestDatabase(options: { owner?: boolean } = {}): Promis
   });
   return { name, url: url.href, sql };
 }
+
+/** Runs `work` on the harness superuser's connection to this clone: in the owner-bridge layout `database.sql` is bound by row-level security and cannot seed another account's rows. */
+export async function asSuperuser<T>(database: TestDatabase, work: (su: SQL) => Promise<T>): Promise<T> {
+  const raw = process.env.PIDRA_TEST_SUPERUSER_URL;
+  if (!raw) throw new Error("PIDRA_TEST_SUPERUSER_URL is not set: run these tests with `bun run test:db`");
+  const url = new URL(raw);
+  url.pathname = `/${database.name}`;
+  assertThrowawayUrl(url.href);
+  const su = new SQL(url.href, { max: 1 });
+  try {
+    return await work(su);
+  } finally {
+    await su.close();
+  }
+}
+
+/** Adds a second, active and verified account. */
+export async function addAccount(database: TestDatabase, id: string, email: string): Promise<void> {
+  await asSuperuser(database, (su) => su`insert into users (id, email, email_verified_at, role) values (${id}, ${email}, now(), 'user')`);
+}
+
+/**
+ * Points `DATABASE_URL` at a login that may not bypass row-level security, which `userQuery` and
+ * `withPipelineUser` demand. Call it before importing the code under test; `database.sql` stays the
+ * harness connection for seeding. The default layout's harness login is a superuser, so a throwaway
+ * role with full table privileges is created; in the owner-bridge layout the clone's login already is one.
+ */
+export async function useAppLogin(database: TestDatabase): Promise<void> {
+  if (testLayout() === "owner-bridge") return;
+  const role = `app_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
+  await database.sql.unsafe(`create role ${role} login nosuperuser nobypassrls nocreatedb nocreaterole`);
+  await database.sql.unsafe(`grant usage on schema public to ${role}`);
+  await database.sql.unsafe(`grant all on all tables in schema public to ${role}`);
+  await database.sql.unsafe(`grant all on all sequences in schema public to ${role}`);
+  const url = new URL(database.url);
+  url.username = role;
+  assertThrowawayUrl(url.href);
+  process.env.DATABASE_URL = url.href;
+}

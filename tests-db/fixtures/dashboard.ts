@@ -54,7 +54,8 @@ interface EventInit {
   body?: BodyInit;
   headers?: Record<string, string>;
   cookies?: Record<string, string>;
-  session?: { id: string } | null;
+  /** A signed-in request; `user` defaults to the single owner (`PIDRA_OWNER_USER_ID`). */
+  session?: { id: string; user?: string } | null;
   ip?: string;
   params?: Record<string, string>;
 }
@@ -75,7 +76,7 @@ export function makeEvent(init: EventInit = {}) {
     url,
     cookies,
     params: init.params ?? {},
-    locals: { session: init.session ?? null },
+    locals: { session: init.session ? { ...init.session, user: init.session.user ?? process.env.PIDRA_OWNER_USER_ID } : null },
     getClientAddress: () => init.ip ?? "203.0.113.7",
     isDataRequest: false,
     route: { id: url.pathname },

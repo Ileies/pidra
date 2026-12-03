@@ -1,6 +1,8 @@
 import { errMessage } from "../util/text";
-import { eq } from "drizzle-orm";
-import { db, skillExecutions } from "../db";
+import { and, eq } from "drizzle-orm";
+import { skillExecutions } from "../db/schema";
+import { withPipelineUser } from "../db/tenant";
+import type { TenantId } from "../db/tenant-id";
 import { getSkill, type Skill, type SkillContext } from "./loader";
 import { getEffectiveSkill } from "./overrides";
 import { isSkillAllowed, SURFACES, type Surface } from "../ai/surfaces";
@@ -36,12 +38,14 @@ export interface ExecutionOptions {
 }
 
 /** Updates the audit row. `result` is left as it was when omitted. */
-const settle = (id: string, status: string, result?: string) =>
-  db.update(skillExecutions).set({ status, ...(result === undefined ? {} : { result }) }).where(eq(skillExecutions.id, id));
+const settle = (user: TenantId, id: string, status: string, result?: string) =>
+  withPipelineUser(user, (tx) => tx.update(skillExecutions)
+    .set({ status, ...(result === undefined ? {} : { result }) })
+    .where(and(eq(skillExecutions.userId, user), eq(skillExecutions.id, id))));
 
 /** Records a rejection on the audit row and answers with it. */
-async function reject(id: string, message: string): Promise<ExecutionOutcome> {
-  await settle(id, "rejected", message);
+async function reject(user: TenantId, id: string, message: string): Promise<ExecutionOutcome> {
+  await settle(user, id, "rejected", message);
   return { status: "rejected", message, executionId: id };
 }
 
@@ -49,11 +53,11 @@ async function reject(id: string, message: string): Promise<ExecutionOutcome> {
 async function runSkill(skill: Skill, parameters: Record<string, unknown>, ctx: SkillContext): Promise<ExecutionOutcome> {
   try {
     const result = await skill.execute(parameters, ctx);
-    await settle(ctx.executionId, "executed", result);
+    await settle(ctx.user, ctx.executionId, "executed", result);
     return { status: "executed", message: result, executionId: ctx.executionId };
   } catch (err) {
     const message = errMessage(err);
-    await settle(ctx.executionId, "failed", message);
+    await settle(ctx.user, ctx.executionId, "failed", message);
     return { status: "failed", message, executionId: ctx.executionId };
   }
 }
@@ -63,8 +67,10 @@ async function runSkill(skill: Skill, parameters: Record<string, unknown>, ctx: 
  * caller can bypass it (docs/skills.md). Order matters: audit row (`pending`) first, then disabled,
  * surface, risk gates, so a rejected call is still on record. Never throws for a skill failure:
  * see `ExecutionOutcome.status` (`high` risk parks the row as `pending` for `resolvePendingSkill`).
+ * `user` owns the audit row, the on/off switches and, as `SkillContext.user`, whatever the skill reads or writes.
  */
 export async function executeSkill(
+  user: TenantId,
   skillName: string,
   parameters: Record<string, unknown>,
   triggeredBy: string,
@@ -73,25 +79,25 @@ export async function executeSkill(
   const skill = getSkill(skillName);
   if (!skill) return { status: "unknown_skill", message: `Unknown skill: ${skillName}` };
 
-  const effective = await getEffectiveSkill(skillName);
+  const effective = await getEffectiveSkill(user, skillName);
   const riskLevel = effective?.risk_level ?? skill.risk_level;
 
   const runDate = options.runDate ?? utcDay();
-  const [execRow] = await db
+  const [execRow] = await withPipelineUser(user, (tx) => tx
     .insert(skillExecutions)
-    .values({ runDate, skillName, parameters, status: "pending", triggeredBy })
-    .returning({ id: skillExecutions.id });
+    .values({ userId: user, runDate, skillName, parameters, status: "pending", triggeredBy })
+    .returning({ id: skillExecutions.id }));
 
   // Disabled from /skills: checked first, whatever the risk level.
-  if (effective && !effective.enabled) return reject(execRow.id, `${skillName} is disabled`);
+  if (effective && !effective.enabled) return reject(user, execRow.id, `${skillName} is disabled`);
 
   // Surface policy before risk level; the rejection is logged so a too-tight policy shows on /skills.
   if (options.surface && !isSkillAllowed(options.surface, skillName)) {
-    return reject(execRow.id, `${skillName} is not available on the ${options.surface} page (allowed there: ${SURFACES[options.surface].skills.join(", ")})`);
+    return reject(user, execRow.id, `${skillName} is not available on the ${options.surface} page (allowed there: ${SURFACES[options.surface].skills.join(", ")})`);
   }
 
   if (riskLevel === "critical") {
-    return reject(execRow.id, "critical skills require manual review and cannot be auto-executed");
+    return reject(user, execRow.id, "critical skills require manual review and cannot be auto-executed");
   }
 
   if (riskLevel === "high") {
@@ -107,6 +113,7 @@ export async function executeSkill(
   }
 
   return runSkill(skill, parameters, {
+    user,
     executionId: execRow.id,
     triggeredBy,
     conversationId: options.conversationId ?? null,
@@ -123,33 +130,36 @@ export async function executeSkill(
  * a row that is no longer `pending` is answered with `rejected`.
  */
 export async function resolvePendingSkill(
+  user: TenantId,
   executionId: string,
   decision: "confirm" | "reject",
   reason?: string,
 ): Promise<ExecutionOutcome> {
-  const [row] = await db.select().from(skillExecutions).where(eq(skillExecutions.id, executionId));
+  const [row] = await withPipelineUser(user, (tx) => tx.select().from(skillExecutions)
+    .where(and(eq(skillExecutions.userId, user), eq(skillExecutions.id, executionId))));
   if (!row) return { status: "unknown_skill", message: `No such skill execution: ${executionId}` };
   if (row.status !== "pending") {
     return { status: "rejected", message: `Execution ${executionId} is already ${row.status}`, executionId };
   }
 
-  if (decision === "reject") return reject(executionId, reason?.trim() || "Rejected by the owner");
+  if (decision === "reject") return reject(user, executionId, reason?.trim() || "Rejected by the owner");
 
   const skillName = row.skillName ?? "";
   const skill = getSkill(skillName);
   if (!skill) {
     const message = `Unknown skill: ${skillName}`;
-    await settle(executionId, "failed", message);
+    await settle(user, executionId, "failed", message);
     return { status: "unknown_skill", message, executionId };
   }
 
-  const effective = await getEffectiveSkill(skillName);
-  if (effective && !effective.enabled) return reject(executionId, `${skillName} has been disabled since this call was queued`);
+  const effective = await getEffectiveSkill(user, skillName);
+  if (effective && !effective.enabled) return reject(user, executionId, `${skillName} has been disabled since this call was queued`);
   if ((effective?.risk_level ?? skill.risk_level) === "critical") {
-    return reject(executionId, `${skillName} is now critical and cannot be run, even with confirmation`);
+    return reject(user, executionId, `${skillName} is now critical and cannot be run, even with confirmation`);
   }
 
   return runSkill(skill, (row.parameters ?? {}) as Record<string, unknown>, {
+    user,
     executionId,
     triggeredBy: row.triggeredBy ?? "manual",
     conversationId: null,

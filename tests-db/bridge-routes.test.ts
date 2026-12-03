@@ -197,7 +197,7 @@ describe("/api/actions", () => {
     const res = await post(action.id, "run");
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ id: action.id, status: "done" });
-    expect(calls.map(([name, args]) => [name, args[0]])).toEqual([["executeSkill", "add_todo_item"]]);
+    expect(calls.map(([name, args]) => [name, args[1]])).toEqual([["executeSkill", "add_todo_item"]]);
   });
 });
 

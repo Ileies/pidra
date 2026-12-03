@@ -1,8 +1,6 @@
-import { desc, eq } from "drizzle-orm";
 import type { Skill } from "../src/skills/loader";
-import { db, promptVersions } from "../src/db";
 import { PROMPT_SECTIONS } from "../src/ai/active-prompts";
-import { approvePromptVersion, createPromptVersion } from "../src/ai/prompt-store";
+import { approvePromptVersion, createPromptVersion, latestPromptVersion } from "../src/ai/prompt-store";
 
 /**
  * The approval IS the skill's confirmation. It is `high` risk, so `executeSkill` parks every call
@@ -29,7 +27,7 @@ const skill: Skill = {
       description: "Refuse unless the newest stored version of this section is this number (guards against overwriting a newer proposal). Default: no check; 0 means none exists yet",
     },
   },
-  execute: async (params) => {
+  execute: async (params, { user }) => {
     const section = String(params.section ?? "").trim();
     if (!(PROMPT_SECTIONS as readonly string[]).includes(section)) {
       throw new Error(`section must be one of ${PROMPT_SECTIONS.join(", ")}`);
@@ -44,23 +42,18 @@ const skill: Skill = {
     if (expected !== undefined && expected !== null && expected !== "") {
       const wanted = Number(expected);
       if (!Number.isInteger(wanted) || wanted < 0) throw new Error("expected_latest_version must be a whole number, 0 or more");
-      const [latest] = await db
-        .select({ version: promptVersions.version })
-        .from(promptVersions)
-        .where(eq(promptVersions.section, section))
-        .orderBy(desc(promptVersions.version))
-        .limit(1);
-      if (wanted !== (latest?.version ?? 0)) {
-        throw new Error(`${section} is at v${latest?.version ?? 0}, not v${wanted}. Read the newer version before proposing over it.`);
+      const latest = await latestPromptVersion(user, section);
+      if (wanted !== latest) {
+        throw new Error(`${section} is at v${latest}, not v${wanted}. Read the newer version before proposing over it.`);
       }
     }
 
-    const row = await createPromptVersion({
+    const row = await createPromptVersion(user, {
       section,
       promptText,
       changeSummary: params.change_summary ? String(params.change_summary).trim() : null,
     });
-    await approvePromptVersion(row.id);
+    await approvePromptVersion(user, row.id);
 
     return `Activated ${section} v${row.version} (id=${row.id}). It applies from the next pipeline run.`;
   },

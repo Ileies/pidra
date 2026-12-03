@@ -1,5 +1,7 @@
-import { eq } from "drizzle-orm";
-import { db, chatMessages } from "../../db";
+import { and, eq } from "drizzle-orm";
+import { chatMessages } from "../../db/schema";
+import { withPipelineUser } from "../../db/tenant";
+import type { TenantId } from "../../db/tenant-id";
 import type { ResponseInput } from "../openai";
 
 /** Caps are generous on purpose: re-running a tool costs more than replaying its tokens. */
@@ -16,12 +18,12 @@ export const MAX_TOOL_LOG_CHARS = 400_000;
  * Budgeted from the end: recent turns keep their tool log, older ones lose it before they lose
  * their text.
  */
-export async function buildHistory(conversationId: string): Promise<ResponseInput> {
-  const rows = await db
+export async function buildHistory(user: TenantId, conversationId: string): Promise<ResponseInput> {
+  const rows = await withPipelineUser(user, (tx) => tx
     .select()
     .from(chatMessages)
-    .where(eq(chatMessages.conversationId, conversationId))
-    .orderBy(chatMessages.createdAt);
+    .where(and(eq(chatMessages.userId, user), eq(chatMessages.conversationId, conversationId)))
+    .orderBy(chatMessages.createdAt));
 
   const recent = rows.slice(-MAX_HISTORY_MESSAGES);
 

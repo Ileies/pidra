@@ -1,7 +1,8 @@
 import { isDateKey } from "../src/util/ids";
 import { and, desc, eq, gte, lte } from "drizzle-orm";
 import type { Skill } from "../src/skills/loader";
-import { db, dailyReports, extractions, rawItems } from "../src/db";
+import { dailyReports, extractions, rawItems } from "../src/db/schema";
+import { withPipelineUser } from "../src/db/tenant";
 import { searchReports, tokenize } from "../src/context/lookup";
 import { isLocalDate } from "../src/util/time";
 
@@ -56,7 +57,7 @@ const skill: Skill = {
     },
     max_chars: { type: "number", required: false, description: `Cut the report text after this many characters, 500 to ${MAX_CHARS_CEILING}. Default: ${DEFAULT_MAX_CHARS}` },
   },
-  execute: async (params) => {
+  execute: async (params, { user }) => {
     const from = optionalDate(params.from, "from");
     const to = optionalDate(params.to, "to");
     if (from && to && to < from) throw new Error("to must not be before from");
@@ -74,12 +75,12 @@ const skill: Skill = {
     if (params.recent !== undefined && params.recent !== null && params.recent !== "") {
       const count = clampInt(params.recent, 10, 1, MAX_RECENT);
       const conditions = [from ? gte(dailyReports.reportDate, from) : undefined, to ? lte(dailyReports.reportDate, to) : undefined];
-      const rows = await db
+      const rows = await withPipelineUser(user, (tx) => tx
         .select({ date: dailyReports.reportDate, summary: dailyReports.shortSummary })
         .from(dailyReports)
-        .where(and(...conditions))
+        .where(and(eq(dailyReports.userId, user), ...conditions))
         .orderBy(desc(dailyReports.reportDate))
-        .limit(count);
+        .limit(count));
       if (rows.length === 0) return "No briefings in that range.";
       return rows.map((r) => `Briefing ${r.date}: ${r.summary ?? "(no summary)"}`).join("\n\n");
     }
@@ -94,9 +95,9 @@ const skill: Skill = {
     }
     const maxChars = clampInt(params.max_chars, DEFAULT_MAX_CHARS, 500, MAX_CHARS_CEILING);
 
-    const [report] = date
-      ? await db.select().from(dailyReports).where(eq(dailyReports.reportDate, date)).limit(1)
-      : await db.select().from(dailyReports).orderBy(desc(dailyReports.reportDate)).limit(1);
+    const [report] = await withPipelineUser(user, (tx) => date
+      ? tx.select().from(dailyReports).where(and(eq(dailyReports.userId, user), eq(dailyReports.reportDate, date))).limit(1)
+      : tx.select().from(dailyReports).where(eq(dailyReports.userId, user)).orderBy(desc(dailyReports.reportDate)).limit(1));
 
     if (!report) return date ? `No report for ${date}.` : "No reports yet.";
 
@@ -106,7 +107,7 @@ const skill: Skill = {
 
     // What the report was built from, so the assistant can answer "where did that come from"
     // without a second call. Capped: this is context for a conversation, not a data dump.
-    const items = await db
+    const items = await withPipelineUser(user, (tx) => tx
       .select({
         source: rawItems.sourceName,
         sourceType: rawItems.sourceType,
@@ -114,9 +115,9 @@ const skill: Skill = {
         relevance: extractions.effectiveRelevance,
       })
       .from(extractions)
-      .leftJoin(rawItems, eq(rawItems.id, extractions.rawItemId))
-      .where(eq(extractions.runDate, report.reportDate))
-      .limit(200);
+      .leftJoin(rawItems, and(eq(rawItems.userId, user), eq(rawItems.id, extractions.rawItemId)))
+      .where(and(eq(extractions.userId, user), eq(extractions.runDate, report.reportDate)))
+      .limit(200));
 
     // `included_in_report` is only set when Phase 6 could parse the report's own refs markers.
     // When it could not, the relevance threshold is the same fallback Phase 6 uses, and the

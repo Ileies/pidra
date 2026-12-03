@@ -10,6 +10,8 @@ const { call } = await loadBridge();
 const { SURFACES_LIST } = await import("../src/ai/surfaces");
 const { listSkills } = await import("../src/skills/loader");
 
+const { ownerUserId } = await import("../src/db/owner");
+const OWNER = ownerUserId();
 const UUID = "11111111-1111-4111-8111-111111111111";
 const MISSING = "00000000-0000-4000-8000-000000000000";
 
@@ -34,10 +36,10 @@ describe("POST /api/chat", () => {
     const context = { route: "/notes" };
     const res = await call("/api/chat", { method: "POST", json: { message: "  what is due?  ", conversation_id: UUID, context } });
     expect(await res.json()).toEqual({ reply: "hello" });
-    expect(calls).toEqual([["sendMessage", ["what is due?", UUID, context, "page"]]]);
+    expect(calls).toEqual([["sendMessage", [OWNER, "what is due?", UUID, context, "page"]]]);
 
     await call("/api/chat", { method: "POST", json: { message: "again", origin: "widget" } });
-    expect(calls[1]![1]![3]).toBe("widget");
+    expect(calls[1]![1]![4]).toBe("widget");
   });
 
   test("a failing turn is a 500 carrying its message", async () => {
@@ -77,7 +79,7 @@ describe("POST /api/assistant/chat (server-sent events)", () => {
     const text = await res.text();
     expect(text).toContain(`event: tool\ndata: ${JSON.stringify({ type: "tool", name: "add_note" })}`);
     expect(text).toContain(`event: done\ndata: ${JSON.stringify({ type: "done", reply: "Saved" })}`);
-    expect(calls).toEqual([["streamMessage", ["save it", UUID, undefined, "widget"]]]);
+    expect(calls).toEqual([["streamMessage", [OWNER, "save it", UUID, undefined, "widget"]]]);
   });
 
   test("a turn that throws ends the stream with one error frame instead of dropping the connection", async () => {
@@ -115,7 +117,7 @@ describe("pipeline routes", () => {
     const many = Array.from({ length: 14 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
     const res = await call("/api/deepen", { method: "POST", json: { ids: ["junk", ...many] } });
     expect(await res.json()).toEqual({ text: "deepened text" });
-    expect(calls).toEqual([["deepen", [many.slice(0, 10)]]]);
+    expect(calls).toEqual([["deepen", [OWNER, many.slice(0, 10)]]]);
   });
 });
 
@@ -215,7 +217,7 @@ describe("skills", () => {
     expect((await resolve("approve")).status).toBe(400);
     expect(calls).toEqual([]);
     await resolve("reject", { reason: "not now" });
-    expect(calls).toEqual([["resolvePendingSkill", [UUID, "reject", "not now"]]]);
+    expect(calls).toEqual([["resolvePendingSkill", [OWNER, UUID, "reject", "not now"]]]);
   });
 
   test("each outcome of the gate maps to its own status", async () => {

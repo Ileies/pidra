@@ -7,6 +7,7 @@
  */
 import { errMessage, squash } from "../util/text";
 import { sendMessage } from "../ai/chat";
+import { ownerUserId } from "../db/owner";
 import { askedFrom, getAnsweredQuestion, setAnswerOutcome, type Question } from "./store";
 
 const MAX_SOURCES = 5;
@@ -46,6 +47,7 @@ export async function processAnswer(id: string): Promise<void> {
   try {
     const asked = await askedFrom(id);
     const turn = await sendMessage(
+      ownerUserId(),
       describe(question, asked.reason),
       asked.conversationId ?? undefined,
       { route: "/questions", surface: "questions" },

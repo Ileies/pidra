@@ -10,6 +10,7 @@ import { HttpError } from "../util/errors";
 import { and, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { db, reportActions } from "../db";
 import { calendarTimeZone } from "../ingest/google";
+import { ownerUserId } from "../db/owner";
 import { executeSkill } from "../skills/execute";
 import { sameThing, type ActionKind, type Proposal } from "./propose";
 
@@ -93,7 +94,7 @@ export async function runAction(id: string): Promise<{ action: ReportAction; mes
     throw new ActionError("conflict", row.status === "running" ? "This action is already running." : `This action is ${row.status}.`);
   }
 
-  const outcome = await executeSkill(claimed.skillName, claimed.parameters, "quick_action", {
+  const outcome = await executeSkill(ownerUserId(), claimed.skillName, claimed.parameters, "quick_action", {
     runDate: claimed.runDate,
     actor: "user",
     // The proposal already holds instants; the zone only labels the event it creates.

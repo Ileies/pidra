@@ -1,3 +1,4 @@
+import type { TenantId } from "../../db/tenant-id";
 import type { FunctionTool } from "../openai";
 import { listEffectiveSkills, type EffectiveSkill } from "../../skills/overrides";
 import { getSkill } from "../../skills/loader";
@@ -20,9 +21,9 @@ function toJsonSchema(skill: EffectiveSkill): Record<string, unknown> {
  * Only this surface's skills, so the model cannot announce an edit it is not allowed to make.
  * Goes through the effective-skill layer so a skill disabled from /skills is never offered.
  */
-export async function skillTools(surface: Surface): Promise<FunctionTool[]> {
+export async function skillTools(user: TenantId, surface: Surface): Promise<FunctionTool[]> {
   const allowed = new Set(SURFACES[surface].skills);
-  const skills = await listEffectiveSkills();
+  const skills = await listEffectiveSkills(user);
   return skills
     .filter((skill) => allowed.has(skill.name) && skill.enabled)
     .map((skill) => ({

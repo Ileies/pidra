@@ -1,7 +1,8 @@
 import { utcDay } from "../src/util/time";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Skill } from "../src/skills/loader";
-import { db, sourceQuality } from "../src/db";
+import { sourceQuality } from "../src/db/schema";
+import { withPipelineUser } from "../src/db/tenant";
 
 /**
  * Enable or disable an ingestion source. A real change to what the system sees, hence medium
@@ -27,7 +28,7 @@ const skill: Skill = {
     },
     dry_run: { type: "boolean", required: false, description: "Only report what would change, without changing it. Default: false" },
   },
-  execute: async (params) => {
+  execute: async (params, { user }) => {
     const sourceName = String(params.source_name ?? "").trim();
     if (!sourceName) throw new Error("source_name is required");
 
@@ -38,7 +39,10 @@ const skill: Skill = {
     const match = String(params.match ?? "exact").trim().toLowerCase();
     if (match !== "exact" && match !== "partial") throw new Error(`match must be "exact" or "partial" (got "${match}")`);
 
-    const sources = await db.select({ sourceName: sourceQuality.sourceName, isActive: sourceQuality.isActive }).from(sourceQuality);
+    const sources = await withPipelineUser(user, (tx) => tx
+      .select({ sourceName: sourceQuality.sourceName, isActive: sourceQuality.isActive })
+      .from(sourceQuality)
+      .where(eq(sourceQuality.userId, user)));
     const needle = sourceName.toLowerCase();
     const candidates = sources.filter((s) => s.sourceName.toLowerCase().includes(needle));
 
@@ -66,14 +70,14 @@ const skill: Skill = {
     }
 
     const today = utcDay();
-    await db
+    await withPipelineUser(user, (tx) => tx
       .update(sourceQuality)
       .set({
         isActive: active,
         disabledAt: active ? null : today,
         disabledReason: active ? null : reason,
       })
-      .where(eq(sourceQuality.sourceName, name));
+      .where(and(eq(sourceQuality.userId, user), eq(sourceQuality.sourceName, name))));
 
     return active
       ? `Source "${name}" enabled; it is ingested again from the next run.`

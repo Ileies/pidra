@@ -3,11 +3,15 @@
 // form actions that call them.
 import { createDecipheriv } from "node:crypto";
 import { beforeEach, describe, expect, test } from "bun:test";
+import { requireTenantId } from "../src/db/tenant-id";
 import { makeEvent, setPrivateEnv } from "./fixtures/dashboard";
-import { useTestDatabase } from "./fixtures/database";
+import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
+import { useAppLogin } from "./fixtures/app-login";
 
 const KEY_HEX = "ab".repeat(32);
+const owner = requireTenantId(BRIDGE_OWNER_ID);
 const database = await useTestDatabase();
+await useAppLogin(database);
 setPrivateEnv({ CONFIG_ENCRYPTION_KEY: KEY_HEX });
 const accounts = await import("../dashboard/src/lib/server/emailAccounts");
 const newsletters = await import("../dashboard/src/lib/server/newsletters");
@@ -33,7 +37,7 @@ const account = (over: Partial<Parameters<typeof accounts.createEmailAccount>[0]
   customInstructions: null, aliases: [], ignore: [], smtpHost: null, smtpPort: null, smtpSecure: false, ...over,
 });
 const stored = async () => (await database.sql`select * from email_accounts order by created_at`) as Record<string, any>[];
-const form = (fields: Record<string, string>) => { const data = new FormData(); for (const [k, v] of Object.entries(fields)) data.set(k, v); return makeEvent({ body: data }) as any; };
+const form = (fields: Record<string, string>) => { const data = new FormData(); for (const [k, v] of Object.entries(fields)) data.set(k, v); return makeEvent({ body: data, session: { id: "test-session", user: owner } }) as any; };
 const rejects = async (fn: () => Promise<unknown>) => { try { await fn(); } catch (err) { return err as Error; } throw new Error("expected a rejection"); };
 
 describe("email accounts", () => {
@@ -118,25 +122,25 @@ describe("RSS feeds", () => {
       "https://localhost./feed", "https://metadata.internal./latest", "https://printer.local./feed", "https://127.0.0.1./feed", "https://localhost.../feed", "https://[::1]./feed",
     ];
     for (const url of refused) {
-      expect(await rejects(() => newsletters.createFeed("Source", url)), url).toBeInstanceOf(newsletters.NewsletterSettingsError);
+      expect(await rejects(() => newsletters.createFeed(owner,"Source", url)), url).toBeInstanceOf(newsletters.NewsletterSettingsError);
     }
     expect(await feeds()).toEqual([]);
-    expect((await newsletters.createFeed(" Source ", "https://Example.com/feed.xml?x=1")).url).toBe("https://example.com/feed.xml?x=1");
+    expect((await newsletters.createFeed(owner," Source ", "https://Example.com/feed.xml?x=1")).url).toBe("https://example.com/feed.xml?x=1");
   });
 
   test("a source name is required, at most 120 characters, and one feed each", async () => {
-    for (const name of ["", "   ", "x".repeat(121)]) expect(await rejects(() => newsletters.createFeed(name, "https://example.com/f"))).toBeInstanceOf(newsletters.NewsletterSettingsError);
-    await newsletters.createFeed("x".repeat(120), "https://example.com/f");
-    expect(await rejects(() => newsletters.createFeed("x".repeat(120), "https://example.com/other"))).toMatchObject({ message: "That source already has an RSS feed." });
+    for (const name of ["", "   ", "x".repeat(121)]) expect(await rejects(() => newsletters.createFeed(owner,name, "https://example.com/f"))).toBeInstanceOf(newsletters.NewsletterSettingsError);
+    await newsletters.createFeed(owner,"x".repeat(120), "https://example.com/f");
+    expect(await rejects(() => newsletters.createFeed(owner,"x".repeat(120), "https://example.com/other"))).toMatchObject({ message: "That source already has an RSS feed." });
   });
 
   test("an update renames or re-points the feed and clears its last error; an unknown feed is an error", async () => {
-    await newsletters.createFeed("Old", "https://example.com/old");
+    await newsletters.createFeed(owner,"Old", "https://example.com/old");
     await database.sql`update rss_feeds set last_error = 'boom', last_error_at = now(), last_success_at = now()`;
-    await newsletters.updateFeed("Old", "New", "https://example.com/new");
+    await newsletters.updateFeed(owner,"Old", "New", "https://example.com/new");
     expect(await database.sql`select source_name, url, last_error, last_error_at, last_success_at from rss_feeds`).toEqual([{ source_name: "New", url: "https://example.com/new", last_error: null, last_error_at: null, last_success_at: null }]);
-    expect(await rejects(() => newsletters.updateFeed("Gone", "X", "https://example.com/x"))).toMatchObject({ message: "Feed no longer exists. Reload the page." });
-    expect(await rejects(() => newsletters.updateFeed("New", "New", "http://example.com/x"))).toBeInstanceOf(newsletters.NewsletterSettingsError);
+    expect(await rejects(() => newsletters.updateFeed(owner,"Gone", "X", "https://example.com/x"))).toMatchObject({ message: "Feed no longer exists. Reload the page." });
+    expect(await rejects(() => newsletters.updateFeed(owner,"New", "New", "http://example.com/x"))).toBeInstanceOf(newsletters.NewsletterSettingsError);
   });
 
   test("the form actions report each problem as a 400, including renaming onto a name that is taken", async () => {
@@ -153,8 +157,8 @@ describe("newsletter sender rules", () => {
   const rules = async () => (await database.sql`select match_kind, pattern, source_name from newsletter_sender_rules order by pattern`) as Record<string, any>[];
 
   test("a domain or an exact address, lower-cased, an address needing a source name", async () => {
-    await newsletters.createSenderRule("domain", " News.Example.COM ", "");
-    await newsletters.createSenderRule("address", "Editor@Example.com", "The Daily");
+    await newsletters.createSenderRule(owner,"domain", " News.Example.COM ", "");
+    await newsletters.createSenderRule(owner,"address", "Editor@Example.com", "The Daily");
     expect(await rules()).toEqual([{ match_kind: "address", pattern: "editor@example.com", source_name: "The Daily" }, { match_kind: "domain", pattern: "news.example.com", source_name: "" }]);
 
     const refused: [string, string, string][] = [
@@ -162,20 +166,20 @@ describe("newsletter sender rules", () => {
       ["address", "domain.com", "S"], ["address", "a b@c.com", "S"], ["address", "a@b", "S"], ["address", "a@b.com", ""], ["address", "a@b.com", "x".repeat(121)],
     ];
     for (const [kind, pattern, name] of refused) {
-      expect(await rejects(() => newsletters.createSenderRule(kind, pattern, name)), `${kind} ${pattern}`).toBeInstanceOf(newsletters.NewsletterSettingsError);
+      expect(await rejects(() => newsletters.createSenderRule(owner,kind, pattern, name)), `${kind} ${pattern}`).toBeInstanceOf(newsletters.NewsletterSettingsError);
     }
     expect(await rules()).toHaveLength(2);
   });
 
   test("a rule is unique, can be updated and deleted, and an unknown id is an error", async () => {
-    await newsletters.createSenderRule("domain", "news.example.com", "");
-    expect(await rejects(() => newsletters.createSenderRule("domain", "NEWS.example.com", ""))).toMatchObject({ message: "That sender rule already exists." });
+    await newsletters.createSenderRule(owner,"domain", "news.example.com", "");
+    expect(await rejects(() => newsletters.createSenderRule(owner,"domain", "NEWS.example.com", ""))).toMatchObject({ message: "That sender rule already exists." });
 
-    const [{ id }] = await newsletters.listSenderRules();
-    await newsletters.updateSenderRule(id, "address", "a@example.com", "Named");
+    const [{ id }] = await newsletters.listSenderRules(owner);
+    await newsletters.updateSenderRule(owner,id, "address", "a@example.com", "Named");
     expect(await rules()).toEqual([{ match_kind: "address", pattern: "a@example.com", source_name: "Named" }]);
-    expect(await rejects(() => newsletters.updateSenderRule("00000000-0000-4000-8000-000000000000", "domain", "x.com", ""))).toMatchObject({ message: "Sender rule no longer exists. Reload the page." });
-    await newsletters.deleteSenderRule(id);
+    expect(await rejects(() => newsletters.updateSenderRule(owner,"00000000-0000-4000-8000-000000000000", "domain", "x.com", ""))).toMatchObject({ message: "Sender rule no longer exists. Reload the page." });
+    await newsletters.deleteSenderRule(owner,id);
     expect(await rules()).toEqual([]);
   });
 
@@ -184,7 +188,7 @@ describe("newsletter sender rules", () => {
     expect(await rulePage.actions.createRule(form({ matchKind: "domain", pattern: "news.example.com", sourceName: "" }))).toMatchObject({ status: 400, data: { error: "That sender rule already exists." } });
     expect(await rulePage.actions.createRule(form({ matchKind: "domain", pattern: "nonsense", sourceName: "" }))).toMatchObject({ status: 400 });
     expect(await rulePage.actions.createRule(form({ matchKind: "domain", pattern: "other.example.com", sourceName: "" }))).toEqual({ message: "Sender rule added." });
-    const [first, second] = await newsletters.listSenderRules();
+    const [first, second] = await newsletters.listSenderRules(owner);
     expect(await rulePage.actions.updateRule(form({ id: first!.id, matchKind: "domain", pattern: second!.pattern, sourceName: "" }))).toMatchObject({ status: 400, data: { error: "That sender rule already exists." } });
     expect(await rulePage.actions.deleteRule(form({ id: first!.id }))).toEqual({ message: "Sender rule removed." });
   });

@@ -54,7 +54,7 @@ interface EventInit {
   body?: BodyInit;
   headers?: Record<string, string>;
   cookies?: Record<string, string>;
-  session?: { id: string } | null;
+  session?: { id: string; user?: string } | null;
   ip?: string;
   params?: Record<string, string>;
 }

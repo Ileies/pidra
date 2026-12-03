@@ -2,11 +2,12 @@
 // the actions that only forward to the bridge. Real SQL for what writes Postgres; a stubbed `fetch`
 // for the bridge, so what is asserted is the request each action builds and how it answers a refusal.
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { makeEvent, setPrivateEnv } from "./fixtures/dashboard";
-import { useTestDatabase } from "./fixtures/database";
+import { makeEvent } from "./fixtures/dashboard";
+import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
+import { useAppLogin } from "./fixtures/app-login";
 
 const database = await useTestDatabase();
-setPrivateEnv();
+await useAppLogin(database);
 const sql = database.sql;
 const load = (path: string) => import(`../dashboard/src/routes/${path}/+page.server`);
 const [date, detail, corrections, sources, source, runs, topics, contacts, chat, closed] = await Promise.all([
@@ -26,7 +27,7 @@ afterAll(() => { globalThis.fetch = realFetch; });
 
 const UUID = "7d1c6a52-3b0e-4f6a-9a55-0c2f4d2f8e11";
 const ask = (fields: Record<string, string> = {}, params: Record<string, string> = {}) =>
-  ({ ...makeEvent({ body: new URLSearchParams(fields), params }) }) as any;
+  ({ ...makeEvent({ body: new URLSearchParams(fields), params, session: { id: "test-session", user: BRIDGE_OWNER_ID } }) }) as any;
 const bodyOf = (call: Sent) => JSON.parse(String(call.init.body));
 
 beforeEach(async () => {

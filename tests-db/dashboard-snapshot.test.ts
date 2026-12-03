@@ -3,11 +3,12 @@
 // every table the endpoint must not read; then the cache: 304 on a known ETag, a delta of only the
 // changed rows with every id, and a full body for an ETag this process does not know.
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { makeEvent, setPrivateEnv } from "./fixtures/dashboard";
+import { makeEvent } from "./fixtures/dashboard";
 import { useTestDatabase } from "./fixtures/database";
+import { useAppLogin } from "./fixtures/app-login";
 
 const database = await useTestDatabase();
-setPrivateEnv();
+await useAppLogin(database);
 const { GET } = await import("../dashboard/src/routes/api/offline/snapshot/+server");
 const { assemble } = await import("../dashboard/src/lib/server/offline/snapshot");
 

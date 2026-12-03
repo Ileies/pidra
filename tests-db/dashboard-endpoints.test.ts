@@ -3,17 +3,19 @@
 // pipeline status, raw mail on demand, search input handling and the context-builder switch (the
 // process spawn is stubbed: a test must never start a real run).
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { makeEvent, setPrivateEnv } from "./fixtures/dashboard";
-import { useTestDatabase } from "./fixtures/database";
+import { makeEvent } from "./fixtures/dashboard";
+import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
+import { useAppLogin } from "./fixtures/app-login";
 
 const runner = { start: [] as unknown[], startResult: { ok: true } as { ok: boolean; error?: string }, stopResult: { ok: true } as { ok: boolean; error?: string } };
 const database = await useTestDatabase();
-setPrivateEnv();
+await useAppLogin(database);
+const session = { id: "test-session", user: BRIDGE_OWNER_ID };
 const contextBuilderPath = Bun.resolveSync("../dashboard/src/lib/server/contextBuilder", import.meta.dir);
 const realContextBuilder = await import(contextBuilderPath);
 mock.module(contextBuilderPath, () => ({
   ...realContextBuilder,
-  startRun: (mode: unknown) => { runner.start.push(mode); return runner.startResult; },
+  startRun: (user: unknown, mode: unknown) => { expect(user).toBe(BRIDGE_OWNER_ID); runner.start.push(mode); return runner.startResult; },
   stopRun: () => runner.stopResult,
 }));
 
@@ -37,7 +39,7 @@ const cbStatus = await handler("api/context-builder/status", "GET");
 const UUID = "11111111-1111-4111-8111-111111111111";
 const call = async (fn: (event: any) => Promise<Response> | Response, init: Parameters<typeof makeEvent>[0] = {}) => {
   const method = init.method ?? (init.json !== undefined || init.body !== undefined ? "POST" : "GET");
-  const res = await fn(makeEvent({ ...init, method }));
+  const res = await fn(makeEvent({ session, ...init, method }));
   return { status: res.status, body: res.status === 204 ? null : await res.json(), headers: res.headers };
 };
 const thrown = async (fn: () => unknown) => { try { await fn(); } catch (err) { return err as any; } return null; };

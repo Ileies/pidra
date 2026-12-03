@@ -1,12 +1,13 @@
 // The legacy (owner-bridge) writers against the migrated keys: every upsert names `user_id` in its
 // conflict target and relies on the session default for it. A target left on the old key throws here.
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { setPrivateEnv } from "./fixtures/dashboard";
 import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
+import { useAppLogin } from "./fixtures/app-login";
+import { requireTenantId } from "../src/db/tenant-id";
 
 process.env.OPENAI_API_KEY ??= "synthetic-key-for-import";
 const database = await useTestDatabase();
-setPrivateEnv();
+await useAppLogin(database);
 
 let relationship = "colleague";
 mock.module("../src/ai/openai", () => ({ extractJson: async () => ({ relationship, spam_or_irrelevant: false }) }));
@@ -24,8 +25,9 @@ beforeEach(async () => {
 describe("dashboard writers", () => {
   test("setSourceActive upserts on (user_id, source_name)", async () => {
     const { setSourceActive } = await import("../dashboard/src/lib/server/sources");
-    await setSourceActive("Digest", false, "noisy");
-    await setSourceActive("Digest", true);
+    const owner = requireTenantId(BRIDGE_OWNER_ID);
+    await setSourceActive(owner, "Digest", false, "noisy");
+    await setSourceActive(owner, "Digest", true);
     const rows = await db.select().from(sourceQuality);
     expect(rows.map((r) => [r.sourceName, r.isActive, r.userId])).toEqual([["Digest", true, BRIDGE_OWNER_ID]]);
   });

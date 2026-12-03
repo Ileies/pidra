@@ -1,13 +1,11 @@
 // The stale-run sweep and the one-running-per-day rule of src/pipeline/run.ts against real SQL: a run left
 // `running` long ago is closed as failed, a recent one, a finished one and another account's are left alone.
 import { beforeEach, describe, expect, test } from "bun:test";
-import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
-import { superuserSql, useAppConnection } from "./fixtures/app-connection";
+import { BRIDGE_OWNER_ID, superuserSql, useTestDatabase } from "./fixtures/database";
 import { requireTenantId } from "../src/db/tenant-id";
 
 process.env.OPENAI_API_KEY ??= "synthetic-key-for-import";
 const database = await useTestDatabase();
-await useAppConnection(database, { pipeline_runs: ["SELECT", "INSERT", "UPDATE"] });
 const { BLOCKING_RUN_HOURS } = await import("../src/pipeline/stale-runs");
 const { sweepTenantStaleRuns } = await import("../src/pipeline/tenant-run-store");
 const { runPipeline } = await import("../src/pipeline/run");

@@ -3,11 +3,9 @@
 // run, TTS and the skill gate are stubbed (fixtures/bridge.ts); stores and SQL are real.
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
-import { ALL_TABLE_GRANTS, useAppConnection } from "./fixtures/app-connection";
 import { AudioError, calls, loadBridge, resetStubs, stub } from "./fixtures/bridge";
 
 const database = await useTestDatabase();
-await useAppConnection(database, ALL_TABLE_GRANTS);
 const { call } = await loadBridge();
 const { SURFACES_LIST } = await import("../src/ai/surfaces");
 const { listSkills } = await import("../src/skills/loader");

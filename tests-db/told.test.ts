@@ -1,12 +1,10 @@
 // src/pipeline/told.ts against real SQL: what the reader was told on the last days, from the news
 // section and from the briefing, how far back each is remembered, and that it never reads another account's. No mocks.
 import { beforeEach, describe, expect, test } from "bun:test";
-import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
-import { superuserSql, useAppConnection } from "./fixtures/app-connection";
+import { BRIDGE_OWNER_ID, superuserSql, useTestDatabase } from "./fixtures/database";
 import { requireTenantId } from "../src/db/tenant-id";
 
 const database = await useTestDatabase();
-await useAppConnection(database, { raw_items: ["SELECT"], extractions: ["SELECT"] });
 const { recentlyTold } = await import("../src/pipeline/told");
 
 const DAY = "2026-10-20";

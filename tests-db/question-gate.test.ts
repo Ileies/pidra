@@ -2,8 +2,7 @@
 // what the reconcile call is shown, what the queue holds afterwards, the fallback when that call keeps
 // failing, and which answers reach Section 2. The model call is the only mock; retries do not wait.
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
-import { superuserSql, useAppConnection } from "./fixtures/app-connection";
+import { BRIDGE_OWNER_ID, superuserSql, useTestDatabase } from "./fixtures/database";
 import { requireTenantId } from "../src/db/tenant-id";
 
 type Any = Record<string, any>;
@@ -43,11 +42,6 @@ mock.module("../src/util/retry", () => ({
 }));
 
 const database = await useTestDatabase();
-await useAppConnection(database, {
-  raw_items: ["SELECT"], extractions: ["SELECT"], contacts: ["SELECT"], questions: ["SELECT", "INSERT", "UPDATE"],
-  question_events: ["SELECT", "INSERT"], notes: ["SELECT", "INSERT", "UPDATE"], note_revisions: ["SELECT", "INSERT"], note_loads: ["SELECT", "INSERT"],
-  prompt_versions: ["SELECT"], user_settings: ["SELECT"], daily_reports: ["SELECT"], chat_conversations: ["SELECT"],
-});
 const { db, questions } = await import("../src/db");
 const { runQuestionGate } = await import("../src/pipeline/phase4-questiongate");
 const owner = requireTenantId(BRIDGE_OWNER_ID);

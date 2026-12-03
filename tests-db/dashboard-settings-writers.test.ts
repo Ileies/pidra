@@ -5,12 +5,11 @@ import { createDecipheriv } from "node:crypto";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { requireTenantId } from "../src/db/tenant-id";
 import { makeEvent, setPrivateEnv } from "./fixtures/dashboard";
-import { addAccount, BRIDGE_OWNER_ID, useAppLogin, useTestDatabase } from "./fixtures/database";
+import { addAccount, BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
 import { requireTenantId } from "../src/db/tenant-id";
 
 const KEY_HEX = "ab".repeat(32);
 const database = await useTestDatabase();
-await useAppLogin(database);
 setPrivateEnv({ CONFIG_ENCRYPTION_KEY: KEY_HEX });
 const owner = requireTenantId(BRIDGE_OWNER_ID);
 const other = requireTenantId(crypto.randomUUID());

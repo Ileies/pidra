@@ -4,11 +4,10 @@
 // changed rows with every id, and a full body for an ETag this process does not know.
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { makeEvent, setPrivateEnv } from "./fixtures/dashboard";
-import { addAccount, asSuperuser, BRIDGE_OWNER_ID, useAppLogin, useTestDatabase } from "./fixtures/database";
+import { addAccount, asSuperuser, BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
 import { requireTenantId } from "../src/db/tenant-id";
 
 const database = await useTestDatabase();
-await useAppLogin(database);
 setPrivateEnv();
 const owner = requireTenantId(BRIDGE_OWNER_ID);
 const other = requireTenantId(crypto.randomUUID());

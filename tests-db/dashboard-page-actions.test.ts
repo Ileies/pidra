@@ -3,10 +3,9 @@
 // for the bridge, so what is asserted is the request each action builds and how it answers a refusal.
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { makeEvent, setPrivateEnv } from "./fixtures/dashboard";
-import { useAppLogin, useTestDatabase } from "./fixtures/database";
+import { useTestDatabase } from "./fixtures/database";
 
 const database = await useTestDatabase();
-await useAppLogin(database);
 setPrivateEnv();
 const sql = database.sql;
 const load = (path: string) => import(`../dashboard/src/routes/${path}/+page.server`);

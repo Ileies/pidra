@@ -1,8 +1,7 @@
 // src/pipeline/phase5-synthesis.ts against real SQL: what Section 1, Section 2 and the News editor are
 // sent, which prompt they run with and what Section 1 marks as handed over. Only `synthesize` is a mock.
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
-import { superuserSql, useAppConnection } from "./fixtures/app-connection";
+import { BRIDGE_OWNER_ID, superuserSql, useTestDatabase } from "./fixtures/database";
 import { requireTenantId } from "../src/db/tenant-id";
 
 type Any = Record<string, any>;
@@ -24,10 +23,6 @@ mock.module("../src/ai/openai", () => ({
 }));
 
 const database = await useTestDatabase();
-await useAppConnection(database, {
-  extractions: ["SELECT", "UPDATE"], raw_items: ["SELECT"], prompt_versions: ["SELECT"], user_settings: ["SELECT"],
-  notes: ["SELECT"], note_loads: ["SELECT", "INSERT"],
-});
 const synthesis = await import("../src/pipeline/phase5-synthesis");
 const owner = requireTenantId(BRIDGE_OWNER_ID);
 const runSection2 = (ctx: Parameters<typeof synthesis.runSection2>[1], day: string, answers?: Parameters<typeof synthesis.runSection2>[3]) =>

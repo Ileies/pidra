@@ -2,11 +2,10 @@
 // each account's rows are its own, and neither can read, replace or remove the other's.
 import { beforeEach, describe, expect, test } from "bun:test";
 import { makeEvent, setPrivateEnv } from "./fixtures/dashboard";
-import { addAccount, asSuperuser, BRIDGE_OWNER_ID, useAppLogin, useTestDatabase } from "./fixtures/database";
+import { addAccount, asSuperuser, BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
 import { requireTenantId } from "../src/db/tenant-id";
 
 const database = await useTestDatabase();
-await useAppLogin(database);
 setPrivateEnv();
 const owner = requireTenantId(BRIDGE_OWNER_ID);
 const other = requireTenantId(crypto.randomUUID());

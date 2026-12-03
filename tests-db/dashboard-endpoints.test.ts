@@ -4,11 +4,10 @@
 // process spawn is stubbed: a test must never start a real run).
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { makeEvent, setPrivateEnv } from "./fixtures/dashboard";
-import { BRIDGE_OWNER_ID, useAppLogin, useTestDatabase } from "./fixtures/database";
+import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
 
 const runner = { start: [] as unknown[], startResult: { ok: true } as { ok: boolean; error?: string }, stopResult: { ok: true } as { ok: boolean; error?: string } };
 const database = await useTestDatabase();
-await useAppLogin(database);
 setPrivateEnv();
 const contextBuilderPath = Bun.resolveSync("../dashboard/src/lib/server/contextBuilder", import.meta.dir);
 const realContextBuilder = await import(contextBuilderPath);

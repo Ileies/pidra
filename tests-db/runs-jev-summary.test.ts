@@ -2,10 +2,10 @@
 // from the run's own counts, and a run without Jev rows (or without the table) shows nothing.
 import { beforeEach, describe, expect, test } from "bun:test";
 import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
-import { useAppLogin } from "./fixtures/app-login";
+import { setPrivateEnv } from "./fixtures/dashboard";
 
 const database = await useTestDatabase();
-await useAppLogin(database);
+setPrivateEnv();
 const { load } = await import("../dashboard/src/routes/runs/[id]/+page.server");
 
 let runId = "";

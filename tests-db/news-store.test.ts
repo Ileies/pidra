@@ -1,14 +1,10 @@
 // src/news/store.ts against real SQL: a desk's delivery and stories are stored whole or not at all,
 // and a desk stored by an earlier run is reused. No mocks.
 import { beforeEach, describe, expect, test } from "bun:test";
-import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
-import { superuserSql, useAppConnection } from "./fixtures/app-connection";
+import { BRIDGE_OWNER_ID, superuserSql, useTestDatabase } from "./fixtures/database";
 import { requireTenantId } from "../src/db/tenant-id";
 
 const database = await useTestDatabase();
-await useAppConnection(database, {
-  raw_items: ["SELECT", "INSERT"], extractions: ["SELECT", "INSERT"], notes: ["SELECT", "INSERT"], note_loads: ["SELECT", "INSERT"],
-});
 const { db, notes, rawItems } = await import("../src/db");
 const rawStore = await import("../src/news/store");
 const owner = requireTenantId(BRIDGE_OWNER_ID);

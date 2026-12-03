@@ -67,11 +67,7 @@ export async function useTestDatabase(options: { owner?: boolean } = {}): Promis
   return { name, url: url.href, sql };
 }
 
-/**
- * The harness superuser on this clone, for rows of a second account and for reading across accounts:
- * the owner-bridge login is pinned to one account by RLS and cannot insert into `users`. The caller closes it.
- */
-export function superuserSql(database: TestDatabase): SQL {
+function openSuperuser(database: TestDatabase): SQL {
   const raw = process.env.PIDRA_TEST_SUPERUSER_URL;
   if (!raw) throw new Error("PIDRA_TEST_SUPERUSER_URL is not set: run these tests with `bun run test:db`");
   const url = new URL(raw);
@@ -82,7 +78,7 @@ export function superuserSql(database: TestDatabase): SQL {
 
 /** Runs `work` on the harness superuser's connection and closes it, however `work` ends. */
 export async function asSuperuser<T>(database: TestDatabase, work: (su: SQL) => Promise<T>): Promise<T> {
-  const su = superuserSql(database);
+  const su = openSuperuser(database);
   try {
     return await work(su);
   } finally {
@@ -90,10 +86,26 @@ export async function asSuperuser<T>(database: TestDatabase, work: (su: SQL) => 
   }
 }
 
+/** The harness superuser as a tagged template (and `.unsafe`): one statement on its own short-lived connection. */
+export type SuperuserSql = {
+  (strings: TemplateStringsArray, ...values: unknown[]): Promise<any[]>;
+  unsafe(text: string): Promise<any[]>;
+};
+
+/**
+ * The harness superuser on this clone, for seeding rows of any account and reading across accounts (RLS does
+ * not apply, so rows must name `user_id`; the owner-bridge login is pinned to one account and cannot insert
+ * into `users`). Every statement uses its own connection, so none is left open when the clone is dropped.
+ * Several statements that must share a session go through `asSuperuser`.
+ */
+export function superuserSql(database: TestDatabase): SuperuserSql {
+  const tag = ((strings: TemplateStringsArray, ...values: unknown[]) =>
+    asSuperuser(database, async (su) => [...(await su(strings, ...values))])) as SuperuserSql;
+  tag.unsafe = (text) => asSuperuser(database, async (su) => [...(await su.unsafe(text))]);
+  return tag;
+}
+
 /** Adds a second, active and verified account, as the superuser. */
 export async function addAccount(database: TestDatabase, id: string, email: string): Promise<void> {
   await asSuperuser(database, (su) => su`insert into users (id, email, email_verified_at, role) values (${id}, ${email}, now(), 'admin')`);
 }
-
-/** Kept for existing callers: `useTestDatabase()` already points `DATABASE_URL` at a non-superuser login. */
-export async function useAppLogin(_database: TestDatabase): Promise<void> {}

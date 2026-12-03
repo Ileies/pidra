@@ -103,13 +103,8 @@ mock.module("../../src/search/brave", () => ({
   braveContext: (query: string, options: Any) => brave("context", query, options),
 }));
 
-/** The account a desk run is for, and the tables its stores, prompts and notes read through the app login. */
+/** The account a desk run is for. */
 export const OWNER = requireTenantId(BRIDGE_OWNER_ID);
-export const NEWS_DESK_GRANTS = {
-  raw_items: ["SELECT", "INSERT"], extractions: ["SELECT", "INSERT"], notes: ["SELECT"], note_loads: ["SELECT", "INSERT"],
-  prompt_versions: ["SELECT"], user_settings: ["SELECT"], jev_decisions: ["SELECT", "INSERT"],
-  pipeline_runs: ["SELECT"], pipeline_run_steps: ["SELECT", "INSERT", "UPDATE"],
-} as const;
 
 export const loadContext = async () => {
   contextLoads.push(1);

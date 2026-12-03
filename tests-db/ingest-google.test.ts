@@ -2,14 +2,12 @@
 // re-run refreshes instead of duplicating) and the task-list title lookup. Only `googleapis` is stubbed.
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { googleapisModule, googleState, resetGoogleState } from "../tests/fixtures/googleapis";
-import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
-import { superuserSql, useAppConnection } from "./fixtures/app-connection";
+import { BRIDGE_OWNER_ID, superuserSql, useTestDatabase } from "./fixtures/database";
 import { requireTenantId } from "../src/db/tenant-id";
 
 mock.module("googleapis", () => googleapisModule);
 
 const database = await useTestDatabase();
-await useAppConnection(database, { raw_items: ["SELECT", "INSERT", "UPDATE"] });
 const { db, rawItems } = await import("../src/db");
 const rawGoogle = await import("../src/ingest/google");
 const owner = requireTenantId(BRIDGE_OWNER_ID);

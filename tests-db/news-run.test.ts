@@ -4,12 +4,10 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { useTestDatabase } from "./fixtures/database";
 import {
-  contextLoads, DAY, defaultStories, HEADLINES, loadContext, modelCalls, NEWS_DESK_GRANTS, NOW, OWNER, prompts, resetNewsDesks, storedDeliveries, storedStories, stub, type Any,
+  contextLoads, DAY, defaultStories, HEADLINES, loadContext, modelCalls, NOW, OWNER, prompts, resetNewsDesks, storedDeliveries, storedStories, stub, type Any,
 } from "./fixtures/news-desks";
-import { useAppConnection } from "./fixtures/app-connection";
 
 const database = await useTestDatabase();
-await useAppConnection(database, NEWS_DESK_GRANTS);
 const { runNewsDesk } = await import("../src/news/run");
 const { SEARCH_BUDGET } = await import("../src/news/config");
 

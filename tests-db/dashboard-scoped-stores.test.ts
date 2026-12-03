@@ -1,14 +1,13 @@
 // The dashboard's per-account stores and routes with two accounts and no ambient `app.user_id`:
 // account B can neither read nor change account A's rows through any of them, and A's own view is intact.
 import { describe, expect, test } from "bun:test";
-import { makeEvent } from "./fixtures/dashboard";
-import { useTestDatabase } from "./fixtures/database";
-import { harnessSql, useAppLogin } from "./fixtures/app-login";
+import { makeEvent, setPrivateEnv } from "./fixtures/dashboard";
+import { superuserSql, useTestDatabase } from "./fixtures/database";
 import { requireTenantId } from "../src/db/tenant-id";
 
 const database = await useTestDatabase({ owner: false });
-await useAppLogin(database);
-const seed = harnessSql(database);
+setPrivateEnv();
+const seed = superuserSql(database);
 
 const A = requireTenantId("00000000-0000-4000-8000-00000000000a");
 const B = requireTenantId("00000000-0000-4000-8000-00000000000b");

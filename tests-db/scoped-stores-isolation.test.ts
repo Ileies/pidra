@@ -26,15 +26,7 @@ mock.module("../src/ai/openai", () => ({
 mock.module("../context-builder/errors", () => ({ logError: async () => {}, loadErrors: async () => [], getErrors: () => [] }));
 
 const database = await useTestDatabase();
-// One short-lived superuser connection per statement, so none is open when the clone is dropped.
-const viaSuperuser = async <T>(run: (su: ReturnType<typeof superuserSql>) => Promise<T>): Promise<T> => {
-  const su = superuserSql(database);
-  try { return await run(su); } finally { await su.close(); }
-};
-const sql = Object.assign(
-  (strings: TemplateStringsArray, ...values: unknown[]) => viaSuperuser((su) => su(strings, ...values) as Promise<any>),
-  { unsafe: (query: string) => viaSuperuser((su) => su.unsafe(query) as Promise<any>) },
-);
+const sql = superuserSql(database);
 const A = (await import("../src/db/owner")).ownerUserId();
 const B = requireTenantId(crypto.randomUUID());
 await addAccount(database, B, "second@example.test");

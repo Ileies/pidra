@@ -103,7 +103,6 @@ describe("jev ledger", () => {
     const [{ id: otherRun }] = await su`insert into pipeline_runs (user_id, run_date) values (${other}, '2026-10-05') returning id`;
     expect(await recordJevDecision(other, ok, entry({ runId: otherRun }))).toBe(true);
     expect((await su`select user_id from jev_decisions order by user_id`).map((r: { user_id: string }) => r.user_id).sort()).toEqual([OWNER, other].sort());
-    await su.close();
   });
 
   test("a write failure returns false instead of throwing", async () => {

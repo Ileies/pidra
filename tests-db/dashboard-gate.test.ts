@@ -3,11 +3,10 @@
 // itself is a stub `resolve`.
 import { beforeEach, describe, expect, test } from "bun:test";
 import { makeEvent, setAppEnv, setPrivateEnv } from "./fixtures/dashboard";
-import { BRIDGE_OWNER_ID, useAppLogin, useTestDatabase } from "./fixtures/database";
+import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
 import { requireTenantId } from "../src/db/tenant-id";
 
 const database = await useTestDatabase();
-await useAppLogin(database);
 setPrivateEnv();
 const owner = requireTenantId(BRIDGE_OWNER_ID);
 const { handle } = await import("../dashboard/src/hooks.server");

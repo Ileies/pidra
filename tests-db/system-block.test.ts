@@ -3,8 +3,7 @@
 // bad entry must be skipped and never stop the good ones. Only the skill-suggestion processor is a
 // mock (it would run real skills); the topic capacity rules are the real ones.
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
-import { superuserSql, useAppConnection } from "./fixtures/app-connection";
+import { BRIDGE_OWNER_ID, superuserSql, useTestDatabase } from "./fixtures/database";
 import { requireTenantId } from "../src/db/tenant-id";
 
 const suggestions: { suggestions: unknown[]; runDate: string; triggeredBy: string }[] = [];
@@ -15,10 +14,6 @@ mock.module("../src/pipeline/phase6/skill-suggestions", () => ({
 }));
 
 const database = await useTestDatabase();
-await useAppConnection(database, {
-  active_topics: ["SELECT", "INSERT", "UPDATE"], contacts: ["SELECT", "INSERT"],
-  notes: ["SELECT", "INSERT", "UPDATE"], note_revisions: ["SELECT", "INSERT"],
-});
 const { db, activeTopics } = await import("../src/db");
 const rawBlock = await import("../src/pipeline/phase6/system-block");
 const { TOPIC_ACTIVE_CAP } = await import("../src/pipeline/topic-lifecycle");

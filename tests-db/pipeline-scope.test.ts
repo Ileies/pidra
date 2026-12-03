@@ -1,8 +1,7 @@
 // The account scope of the pipeline stores that have no test of their own: with two accounts holding the
 // same dates, sources and message ids, every converted function reads and writes only its caller's rows.
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
-import { superuserSql, useAppConnection } from "./fixtures/app-connection";
+import { BRIDGE_OWNER_ID, superuserSql, useTestDatabase } from "./fixtures/database";
 import { requireTenantId } from "../src/db/tenant-id";
 
 process.env.OPENAI_API_KEY ??= "synthetic-key-for-import";
@@ -15,12 +14,6 @@ mock.module("../src/ai/openai", () => ({
 }));
 
 const database = await useTestDatabase();
-await useAppConnection(database, {
-  raw_items: ["SELECT", "INSERT", "UPDATE"], extractions: ["SELECT", "INSERT", "UPDATE", "DELETE"], source_quality: ["SELECT", "INSERT", "UPDATE"],
-  source_daily_scores: ["SELECT", "INSERT", "UPDATE"], contacts: ["SELECT", "UPDATE"], active_topics: ["SELECT", "UPDATE"],
-  email_accounts: ["SELECT"], prompt_versions: ["SELECT"], notes: ["SELECT"], note_loads: ["SELECT", "INSERT", "UPDATE"],
-  feedback_events: ["SELECT"], daily_reports: ["SELECT"],
-});
 const su = superuserSql(database);
 const owner = requireTenantId(BRIDGE_OWNER_ID);
 const other = requireTenantId(crypto.randomUUID());

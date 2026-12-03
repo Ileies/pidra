@@ -3,8 +3,7 @@
 // either. Only the IMAP connection and the unsubscribe-link lookup are stubs.
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
-import { superuserSql, useAppConnection } from "./fixtures/app-connection";
+import { BRIDGE_OWNER_ID, superuserSql, useTestDatabase } from "./fixtures/database";
 import { requireTenantId } from "../src/db/tenant-id";
 
 const connection = {
@@ -57,7 +56,6 @@ mock.module("../src/ingest/unsubscribe", () => ({
 }));
 
 const database = await useTestDatabase();
-await useAppConnection(database, { raw_items: ["SELECT", "INSERT"], ingest_drops: ["SELECT", "INSERT", "DELETE"], source_quality: ["SELECT", "INSERT", "UPDATE"] });
 const { db, rawItems, ingestDrops, sourceQuality } = await import("../src/db");
 const { ingestImapAccount } = await import("../src/ingest/imap");
 const owner = requireTenantId(BRIDGE_OWNER_ID);

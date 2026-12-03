@@ -6,10 +6,9 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { requireTenantId } from "../src/db/tenant-id";
 import { fakeCookies, setPrivateEnv } from "./fixtures/dashboard";
-import { addAccount, BRIDGE_OWNER_ID, useAppLogin, useTestDatabase } from "./fixtures/database";
+import { addAccount, BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
 
 const database = await useTestDatabase();
-await useAppLogin(database);
 setPrivateEnv();
 const auth = await import("../dashboard/src/lib/server/auth");
 

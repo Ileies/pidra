@@ -3,7 +3,7 @@
 // signature check is stubbed; every state decision around it is the dashboard's own.
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { makeEvent, setPrivateEnv } from "./fixtures/dashboard";
-import { addAccount, BRIDGE_OWNER_ID, useAppLogin, useTestDatabase } from "./fixtures/database";
+import { addAccount, BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
 import { requireTenantId } from "../src/db/tenant-id";
 
 const verifier = {
@@ -20,7 +20,6 @@ mock.module(webauthnPath, () => ({
 }));
 
 const database = await useTestDatabase();
-await useAppLogin(database);
 const owner = requireTenantId(BRIDGE_OWNER_ID);
 setPrivateEnv();
 const auth = await import("../dashboard/src/lib/server/auth");

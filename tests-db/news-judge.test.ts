@@ -3,11 +3,9 @@
 // failed or invented verdict changes nothing, and what the judge is shown.
 import { beforeEach, describe, expect, test } from "bun:test";
 import { useTestDatabase } from "./fixtures/database";
-import { DAY, defaultStories, HEADLINES, judgeCalls, loadContext, NEWS_DESK_GRANTS, NOW, OWNER, resetNewsDesks, storedStories, stub, type Any } from "./fixtures/news-desks";
-import { useAppConnection } from "./fixtures/app-connection";
+import { DAY, defaultStories, HEADLINES, judgeCalls, loadContext, NOW, OWNER, resetNewsDesks, storedStories, stub, type Any } from "./fixtures/news-desks";
 
 const database = await useTestDatabase();
-await useAppConnection(database, NEWS_DESK_GRANTS);
 const { runNewsDesk } = await import("../src/news/run");
 
 const run = (date = DAY, now = NOW) => runNewsDesk(OWNER, date, { now, loadContext });

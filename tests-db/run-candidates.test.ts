@@ -2,14 +2,10 @@
 // its verdicts and News editor position, personal items left out, idempotent, and kept after a rerun
 // deletes the extraction rows.
 import { beforeEach, describe, expect, test } from "bun:test";
-import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
-import { superuserSql, useAppConnection } from "./fixtures/app-connection";
+import { BRIDGE_OWNER_ID, superuserSql, useTestDatabase } from "./fixtures/database";
 import { requireTenantId } from "../src/db/tenant-id";
 
 const database = await useTestDatabase();
-await useAppConnection(database, {
-  pipeline_runs: ["SELECT", "INSERT"], run_candidates: ["SELECT", "INSERT", "UPDATE"], raw_items: ["SELECT"], extractions: ["SELECT"],
-});
 const { db, pipelineRuns, runCandidates } = await import("../src/db");
 const { recordRunCandidates: record } = await import("../src/evaluation/run-candidates");
 const owner = requireTenantId(BRIDGE_OWNER_ID);

@@ -3,12 +3,10 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
 import { setPrivateEnv } from "./fixtures/dashboard";
-import { ALL_TABLE_GRANTS, useAppConnection } from "./fixtures/app-connection";
 import { requireTenantId } from "../src/db/tenant-id";
 
 process.env.OPENAI_API_KEY ??= "synthetic-key-for-import";
 const database = await useTestDatabase();
-await useAppConnection(database, ALL_TABLE_GRANTS);
 setPrivateEnv();
 const owner = requireTenantId(BRIDGE_OWNER_ID);
 

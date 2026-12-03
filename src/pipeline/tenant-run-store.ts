@@ -3,7 +3,7 @@ import { and, desc, eq, gt, isNull, lt } from "drizzle-orm";
 import { jobs, pipelineRuns, type StepAttemptError } from "../db/schema";
 import { type TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
-import { abandonedRun } from "./stale-runs";
+import { abandonedRun, STALE_RUN_HOURS } from "./stale-runs";
 
 type RunState = "completed" | "failed";
 type RunDetails = Partial<Pick<typeof pipelineRuns.$inferInsert, "durationMs" | "failedStep" | "stepErrors">>;
@@ -61,9 +61,9 @@ export async function listRecentTenantRuns(user: TenantId, after: string) {
     .limit(31));
 }
 
-/** A dead runner must not hold that account's daily claim forever; never sweep other owners. */
-export async function sweepTenantStaleRuns(user: TenantId, now = new Date()): Promise<number> {
-  const { cutoff, values } = abandonedRun(now);
+/** A dead runner must not hold that account's daily claim forever; never sweep other owners. `hours` is the age past which a run counts as dead. */
+export async function sweepTenantStaleRuns(user: TenantId, now = new Date(), hours: number = STALE_RUN_HOURS): Promise<number> {
+  const { cutoff, values } = abandonedRun(now, hours);
   const rows = await withPipelineUser(user, (tx) => tx.update(pipelineRuns).set(values)
     .where(and(eq(pipelineRuns.userId, user), eq(pipelineRuns.status, "running"), lt(pipelineRuns.startedAt, cutoff)))
     .returning({ id: pipelineRuns.id }));

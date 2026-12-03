@@ -10,6 +10,7 @@
 import { db, extractions, rawItems, sourceQuality } from "../src/db";
 import { and, eq, gte } from "drizzle-orm";
 import { daysAgo } from "../src/util/time";
+import { ownerUserId } from "../src/db/owner";
 import { writeSourceDailyScores } from "../src/pipeline/phase6/source-scoring";
 import { runWeeklySourceScoring } from "../src/pipeline/weekly-source-scoring";
 
@@ -30,8 +31,9 @@ if (!apply) {
   process.exit(0);
 }
 
-for (const date of dates) await writeSourceDailyScores(date, true);
-await runWeeklySourceScoring();
+const owner = ownerUserId();
+for (const date of dates) await writeSourceDailyScores(owner, date, true);
+await runWeeklySourceScoring(owner);
 
 const after = await db.select().from(sourceQuality);
 for (const s of after.sort((a, b) => (a.trustScore ?? 1) - (b.trustScore ?? 1))) {

@@ -17,6 +17,7 @@ import { isDateKey } from "../src/util/ids";
 import { utcDay } from "../src/util/time";
 import { and, eq, isNull } from "drizzle-orm";
 import { db, notes } from "../src/db";
+import { ownerUserId } from "../src/db/owner";
 import { activePrompt } from "../src/ai/active-prompts";
 import { synthesize } from "../src/ai/openai";
 import { runNewsDesk, toExtraction } from "../src/news/run";
@@ -27,7 +28,7 @@ import { decideGate, GATE_REASON_TEXT } from "../src/pipeline/gate";
 const args = process.argv.slice(2);
 const date = args.find((a) => isDateKey(a)) ?? utcDay();
 
-const outcome = await runNewsDesk(date, { dryRun: true });
+const outcome = await runNewsDesk(ownerUserId(), date, { dryRun: true });
 
 const passed: NewsItem[] = [];
 for (const [index, { desk, story, validation }] of (outcome.preview ?? []).entries()) {

@@ -43,40 +43,40 @@ function readInput(data: FormData): EmailAccountInput {
   };
 }
 
-export const load: PageServerLoad = async () => {
-  return { accounts: await listEmailAccounts() };
+export const load: PageServerLoad = async ({ locals }) => {
+  return { accounts: await listEmailAccounts(locals.session!.user) };
 };
 
 export const actions: Actions = {
-  create: async ({ request }) => {
+  create: async ({ request, locals }) => {
     const form = await readForm(request);
     try {
-      await createEmailAccount(readInput(form.data));
+      await createEmailAccount(locals.session!.user, readInput(form.data));
       return { ok: true, message: "Account added." };
     } catch (err) {
       return accountError(err);
     }
   },
 
-  update: async ({ request }) => {
+  update: async ({ request, locals }) => {
     const form = await readForm(request);
     const id = form.text("id");
     if (!id) return fail(400, { error: "Missing account id" });
 
     try {
-      await updateEmailAccount(id, readInput(form.data));
+      await updateEmailAccount(locals.session!.user, id, readInput(form.data));
       return { ok: true, message: "Account updated." };
     } catch (err) {
       return accountError(err);
     }
   },
 
-  delete: async ({ request }) => {
+  delete: async ({ request, locals }) => {
     const form = await readForm(request);
     const id = form.text("id");
     if (!id) return fail(400, { error: "Missing account id" });
 
-    await deleteEmailAccount(id);
+    await deleteEmailAccount(locals.session!.user, id);
     return { ok: true, message: "Account deleted." };
   },
 };

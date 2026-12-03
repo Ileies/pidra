@@ -2,6 +2,7 @@ import type { PageServerLoad, Actions } from "./$types";
 import { error, fail, redirect } from "@sveltejs/kit";
 import { loginUrl } from "#lib/loginUrl.js";
 import { AUTH_SETUP_TOKEN } from "$app/env/private";
+import { ownerUserId } from "$pipeline/db/owner";
 import {
   hasCredentials,
   hasPin,
@@ -27,9 +28,11 @@ import {
  */
 export const load: PageServerLoad = async ({ locals, url, cookies }) => {
   const { rpID } = rpConfig();
+  // Before login (the bootstrap window) the page acts on the single owner's account.
+  const user = locals.session?.user ?? ownerUserId();
 
   if (!locals.session) {
-    if (await hasCredentials(rpID)) redirect(303, loginUrl(url.pathname));
+    if (await hasCredentials(user, rpID)) redirect(303, loginUrl(url.pathname));
 
     const token = url.searchParams.get("token");
     if (!AUTH_SETUP_TOKEN || token !== AUTH_SETUP_TOKEN) error(404, "Not found");
@@ -38,9 +41,9 @@ export const load: PageServerLoad = async ({ locals, url, cookies }) => {
   }
 
   const [credentials, pinSet, sessions] = await Promise.all([
-    listCredentials(rpID),
-    hasPin(),
-    locals.session ? listSessions() : Promise.resolve([]),
+    listCredentials(user, rpID),
+    hasPin(user),
+    locals.session ? listSessions(user) : Promise.resolve([]),
   ]);
   return { credentials, pinSet, sessions, bootstrapping: !locals.session };
 };
@@ -51,7 +54,7 @@ export const actions: Actions = {
     const data = await request.formData();
     const id = (data.get("id") as string | null) ?? "";
     try {
-      await deleteCredential(id, rpConfig().rpID);
+      await deleteCredential(locals.session.user, id, rpConfig().rpID);
       return { ok: true, message: "Passkey removed." };
     } catch (err) {
       if (err instanceof AuthError) return fail(400, { error: err.message });
@@ -63,7 +66,7 @@ export const actions: Actions = {
     if (!locals.session) return fail(401, { error: "Log in first." });
     const data = await request.formData();
     const id = (data.get("id") as string | null) ?? "";
-    await revokeSessionById(id);
+    await revokeSessionById(locals.session.user, id);
     return { ok: true, message: "Session signed out." };
   },
 };

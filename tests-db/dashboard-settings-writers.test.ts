@@ -4,11 +4,16 @@
 import { createDecipheriv } from "node:crypto";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { makeEvent, setPrivateEnv } from "./fixtures/dashboard";
-import { useTestDatabase } from "./fixtures/database";
+import { addAccount, BRIDGE_OWNER_ID, useAppLogin, useTestDatabase } from "./fixtures/database";
+import { requireTenantId } from "../src/db/tenant-id";
 
 const KEY_HEX = "ab".repeat(32);
 const database = await useTestDatabase();
+await useAppLogin(database);
 setPrivateEnv({ CONFIG_ENCRYPTION_KEY: KEY_HEX });
+const owner = requireTenantId(BRIDGE_OWNER_ID);
+const other = requireTenantId(crypto.randomUUID());
+await addAccount(database, other, "other@example.test");
 const accounts = await import("../dashboard/src/lib/server/emailAccounts");
 const newsletters = await import("../dashboard/src/lib/server/newsletters");
 const accountPage = await import("../dashboard/src/routes/settings/email-accounts/+page.server");
@@ -28,18 +33,18 @@ function decrypt(stored: string): string {
   return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf-8");
 }
 
-const account = (over: Partial<Parameters<typeof accounts.createEmailAccount>[0]> = {}) => ({
+const account = (over: Partial<Parameters<typeof accounts.createEmailAccount>[1]> = {}) => ({
   label: "Work", host: "imap.example.test", user: "user@example.test", password: "hunter2-secret", folder: "", isNewsAccount: false,
   customInstructions: null, aliases: [], ignore: [], smtpHost: null, smtpPort: null, smtpSecure: false, ...over,
 });
 const stored = async () => (await database.sql`select * from email_accounts order by created_at`) as Record<string, any>[];
-const form = (fields: Record<string, string>) => { const data = new FormData(); for (const [k, v] of Object.entries(fields)) data.set(k, v); return makeEvent({ body: data }) as any; };
+const form = (fields: Record<string, string>) => { const data = new FormData(); for (const [k, v] of Object.entries(fields)) data.set(k, v); return makeEvent({ body: data, session: { id: "s" } }) as any; };
 const rejects = async (fn: () => Promise<unknown>) => { try { await fn(); } catch (err) { return err as Error; } throw new Error("expected a rejection"); };
 
 describe("email accounts", () => {
   test("the password is stored as AES-GCM ciphertext with a fresh IV each time, and never in the clear", async () => {
-    await accounts.createEmailAccount(account({ label: "A" }));
-    await accounts.createEmailAccount(account({ label: "B", user: "other@example.test" }));
+    await accounts.createEmailAccount(owner, account({ label: "A" }));
+    await accounts.createEmailAccount(owner, account({ label: "B", user: "other@example.test" }));
     const rows = await stored();
     expect(JSON.stringify(rows)).not.toContain("hunter2-secret");
     expect(rows.map((r) => decrypt(r.password))).toEqual(["hunter2-secret", "hunter2-secret"]);
@@ -47,24 +52,24 @@ describe("email accounts", () => {
   });
 
   test("a mailbox (host and login) can only be connected once, as a form error", async () => {
-    await accounts.createEmailAccount(account({ label: "A" }));
-    expect(await rejects(() => accounts.createEmailAccount(account({ label: "B" })))).toBeInstanceOf(accounts.EmailAccountError);
-    const { id } = await accounts.createEmailAccount(account({ label: "C", user: "other@example.test" }));
-    expect(await rejects(() => accounts.updateEmailAccount(id, account({ label: "C" })))).toBeInstanceOf(accounts.EmailAccountError);
+    await accounts.createEmailAccount(owner, account({ label: "A" }));
+    expect(await rejects(() => accounts.createEmailAccount(owner, account({ label: "B" })))).toBeInstanceOf(accounts.EmailAccountError);
+    const { id } = await accounts.createEmailAccount(owner, account({ label: "C", user: "other@example.test" }));
+    expect(await rejects(() => accounts.updateEmailAccount(owner, id,account({ label: "C" })))).toBeInstanceOf(accounts.EmailAccountError);
     expect(await stored()).toHaveLength(2);
   });
 
   test("with no usable key nothing is stored, not even a plaintext fallback", async () => {
     for (const key of [undefined, "", "abcd", "zz".repeat(32), "ab".repeat(31)]) {
       setPrivateEnv({ CONFIG_ENCRYPTION_KEY: key });
-      await rejects(() => accounts.createEmailAccount(account()));
+      await rejects(() => accounts.createEmailAccount(owner, account()));
     }
     expect(await stored()).toEqual([]);
   });
 
   test("the list and the load never carry the password, and the other fields are cleaned up", async () => {
-    await accounts.createEmailAccount(account({ label: " Work ", user: " me@example.test ", folder: "  ", customInstructions: "   ", aliases: [" a@example.test ", "", "b@example.test"], ignore: [" "], smtpHost: " ", smtpPort: 465, smtpSecure: true }));
-    const [row] = await accounts.listEmailAccounts();
+    await accounts.createEmailAccount(owner, account({ label: " Work ", user: " me@example.test ", folder: "  ", customInstructions: "   ", aliases: [" a@example.test ", "", "b@example.test"], ignore: [" "], smtpHost: " ", smtpPort: 465, smtpSecure: true }));
+    const [row] = await accounts.listEmailAccounts(owner);
     expect(row).toMatchObject({ label: "Work", user: "me@example.test", folder: "INBOX", customInstructions: null, aliases: ["a@example.test", "b@example.test"], ignore: [], smtpHost: null, smtpPort: 465, smtpSecure: true });
     expect(Object.keys(row!)).not.toContain("password");
     expect(JSON.stringify(row)).not.toContain("hunter2");
@@ -72,35 +77,51 @@ describe("email accounts", () => {
 
   test("a label, host, user and password are required, and the SMTP port must be a real port", async () => {
     for (const bad of [{ label: " " }, { host: "" }, { user: "  " }, { password: "   " }, { smtpPort: 0 }, { smtpPort: 65536 }, { smtpPort: 25.5 }, { smtpPort: NaN }]) {
-      expect(await rejects(() => accounts.createEmailAccount(account(bad)))).toBeInstanceOf(accounts.EmailAccountError);
+      expect(await rejects(() => accounts.createEmailAccount(owner, account(bad)))).toBeInstanceOf(accounts.EmailAccountError);
     }
     expect(await stored()).toEqual([]);
   });
 
   test("an update with a blank password keeps the old one, a new password replaces it, an unknown id is an error", async () => {
-    const { id } = await accounts.createEmailAccount(account());
+    const { id } = await accounts.createEmailAccount(owner, account());
     const before = (await stored())[0]!.password;
 
-    await accounts.updateEmailAccount(id, account({ label: "Renamed", password: "   " }));
+    await accounts.updateEmailAccount(owner, id,account({ label: "Renamed", password: "   " }));
     let [row] = await stored();
     expect([row!.label, row!.password]).toEqual(["Renamed", before]);
 
-    await accounts.updateEmailAccount(id, account({ password: "a-new-password" }));
+    await accounts.updateEmailAccount(owner, id,account({ password: "a-new-password" }));
     [row] = await stored();
     expect(decrypt(row!.password)).toBe("a-new-password");
-    expect(await rejects(() => accounts.updateEmailAccount("00000000-0000-4000-8000-000000000000", account()))).toBeInstanceOf(accounts.EmailAccountError);
+    expect(await rejects(() => accounts.updateEmailAccount(owner, "00000000-0000-4000-8000-000000000000", account()))).toBeInstanceOf(accounts.EmailAccountError);
+  });
+
+  test("another account cannot list, change or delete these mailboxes, and may connect the same one itself", async () => {
+    const { id } = await accounts.createEmailAccount(owner, account({ label: "Mine" }));
+
+    expect(await accounts.listEmailAccounts(other)).toEqual([]);
+    expect(await rejects(() => accounts.updateEmailAccount(other, id, account({ label: "Taken over", password: "stolen" })))).toBeInstanceOf(accounts.EmailAccountError);
+    await accounts.deleteEmailAccount(other, id);
+    const [row] = await accounts.listEmailAccounts(owner);
+    expect(row).toMatchObject({ id, label: "Mine" });
+    expect(decrypt((await stored())[0]!.password)).toBe("hunter2-secret");
+
+    // The same host and login is unique per account, not globally.
+    const theirs = await accounts.createEmailAccount(other, account({ label: "Theirs" }));
+    expect((await accounts.listEmailAccounts(other)).map((a) => a.id)).toEqual([theirs.id]);
+    expect((await accounts.listEmailAccounts(owner)).map((a) => a.id)).toEqual([id]);
   });
 
   test("the form actions turn the fields into an account and report a validation problem as a 400", async () => {
     const fields = { label: "Private", host: "imap.example.test", user: "me@example.test", password: "pw-123", isNewsAccount: "on", aliases: "a@example.test, b@example.test,", ignore: "", smtpPort: "587" };
     expect(await accountPage.actions.create(form(fields))).toEqual({ ok: true, message: "Account added." });
-    const [row] = await accounts.listEmailAccounts();
+    const [row] = await accounts.listEmailAccounts(owner);
     expect(row).toMatchObject({ isNewsAccount: true, aliases: ["a@example.test", "b@example.test"], smtpPort: 587, smtpSecure: false });
 
     expect(await accountPage.actions.create(form({ ...fields, password: "" }))).toMatchObject({ status: 400, data: { error: "A password is required." } });
     expect(await accountPage.actions.update(form({ ...fields, id: "" }))).toMatchObject({ status: 400, data: { error: "Missing account id" } });
     expect(await accountPage.actions.update(form({ ...fields, id: row!.id, password: "", isNewsAccount: "" }))).toEqual({ ok: true, message: "Account updated." });
-    expect((await accounts.listEmailAccounts())[0]!.isNewsAccount).toBe(false);
+    expect((await accounts.listEmailAccounts(owner))[0]!.isNewsAccount).toBe(false);
     expect(await accountPage.actions.delete(form({ id: "" }))).toMatchObject({ status: 400 });
     expect(await accountPage.actions.delete(form({ id: row!.id }))).toEqual({ ok: true, message: "Account deleted." });
     expect(await stored()).toEqual([]);

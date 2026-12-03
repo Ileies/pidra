@@ -4,14 +4,12 @@ import type { RequestEvent } from "@sveltejs/kit";
 import { verifyAuthenticationResponse, type AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { requireTenantId, type TenantId } from "$pipeline/db/tenant-id";
 import {
-  AuthError, PKV_COOKIE, SESSION_COOKIE, SESSION_UI_COOKIE, checkPkv, claimPinCheck, clearIpFailures, consumePkv,
-  ipLocked, issuePkv, recordIpFailure, recordPkvAttempt, releasePinCheck, rpConfig, setAuthCookie, takeChallenge,
+  AuthError, PKV_COOKIE, SESSION_COOKIE, SESSION_UI_COOKIE, advanceLoginCounter, checkPkv, claimPinCheck, clearIpFailures,
+  consumePkv, createSession, findLoginCredential, ipLocked, issuePkv, recordIpFailure, recordPkvAttempt, releasePinCheck,
+  rpConfig, setAuthCookie, takeChallenge, verifyPin,
 } from "./auth.js";
 import { readJson } from "./form.js";
 import { couldBeSessionToken, SESSION_TTL_MS } from "./session-token.js";
-import {
-  advanceTenantLoginCounter, createTenantSession, findTenantLoginCredential, verifyTenantPin,
-} from "./tenantAuth.js";
 
 type LoginEvent = Pick<RequestEvent, "request" | "cookies" | "getClientAddress">;
 type CredentialScope = ReadonlyMap<string, TenantId>;
@@ -76,7 +74,7 @@ export async function fixtureVerifyPasskey({ request, cookies, getClientAddress 
 
   try {
     const { rpID, origin } = rpConfig();
-    const credential = await findTenantLoginCredential(user, candidate, rpID);
+    const credential = await findLoginCredential(user, candidate, rpID);
     if (!credential) return invalidPasskey(ip);
     const verified = await verifyAuthenticationResponse({
       response: body.response,
@@ -91,7 +89,7 @@ export async function fixtureVerifyPasskey({ request, cookies, getClientAddress 
       },
     }).catch(() => null);
 
-    if (!verified?.verified || !(await advanceTenantLoginCounter(user, credential, rpID, verified.authenticationInfo.newCounter))) {
+    if (!verified?.verified || !(await advanceLoginCounter(user, credential, rpID, verified.authenticationInfo.newCounter))) {
       return invalidPasskey(ip);
     }
     clearIpFailures(ip);
@@ -124,7 +122,7 @@ export async function fixtureVerifyPin({ request, cookies, getClientAddress }: L
 
   try {
     const body = await readJson<{ pin: unknown }>(request);
-    const correct = await verifyTenantPin(user, typeof body.pin === "string" ? body.pin : "");
+    const correct = await verifyPin(user, typeof body.pin === "string" ? body.pin : "");
     if (checkPkv(nonce) !== entry) return pinExpired();
     if (!correct) {
       recordPkvAttempt(nonce);
@@ -140,7 +138,7 @@ export async function fixtureVerifyPin({ request, cookies, getClientAddress }: L
     const rawToken = beta
       ? await (await import("$pipeline/auth/tenant-beta-access")).createLocalBetaSessionAfterPasskey(
           user,credential,agent,new Date(Date.now()+SESSION_TTL_MS))
-      : await createTenantSession(user,agent);
+      : await createSession(user,agent);
     if (!rawToken) return pinExpired();
     clearIpFailures(ip);
     const maxAge = SESSION_TTL_MS / 1000;

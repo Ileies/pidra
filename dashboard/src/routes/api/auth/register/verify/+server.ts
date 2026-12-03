@@ -1,14 +1,14 @@
 import type { RequestHandler } from "./$types";
 import type { RegistrationResponseJSON } from "@simplewebauthn/server";
 import { verifyRegistrationResponse } from "@simplewebauthn/server";
-import { authManagerDenied, rpConfig, takeChallenge, addCredential } from "#lib/server/auth.js";
+import { authManagerUser, rpConfig, takeChallenge, addCredential } from "#lib/server/auth.js";
 import { readJson } from "#lib/server/form.js";
 
 // Passkey registration step 2: redeems the `nonce` challenge from `register/challenge` (single use),
 // verifies the attestation and stores the credential.
 export const POST: RequestHandler = async ({ request, locals, cookies }) => {
-  const denied = authManagerDenied({ locals, cookies });
-  if (denied) return denied;
+  const user = authManagerUser({ locals, cookies });
+  if (user instanceof Response) return user;
 
   const body = await readJson<{ nonce: string; response: RegistrationResponseJSON; deviceLabel: string }>(request);
   const challenge = takeChallenge(body.nonce ?? "");
@@ -25,7 +25,7 @@ export const POST: RequestHandler = async ({ request, locals, cookies }) => {
   if (!verified?.verified) return Response.json({ error: "Registration failed." }, { status: 400 });
 
   const { credential } = verified.registrationInfo;
-  await addCredential({
+  await addCredential(user, {
     credentialId: credential.id,
     rpId: rpID,
     publicKey: Buffer.from(credential.publicKey).toString("base64url"),

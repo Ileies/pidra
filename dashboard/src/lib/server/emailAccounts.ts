@@ -8,7 +8,8 @@
  * decrypt function.
  */
 
-import { sql } from "#lib/server/postgres.js";
+import { userQuery } from "#lib/server/postgres.js";
+import type { TenantId } from "$pipeline/db/tenant-id";
 import { encryptSecret } from "./crypto";
 
 export class EmailAccountError extends Error {}
@@ -82,49 +83,50 @@ function normalise(input: Partial<EmailAccountInput>): Omit<EmailAccountInput, "
   };
 }
 
-export async function listEmailAccounts(): Promise<EmailAccountRow[]> {
-  return sql()<EmailAccountRow[]>`
+export async function listEmailAccounts(user: TenantId): Promise<EmailAccountRow[]> {
+  return userQuery(user)<EmailAccountRow>`
     SELECT id, label, host, account_user AS "user", folder,
            is_news_account AS "isNewsAccount", custom_instructions AS "customInstructions",
            aliases, ignore, smtp_host AS "smtpHost", smtp_port AS "smtpPort", smtp_secure AS "smtpSecure",
            created_at AS "createdAt", updated_at AS "updatedAt"
-    FROM email_accounts ORDER BY created_at ASC`;
+    FROM public.email_accounts WHERE user_id = ${user} ORDER BY created_at ASC`;
 }
 
-export async function createEmailAccount(input: EmailAccountInput): Promise<{ id: string }> {
+export async function createEmailAccount(user: TenantId, input: EmailAccountInput): Promise<{ id: string }> {
   const n = normalise(input);
   const password = (input.password ?? "").trim();
   if (!password) throw new EmailAccountError("A password is required.");
 
-  const [row] = await sql()`
-    INSERT INTO email_accounts
-      (label, host, account_user, password, folder, is_news_account, custom_instructions,
+  const [row] = await userQuery(user)<{ id: string }>`
+    INSERT INTO public.email_accounts
+      (user_id, label, host, account_user, password, folder, is_news_account, custom_instructions,
        aliases, ignore, smtp_host, smtp_port, smtp_secure)
     VALUES
-      (${n.label}, ${n.host}, ${n.user}, ${encryptSecret(password)}, ${n.folder}, ${n.isNewsAccount},
-       ${n.customInstructions}, ${sql().json(n.aliases)}, ${sql().json(n.ignore)},
+      (${user}, ${n.label}, ${n.host}, ${n.user}, ${encryptSecret(password)}, ${n.folder}, ${n.isNewsAccount},
+       ${n.customInstructions}, ${n.aliases}::jsonb, ${n.ignore}::jsonb,
        ${n.smtpHost}, ${n.smtpPort}, ${n.smtpSecure})
     RETURNING id`.catch(duplicateMailbox);
-  return { id: row.id as string };
+  return { id: row.id };
 }
 
-export async function updateEmailAccount(id: string, input: EmailAccountInput): Promise<void> {
+export async function updateEmailAccount(user: TenantId, id: string, input: EmailAccountInput): Promise<void> {
   const n = normalise(input);
   const password = (input.password ?? "").trim();
 
-  const [row] = await sql()`
-    UPDATE email_accounts SET
+  // A blank password keeps the stored one.
+  const [row] = await userQuery(user)`
+    UPDATE public.email_accounts SET
       label = ${n.label}, host = ${n.host}, account_user = ${n.user}, folder = ${n.folder},
       is_news_account = ${n.isNewsAccount}, custom_instructions = ${n.customInstructions},
-      aliases = ${sql().json(n.aliases)}, ignore = ${sql().json(n.ignore)},
+      aliases = ${n.aliases}::jsonb, ignore = ${n.ignore}::jsonb,
       smtp_host = ${n.smtpHost}, smtp_port = ${n.smtpPort}, smtp_secure = ${n.smtpSecure},
-      updated_at = now()
-      ${password ? sql()`, password = ${encryptSecret(password)}` : sql()``}
-    WHERE id = ${id}
+      updated_at = now(),
+      password = coalesce(${password ? encryptSecret(password) : null}, password)
+    WHERE user_id = ${user} AND id = ${id}
     RETURNING id`.catch(duplicateMailbox);
   if (!row) throw new EmailAccountError(`Email account ${id} not found`);
 }
 
-export async function deleteEmailAccount(id: string): Promise<void> {
-  await sql()`DELETE FROM email_accounts WHERE id = ${id}`;
+export async function deleteEmailAccount(user: TenantId, id: string): Promise<void> {
+  await userQuery(user)`DELETE FROM public.email_accounts WHERE user_id = ${user} AND id = ${id}`;
 }

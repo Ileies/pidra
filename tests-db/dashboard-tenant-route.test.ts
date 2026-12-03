@@ -10,7 +10,7 @@ const dashboard = new URL("../dashboard/", import.meta.url).pathname;
 const staged = process.env.PIDRA_TENANT_ROUTE_BROWSER === "1" ? test : test.skip;
 const route = "/api/offline/snapshot";
 const pipelineStatus = (date = "2031-04-01") => "/api/pipeline/status?date=" + date;
-async function startFixtureDashboard(database: string, enabled: boolean) {
+async function startFixtureDashboard(database: string, enabled: boolean, owner?: string) {
   const probe = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
   const port = probe.port;
   probe.stop(true);
@@ -26,6 +26,8 @@ async function startFixtureDashboard(database: string, enabled: boolean) {
       DATABASE_URL: database,
       SKILLS_BRIDGE_URL: "http://127.0.0.1:1",
       PIDRA_TENANT_LOCAL_FIXTURE: enabled ? "1" : "0",
+      // The single-owner seam the legacy login and session lookup read before any session exists.
+      ...(owner ? { PIDRA_OWNER_USER_ID: owner } : {}),
     },
   });
   const stderr = new Response(server.stderr).text();
@@ -309,11 +311,23 @@ staged("real snapshot, language, navigation, read receipts, search, extraction a
     const legacyDb = await createLegacyDatabase(admin);
     try {
       const cookie = randomToken();
-      await legacyDb.sql.unsafe("INSERT INTO auth_sessions (id,expires_at) VALUES ($1,now()+interval '10 min')",[await hashToken(cookie)]);
-      await legacyDb.sql.unsafe("INSERT INTO daily_reports (report_date,full_report) VALUES ('2031-02-03','legacy fixture report')");
-      await legacyDb.sql.unsafe(`INSERT INTO pipeline_runs (run_date,status,started_at,failed_step,step_errors,duration_ms)
-        VALUES ('2031-02-03','failed','2031-02-03T06:30:00Z','legacy-only step','[{"error":"legacy synthetic diagnostic"}]',316)`);
-      const legacy = await startFixtureDashboard(legacyDb.url,false);
+      // The default (non-fixture) wire format on the migrated layout, as the single owner.
+      const legacyOwner = crypto.randomUUID();
+      await runMigrations(legacyDb.sql, migrations, { through:1 });
+      await legacyDb.sql.unsafe("INSERT INTO users (id,email,email_verified_at,role) VALUES ($1,'legacy-owner@example.test',now(),'admin')",[legacyOwner]);
+      await runMigrations(legacyDb.sql, migrations, { through:4, owner:{ id:legacyOwner,email:"legacy-owner@example.test" }, enforce:true });
+      await legacyDb.sql.unsafe("INSERT INTO auth_sessions (user_id,id,expires_at) VALUES ($1,$2,now()+interval '10 min')",[legacyOwner,await hashToken(cookie)]);
+      await legacyDb.sql.unsafe("INSERT INTO daily_reports (user_id,report_date,full_report) VALUES ($1,'2031-02-03','legacy fixture report')",[legacyOwner]);
+      await legacyDb.sql.unsafe(`INSERT INTO pipeline_runs (user_id,run_date,status,started_at,failed_step,step_errors,duration_ms)
+        VALUES ($1,'2031-02-03','failed','2031-02-03T06:30:00Z','legacy-only step','[{"error":"legacy synthetic diagnostic"}]',316)`,[legacyOwner]);
+      const legacyApp = await createTenantAppRole(legacyDb, {
+        auth_sessions:["SELECT","UPDATE"], daily_reports:["SELECT"], notes:["SELECT"], note_revisions:["SELECT"], note_loads:["SELECT"],
+        extractions:["SELECT"], raw_items:["SELECT"], feedback_events:["SELECT","INSERT","DELETE"], contacts:["SELECT"],
+        context_builder_indexed_items:["SELECT"], context_builder_runs:["SELECT"], context_corrections:["SELECT"],
+        active_topics:["SELECT"], pipeline_runs:["SELECT"], report_actions:["SELECT"], notification_reads:["SELECT","INSERT","UPDATE"],
+        user_settings:["SELECT","INSERT","UPDATE"], questions:["SELECT"], skill_executions:["SELECT"],
+      });
+      const legacy = await startFixtureDashboard(legacyApp.url,false,legacyOwner);
       try {
         const prior = await fetch(legacy.origin+route,{headers:{cookie:"pidra_session="+cookie,"x-pidra-offline-profile":a}});
         expect(prior.status).toBe(200);

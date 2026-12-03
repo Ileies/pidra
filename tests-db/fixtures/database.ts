@@ -80,12 +80,20 @@ export function superuserSql(database: TestDatabase): SQL {
   return new SQL(url.href, { max: 1 });
 }
 
-/** Adds a second account row, as the superuser. */
-export async function addAccount(database: TestDatabase, id: string, email: string): Promise<void> {
+/** Runs `work` on the harness superuser's connection and closes it, however `work` ends. */
+export async function asSuperuser<T>(database: TestDatabase, work: (su: SQL) => Promise<T>): Promise<T> {
   const su = superuserSql(database);
   try {
-    await su`insert into users (id, email, email_verified_at, role) values (${id}, ${email}, now(), 'admin')`;
+    return await work(su);
   } finally {
     await su.close();
   }
 }
+
+/** Adds a second, active and verified account, as the superuser. */
+export async function addAccount(database: TestDatabase, id: string, email: string): Promise<void> {
+  await asSuperuser(database, (su) => su`insert into users (id, email, email_verified_at, role) values (${id}, ${email}, now(), 'admin')`);
+}
+
+/** Kept for existing callers: `useTestDatabase()` already points `DATABASE_URL` at a non-superuser login. */
+export async function useAppLogin(_database: TestDatabase): Promise<void> {}

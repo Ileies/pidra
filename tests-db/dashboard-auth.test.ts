@@ -4,12 +4,19 @@
 // replacing Date.now for the in-memory parts and by rewriting rows for the stored ones.
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { requireTenantId } from "../src/db/tenant-id";
 import { fakeCookies, setPrivateEnv } from "./fixtures/dashboard";
-import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
+import { addAccount, BRIDGE_OWNER_ID, useAppLogin, useTestDatabase } from "./fixtures/database";
 
 const database = await useTestDatabase();
+await useAppLogin(database);
 setPrivateEnv();
 const auth = await import("../dashboard/src/lib/server/auth");
+
+// The single owner is the account of the pre-login steps; `other` is a second account that must stay invisible.
+const owner = requireTenantId(BRIDGE_OWNER_ID);
+const other = requireTenantId(crypto.randomUUID());
+await addAccount(database, other, "other@example.test");
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -32,17 +39,17 @@ afterEach(() => {
 
 describe("sessions", () => {
   test("the cookie value is a random token and only its SHA-256 is stored", async () => {
-    const token = await auth.createSession("Mozilla/5.0 test");
+    const token = await auth.createSession(owner, "Mozilla/5.0 test");
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(await auth.createSession(null)).not.toBe(token);
+    expect(await auth.createSession(owner, null)).not.toBe(token);
 
-    const rows = await database.sql`select id, user_agent, expires_at > now() + interval '29 days' as long_lived from auth_sessions order by created_at`;
-    expect(rows[0]).toMatchObject({ id: sha256(token), user_agent: "Mozilla/5.0 test", long_lived: true });
+    const rows = await database.sql`select id, user_id, user_agent, expires_at > now() + interval '29 days' as long_lived from auth_sessions order by created_at`;
+    expect(rows[0]).toMatchObject({ id: sha256(token), user_id: owner, user_agent: "Mozilla/5.0 test", long_lived: true });
     expect(JSON.stringify(rows)).not.toContain(token);
   });
 
   test("validates the live token and nothing else", async () => {
-    const token = await auth.createSession(null);
+    const token = await auth.createSession(owner, null);
     expect(await auth.validateSession(token)).toEqual({ id: sha256(token), user: BRIDGE_OWNER_ID });
     for (const bad of [undefined, "", "wrong", token.slice(1), `${token}x`, sha256(token)]) {
       expect(await auth.validateSession(bad)).toBeNull();
@@ -50,17 +57,35 @@ describe("sessions", () => {
   });
 
   test("a session past its expiry is refused and one revoked by token or by id is gone", async () => {
-    const [a, b, c] = [await auth.createSession(null), await auth.createSession(null), await auth.createSession(null)];
+    const [a, b, c] = [await auth.createSession(owner, null), await auth.createSession(owner, null), await auth.createSession(owner, null)];
     await database.sql`update auth_sessions set expires_at = now() - interval '1 second' where id = ${sha256(a)}`;
-    await auth.revokeSessionByToken(b);
-    await auth.revokeSessionById(sha256(c));
+    await auth.revokeSessionByToken(owner, b);
+    expect(await auth.revokeSessionById(owner, sha256(c))).toBe(true);
 
     for (const token of [a, b, c]) expect(await auth.validateSession(token)).toBeNull();
-    expect(await auth.listSessions()).toEqual([]);
+    expect(await auth.listSessions(owner)).toEqual([]);
+  });
+
+  test("another account's sessions are invisible, unrevocable and cannot be validated as the owner", async () => {
+    const mine = await auth.createSession(owner, "mine");
+    const theirs = await auth.createSession(other, "theirs");
+
+    expect((await auth.listSessions(owner)).map((s) => s.userAgent)).toEqual(["mine"]);
+    expect((await auth.listSessions(other)).map((s) => s.userAgent)).toEqual(["theirs"]);
+    // The pre-login lookup only ever looks inside the owner's sessions.
+    expect(await auth.validateSession(theirs)).toBeNull();
+    expect(await auth.validateSession(mine)).toMatchObject({ user: owner });
+
+    expect(await auth.revokeSessionById(other, sha256(mine))).toBe(false);
+    expect(await auth.revokeSessionById(owner, mine)).toBe(false);
+    await auth.revokeSessionByToken(other, mine);
+    expect(await auth.validateSession(mine)).not.toBeNull();
+
+    await expect(auth.createSession(requireTenantId(crypto.randomUUID()), null)).rejects.toBeInstanceOf(auth.AuthError);
   });
 
   test("last_seen_at is rewritten at most once a day", async () => {
-    const token = await auth.createSession(null);
+    const token = await auth.createSession(owner, null);
     const seen = async () => (await database.sql`select last_seen_at::text as at from auth_sessions`)[0]!.at as string;
 
     await database.sql`update auth_sessions set last_seen_at = now() - interval '2 hours'`;
@@ -75,10 +100,10 @@ describe("sessions", () => {
   });
 
   test("the list holds live sessions only, the most recently seen first", async () => {
-    const [old, fresh, dead] = [await auth.createSession("old"), await auth.createSession("fresh"), await auth.createSession("dead")];
+    const [old, fresh, dead] = [await auth.createSession(owner, "old"), await auth.createSession(owner, "fresh"), await auth.createSession(owner, "dead")];
     await database.sql`update auth_sessions set last_seen_at = now() - interval '3 days' where id = ${sha256(old)}`;
     await database.sql`update auth_sessions set expires_at = now() - interval '1 day' where id = ${sha256(dead)}`;
-    expect((await auth.listSessions()).map((s) => s.userAgent)).toEqual(["fresh", "old"]);
+    expect((await auth.listSessions(owner)).map((s) => s.userAgent)).toEqual(["fresh", "old"]);
     expect(fresh).toBeTruthy();
   });
 });
@@ -86,75 +111,114 @@ describe("sessions", () => {
 describe("the PIN", () => {
   test("only 6 to 10 digits are accepted, nothing else", async () => {
     for (const pin of ["", "12345", "12345678901", "12345a", "123 456", "123456\n", "١٢٣٤٥٦", "-123456"]) {
-      await expect((async () => auth.setPin(pin))()).rejects.toBeInstanceOf(auth.AuthError);
+      await expect((async () => auth.setPin(owner, pin))()).rejects.toBeInstanceOf(auth.AuthError);
     }
-    expect(await auth.hasPin()).toBe(false);
-    await auth.setPin("123456");
-    await auth.setPin("1234567890");
-    expect(await auth.hasPin()).toBe(true);
+    expect(await auth.hasPin(owner)).toBe(false);
+    await auth.setPin(owner, "123456");
+    await auth.setPin(owner, "1234567890");
+    expect(await auth.hasPin(owner)).toBe(true);
   });
 
   test("it is stored as an argon2id hash and replaced, not added to", async () => {
-    await auth.setPin("246810");
-    await auth.setPin("135790");
+    await auth.setPin(owner, "246810");
+    await auth.setPin(owner, "135790");
     const rows = await database.sql`select pin_hash from auth_pin`;
     expect(rows).toHaveLength(1);
     expect(rows[0]!.pin_hash).toStartWith("$argon2id$");
     expect(rows[0]!.pin_hash).not.toContain("135790");
-    expect(await auth.verifyPin("135790")).toBe(true);
-    expect(await auth.verifyPin("246810")).toBe(false);
+    expect(await auth.verifyPin(owner, "135790")).toBe(true);
+    expect(await auth.verifyPin(owner, "246810")).toBe(false);
   });
 
   test("with no PIN set every guess fails", async () => {
-    expect(await auth.verifyPin("123456")).toBe(false);
-    expect(await auth.verifyPin("")).toBe(false);
+    expect(await auth.verifyPin(owner, "123456")).toBe(false);
+    expect(await auth.verifyPin(owner, "")).toBe(false);
+  });
+
+  test("each account has its own PIN: neither can read, check or replace the other's", async () => {
+    await auth.setPin(owner, "246810");
+    expect(await auth.hasPin(other)).toBe(false);
+    expect(await auth.verifyPin(other, "246810")).toBe(false);
+    await auth.setPin(other, "135790");
+    expect(await auth.verifyPin(owner, "246810")).toBe(true);
+    expect(await auth.verifyPin(owner, "135790")).toBe(false);
+    expect(await auth.verifyPin(other, "135790")).toBe(true);
+    expect(await auth.hasPin(other)).toBe(true);
   });
 });
 
 describe("passkey rows", () => {
-  const add = (credentialId: string, rpId = "example.test", transports?: string[]) =>
-    auth.addCredential({ credentialId, rpId, publicKey: "pk", counter: 1, deviceLabel: "Phone", transports });
+  const add = (credentialId: string, rpId = "example.test", transports?: string[], user = owner) =>
+    auth.addCredential(user, { credentialId, rpId, publicKey: "pk", counter: 1, deviceLabel: "Phone", transports });
 
   test("are scoped to the relying party: another origin's passkey is invisible and cannot be fetched or removed", async () => {
     await add("cred-a");
     await add("cred-b", "localhost");
 
-    expect((await auth.listCredentials("example.test")).map((c) => c.credentialId)).toEqual(["cred-a"]);
-    expect(await auth.hasCredentials("example.test")).toBe(true);
-    expect(await auth.hasCredentials("other.test")).toBe(false);
-    expect(await auth.findCredentialByCredentialId("cred-b", "example.test")).toBeNull();
-    expect(await auth.findCredentialByCredentialId("cred-b", "localhost")).toMatchObject({ credentialId: "cred-b", rpId: "localhost" });
+    expect((await auth.listCredentials(owner, "example.test")).map((c) => c.credentialId)).toEqual(["cred-a"]);
+    expect(await auth.hasCredentials(owner, "example.test")).toBe(true);
+    expect(await auth.hasCredentials(owner, "other.test")).toBe(false);
+    expect(await auth.findLoginCredential(owner, "cred-b", "example.test")).toBeNull();
+    expect(await auth.findLoginCredential(owner, "cred-b", "localhost")).toMatchObject({ credentialId: "cred-b" });
 
-    const foreign = (await auth.findCredentialByCredentialId("cred-b", "localhost"))!;
+    const foreign = (await auth.findLoginCredential(owner, "cred-b", "localhost"))!;
     await add("cred-c");
-    await auth.deleteCredential(foreign.id, "example.test");
-    expect(await auth.hasCredentials("localhost")).toBe(true);
+    await auth.deleteCredential(owner, foreign.id, "example.test");
+    expect(await auth.hasCredentials(owner, "localhost")).toBe(true);
   });
 
   test("the last passkey of an origin cannot be removed, but one of two can", async () => {
     await add("cred-a");
-    const [only] = await auth.listCredentials("example.test");
-    await expect((async () => auth.deleteCredential(only!.id, "example.test"))()).rejects.toBeInstanceOf(auth.AuthError);
-    expect(await auth.hasCredentials("example.test")).toBe(true);
+    const [only] = await auth.listCredentials(owner, "example.test");
+    await expect((async () => auth.deleteCredential(owner, only!.id, "example.test"))()).rejects.toBeInstanceOf(auth.AuthError);
+    expect(await auth.hasCredentials(owner, "example.test")).toBe(true);
 
     await add("cred-b");
-    await auth.deleteCredential(only!.id, "example.test");
-    expect((await auth.listCredentials("example.test")).map((c) => c.credentialId)).toEqual(["cred-b"]);
+    await auth.deleteCredential(owner, only!.id, "example.test");
+    expect((await auth.listCredentials(owner, "example.test")).map((c) => c.credentialId)).toEqual(["cred-b"]);
   });
 
   test("a passkey of another origin does not count as a spare for the last-passkey rule", async () => {
     await add("cred-a");
     await add("cred-b", "localhost");
-    const [only] = await auth.listCredentials("example.test");
-    await expect((async () => auth.deleteCredential(only!.id, "example.test"))()).rejects.toBeInstanceOf(auth.AuthError);
+    const [only] = await auth.listCredentials(owner, "example.test");
+    await expect((async () => auth.deleteCredential(owner, only!.id, "example.test"))()).rejects.toBeInstanceOf(auth.AuthError);
   });
 
   test("a use stores the new counter and the time, and transports round-trip", async () => {
     await add("cred-a", "example.test", ["internal", "hybrid"]);
-    const [row] = await auth.listCredentials("example.test");
+    const [row] = await auth.listCredentials(owner, "example.test");
     expect(row).toMatchObject({ counter: 1, transports: ["internal", "hybrid"], lastUsedAt: null });
-    await auth.touchCredential(row!.id, 7);
-    expect(await auth.findCredentialByCredentialId("cred-a", "example.test")).toMatchObject({ counter: 7, lastUsedAt: expect.anything() });
+    const login = (await auth.findLoginCredential(owner, "cred-a", "example.test"))!;
+    expect(await auth.advanceLoginCounter(owner, login, "example.test", 7)).toBe(true);
+    expect((await auth.listCredentials(owner, "example.test"))[0]).toMatchObject({ counter: 7, lastUsedAt: expect.anything() });
+  });
+
+  test("a counter that did not advance, or a stale read of it, authorizes nothing", async () => {
+    await add("cred-a");
+    const login = (await auth.findLoginCredential(owner, "cred-a", "example.test"))!;
+    expect(await auth.advanceLoginCounter(owner, login, "example.test", 1)).toBe(false);
+    expect(await auth.advanceLoginCounter(owner, login, "example.test", -1)).toBe(false);
+    expect(await auth.advanceLoginCounter(owner, login, "example.test", 5)).toBe(true);
+    // A second login that read the same counter before the first one wrote loses the race.
+    expect(await auth.advanceLoginCounter(owner, login, "example.test", 6)).toBe(false);
+  });
+
+  test("another account's passkeys are invisible, unusable for login and cannot be removed", async () => {
+    await add("cred-a");
+    await add("cred-x", "example.test", undefined, other);
+    await add("cred-y", "example.test", undefined, other);
+
+    expect((await auth.listCredentials(owner, "example.test")).map((c) => c.credentialId)).toEqual(["cred-a"]);
+    expect((await auth.listCredentials(other, "example.test")).map((c) => c.credentialId)).toEqual(["cred-x", "cred-y"]);
+    expect(await auth.findLoginCredential(owner, "cred-x", "example.test")).toBeNull();
+    const [foreign] = await auth.listCredentials(other, "example.test");
+    const stolen = (await auth.findLoginCredential(other, "cred-x", "example.test"))!;
+    expect(await auth.advanceLoginCounter(owner, stolen, "example.test", 9)).toBe(false);
+
+    await auth.deleteCredential(owner, foreign!.id, "example.test");
+    expect((await auth.listCredentials(other, "example.test")).map((c) => c.credentialId)).toEqual(["cred-x", "cred-y"]);
+    expect(await auth.hasCredentials(requireTenantId(crypto.randomUUID()), "example.test")).toBe(false);
   });
 });
 
@@ -247,24 +311,25 @@ describe("the per-IP lockout", () => {
   });
 });
 
-describe("authManagerDenied", () => {
-  const denied = async (session: { id: string } | null, cookies: Record<string, string> = {}) => {
-    const res = auth.authManagerDenied({ locals: { session }, cookies: fakeCookies(cookies) as any });
-    return res ? { status: res.status, body: await res.json() } : null;
+describe("authManagerUser", () => {
+  // The user a management route acts on, or the 401 it returns.
+  const managed = async (session: { id: string; user: any } | null, cookies: Record<string, string> = {}) => {
+    const res = auth.authManagerUser({ locals: { session }, cookies: fakeCookies(cookies) as any });
+    return res instanceof Response ? { status: res.status, body: await res.json() } : res;
   };
 
-  test("lets a logged-in session through and refuses everyone else with a 401", async () => {
-    expect(await denied({ id: "s" })).toBeNull();
-    expect(await denied(null)).toEqual({ status: 401, body: { error: "unauthorized" } });
-    expect((await denied(null, { pidra_bootstrap: "guess" }))?.status).toBe(401);
-    expect((await denied(null, { [auth.SESSION_COOKIE]: "a-session-cookie-is-not-a-bootstrap" }))?.status).toBe(401);
+  test("a logged-in session acts as its own account and everyone else gets a 401", async () => {
+    expect(await managed({ id: "s", user: other })).toBe(other);
+    expect(await managed(null)).toEqual({ status: 401, body: { error: "unauthorized" } });
+    expect(await managed(null, { pidra_bootstrap: "guess" })).toMatchObject({ status: 401 });
+    expect(await managed(null, { [auth.SESSION_COOKIE]: "a-session-cookie-is-not-a-bootstrap" })).toMatchObject({ status: 401 });
   });
 
-  test("the bootstrap cookie opens the door only while its nonce is live", async () => {
+  test("the bootstrap cookie opens the door as the single owner, only while its nonce is live", async () => {
     const nonce = auth.issueBootstrap();
-    expect(await denied(null, { [auth.BOOTSTRAP_COOKIE]: nonce })).toBeNull();
+    expect(await managed(null, { [auth.BOOTSTRAP_COOKIE]: nonce })).toBe(owner);
     advance(10 * MINUTE + 1000);
-    expect((await denied(null, { [auth.BOOTSTRAP_COOKIE]: nonce }))?.status).toBe(401);
+    expect(await managed(null, { [auth.BOOTSTRAP_COOKIE]: nonce })).toMatchObject({ status: 401 });
   });
 });
 

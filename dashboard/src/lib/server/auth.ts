@@ -1,21 +1,23 @@
 /**
  * Login: a WebAuthn passkey assertion, then a PIN - in that order, since the PIN is only ever
- * checked once a passkey has already succeeded (`src/routes/api/auth/pin/verify`). The single
- * writer for `auth_credentials`, `auth_pin` and `auth_sessions`, the same shape as `rules.ts`:
- * a domain `AuthError`, no raw SQL outside this file.
+ * checked once a passkey has already succeeded (`src/routes/api/auth/pin/verify`). This file holds
+ * the cookies, the relying-party identity and the in-memory login state; the account-scoped tables
+ * (`auth_credentials`, `auth_pin`, `auth_sessions`) live in `authStore.ts`, re-exported here, so
+ * callers import everything from this one module and no raw SQL for them exists elsewhere.
  *
- * WebAuthn challenges and PIN attempt counters live in the two module-level maps below rather
+ * WebAuthn challenges and PIN attempt counters live in the module-level maps below rather
  * than in a table - this is one long-running Bun process (`shutdown.ts` already assumes as much),
  * and losing them on a restart just forces a fresh login, which is fine.
  */
 
 import type { Cookies } from "@sveltejs/kit";
-import { sql } from "#lib/server/postgres.js";
 import { AUTH_RP_ID, AUTH_ORIGIN } from "$app/env/private";
-import { hashToken, randomToken, SESSION_TTL_MS } from "./session-token";
-import { requireTenantId, type TenantId } from "$pipeline/db/tenant-id";
+import { randomToken } from "./session-token";
+import { ownerUserId } from "$pipeline/db/owner";
+import type { TenantId } from "$pipeline/db/tenant-id";
 
-export class AuthError extends Error {}
+export * from "./authStore";
+export { randomToken };
 
 const SESSION_COOKIE = "pidra_session";
 /**
@@ -26,7 +28,6 @@ const SESSION_COOKIE = "pidra_session";
  */
 const SESSION_UI_COOKIE = "pidra_ui";
 const PKV_COOKIE = "pidra_pkv";
-const SESSION_TOUCH_MIN_INTERVAL_MS = 24 * 60 * 60 * 1000; // only rewrite once a day
 const PKV_TTL_MS = 5 * 60 * 1000; // the PIN step must follow the passkey step within 5 minutes
 const CHALLENGE_TTL_MS = 60 * 1000;
 const PIN_MAX_ATTEMPTS = 5;
@@ -42,142 +43,6 @@ export { SESSION_COOKIE, SESSION_UI_COOKIE, PKV_COOKIE, BOOTSTRAP_COOKIE };
 export function rpConfig(): { rpID: string; rpName: string; origin: string } {
   const rpID = AUTH_RP_ID ?? "pidra.de";
   return { rpID, rpName: "PIDRA", origin: AUTH_ORIGIN ?? `https://${rpID}` };
-}
-
-// --- credentials ---
-
-export interface CredentialRow {
-  id: string;
-  credentialId: string;
-  rpId: string;
-  publicKey: string;
-  counter: number;
-  deviceLabel: string | null;
-  transports: string[] | null;
-  createdAt: string | null;
-  lastUsedAt: string | null;
-}
-
-const credentialColumns = () => sql()`
-  id, credential_id AS "credentialId", rp_id AS "rpId", public_key AS "publicKey", counter,
-  device_label AS "deviceLabel", transports, created_at AS "createdAt", last_used_at AS "lastUsedAt"`;
-
-/**
- * Scoped to `rpID`: dev (`localhost`) and prod (`pidra.de`) share this table (same `DATABASE_URL`)
- * and a credential bound to one RP ID can never authenticate the other, so an unscoped read
- * would mix them (`excludeCredentials`, `hasCredentials`, `findCredentialByCredentialId`).
- */
-export async function listCredentials(rpID: string): Promise<CredentialRow[]> {
-  return sql()<CredentialRow[]>`
-    SELECT ${credentialColumns()} FROM auth_credentials WHERE rp_id = ${rpID} ORDER BY created_at ASC`;
-}
-
-export async function hasCredentials(rpID: string): Promise<boolean> {
-  const [row] = await sql()`SELECT 1 FROM auth_credentials WHERE rp_id = ${rpID} LIMIT 1`;
-  return !!row;
-}
-
-export async function findCredentialByCredentialId(credentialId: string, rpID: string): Promise<CredentialRow | null> {
-  const [row] = await sql()<CredentialRow[]>`
-    SELECT ${credentialColumns()} FROM auth_credentials WHERE credential_id = ${credentialId} AND rp_id = ${rpID} LIMIT 1`;
-  return row ?? null;
-}
-
-export async function addCredential(input: {
-  credentialId: string;
-  rpId: string;
-  publicKey: string;
-  counter: number;
-  deviceLabel?: string;
-  transports?: string[];
-}): Promise<void> {
-  await sql()`
-    INSERT INTO auth_credentials (credential_id, rp_id, public_key, counter, device_label, transports)
-    VALUES (${input.credentialId}, ${input.rpId}, ${input.publicKey}, ${input.counter}, ${input.deviceLabel ?? null}, ${sql().json(input.transports ?? [])})`;
-}
-
-export async function touchCredential(id: string, counter: number): Promise<void> {
-  await sql()`UPDATE auth_credentials SET counter = ${counter}, last_used_at = now() WHERE id = ${id}`;
-}
-
-export async function deleteCredential(id: string, rpID: string): Promise<void> {
-  const remaining = await sql()`SELECT count(*) AS n FROM auth_credentials WHERE id != ${id} AND rp_id = ${rpID}`;
-  if (Number(remaining[0]?.n ?? 0) === 0) {
-    throw new AuthError("Can't remove the last passkey - you would be locked out.");
-  }
-  await sql()`DELETE FROM auth_credentials WHERE id = ${id} AND rp_id = ${rpID}`;
-}
-
-// --- PIN ---
-
-export async function hasPin(): Promise<boolean> {
-  const [row] = await sql()`SELECT 1 FROM auth_pin LIMIT 1`;
-  return !!row;
-}
-
-export async function setPin(rawPin: string): Promise<void> {
-  if (!/^\d{6,10}$/.test(rawPin)) throw new AuthError("PIN must be 6-10 digits.");
-  const pinHash = await Bun.password.hash(rawPin, { algorithm: "argon2id" });
-  await sql().begin(async (tx) => {
-    await tx`DELETE FROM auth_pin`;
-    await tx`INSERT INTO auth_pin (pin_hash) VALUES (${pinHash})`;
-  });
-}
-
-export async function verifyPin(rawPin: string): Promise<boolean> {
-  const [row] = await sql()<{ pinHash: string }[]>`SELECT pin_hash AS "pinHash" FROM auth_pin LIMIT 1`;
-  if (!row) return false;
-  return Bun.password.verify(rawPin, row.pinHash);
-}
-
-// --- sessions ---
-
-export { randomToken };
-
-export interface SessionRow {
-  id: string;
-  createdAt: string | null;
-  expiresAt: string;
-  lastSeenAt: string | null;
-  userAgent: string | null;
-}
-
-const sessionColumns = () => sql()`
-  id, created_at AS "createdAt", expires_at AS "expiresAt", last_seen_at AS "lastSeenAt", user_agent AS "userAgent"`;
-
-export async function createSession(userAgent: string | null): Promise<string> {
-  const raw = randomToken();
-  const id = await hashToken(raw);
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
-  await sql()`INSERT INTO auth_sessions (id, expires_at, last_seen_at, user_agent) VALUES (${id}, ${expiresAt}, now(), ${userAgent})`;
-  return raw;
-}
-
-/** Validates the raw cookie value; touches `last_seen_at` at most once a day. */
-export async function validateSession(rawToken: string | undefined): Promise<{ id: string; user: TenantId } | null> {
-  if (!rawToken) return null;
-  const id = await hashToken(rawToken);
-  const [row] = await sql()<(SessionRow & { userId: string })[]>`
-    SELECT ${sessionColumns()}, user_id AS "userId" FROM auth_sessions WHERE id = ${id} AND expires_at > now() LIMIT 1`;
-  if (!row) return null;
-  const lastSeen = row.lastSeenAt ? new Date(row.lastSeenAt).getTime() : 0;
-  if (Date.now() - lastSeen > SESSION_TOUCH_MIN_INTERVAL_MS) {
-    await sql()`UPDATE auth_sessions SET last_seen_at = now() WHERE id = ${id}`;
-  }
-  return { id: row.id, user: requireTenantId(row.userId) };
-}
-
-export async function revokeSessionByToken(rawToken: string): Promise<void> {
-  await sql()`DELETE FROM auth_sessions WHERE id = ${await hashToken(rawToken)}`;
-}
-
-export async function revokeSessionById(id: string): Promise<void> {
-  await sql()`DELETE FROM auth_sessions WHERE id = ${id}`;
-}
-
-export async function listSessions(): Promise<SessionRow[]> {
-  return sql()<SessionRow[]>`
-    SELECT ${sessionColumns()} FROM auth_sessions WHERE expires_at > now() ORDER BY last_seen_at DESC NULLS LAST`;
 }
 
 // --- WebAuthn challenges (in-memory, single-use, short-lived) ---
@@ -284,11 +149,6 @@ function checkBootstrap(nonce: string | undefined): boolean {
   return !!nonce && bootstrapNonces.get(nonce) === true;
 }
 
-/** True once logged in, or during the one-time bootstrap window `/setup`'s `load` opened. */
-function canManageAuth(session: { id: string } | null, bootstrapNonce: string | undefined): boolean {
-  return !!session || checkBootstrap(bootstrapNonce);
-}
-
 // --- per-IP lockout, defense in depth on top of the pkv attempt cap above ---
 
 interface IpAttempts {
@@ -319,9 +179,13 @@ export function clearIpFailures(ip: string): void {
   ipAttempts.delete(ip);
 }
 
-/** The 401 a route returns unless the caller is logged in or inside the `/setup` bootstrap window. */
-export function authManagerDenied(event: { locals: App.Locals; cookies: Cookies }): Response | null {
-  if (canManageAuth(event.locals.session, event.cookies.get(BOOTSTRAP_COOKIE))) return null;
+/**
+ * The account a credential-management route acts on: the logged-in session's user, or during the
+ * one-time `/setup` bootstrap window (no session yet) the single owner. Otherwise the 401 to return.
+ */
+export function authManagerUser(event: { locals: App.Locals; cookies: Cookies }): TenantId | Response {
+  if (event.locals.session) return event.locals.session.user;
+  if (checkBootstrap(event.cookies.get(BOOTSTRAP_COOKIE))) return ownerUserId();
   return Response.json({ error: "unauthorized" }, { status: 401 });
 }
 

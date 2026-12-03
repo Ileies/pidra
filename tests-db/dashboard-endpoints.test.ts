@@ -4,10 +4,11 @@
 // process spawn is stubbed: a test must never start a real run).
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { makeEvent, setPrivateEnv } from "./fixtures/dashboard";
-import { useTestDatabase } from "./fixtures/database";
+import { useAppLogin, useTestDatabase } from "./fixtures/database";
 
 const runner = { start: [] as unknown[], startResult: { ok: true } as { ok: boolean; error?: string }, stopResult: { ok: true } as { ok: boolean; error?: string } };
 const database = await useTestDatabase();
+await useAppLogin(database);
 setPrivateEnv();
 const contextBuilderPath = Bun.resolveSync("../dashboard/src/lib/server/contextBuilder", import.meta.dir);
 const realContextBuilder = await import(contextBuilderPath);
@@ -37,7 +38,7 @@ const cbStatus = await handler("api/context-builder/status", "GET");
 const UUID = "11111111-1111-4111-8111-111111111111";
 const call = async (fn: (event: any) => Promise<Response> | Response, init: Parameters<typeof makeEvent>[0] = {}) => {
   const method = init.method ?? (init.json !== undefined || init.body !== undefined ? "POST" : "GET");
-  const res = await fn(makeEvent({ ...init, method }));
+  const res = await fn(makeEvent({ session: { id: "s" }, ...init, method }));
   return { status: res.status, body: res.status === 204 ? null : await res.json(), headers: res.headers };
 };
 const thrown = async (fn: () => unknown) => { try { await fn(); } catch (err) { return err as any; } return null; };
@@ -151,7 +152,7 @@ describe("badges and read receipts", () => {
 
   test("reading a report clears its badge, a repeat is harmless, a bad date is a 400", async () => {
     await database.sql`insert into daily_reports (report_date, full_report) values ('2026-10-04', 'a'), ('2026-10-05', 'b')`;
-    const read = (date: string) => reportRead(makeEvent({ params: { date } }));
+    const read = (date: string) => reportRead(makeEvent({ params: { date }, session: { id: "s" } }));
 
     expect((await read("2026-10-05")).status).toBe(204);
     expect((await read("2026-10-05")).status).toBe(204);

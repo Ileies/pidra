@@ -37,17 +37,17 @@ describe("dashboard writers", () => {
 
   test("acknowledgeNotification upserts on (user_id, notification_key)", async () => {
     const { acknowledgeNotification } = await import("../dashboard/src/lib/server/notifications");
-    await acknowledgeNotification("report:2026-10-05");
-    await acknowledgeNotification("report:2026-10-05");
+    await acknowledgeNotification(owner, "report:2026-10-05");
+    await acknowledgeNotification(owner, "report:2026-10-05");
     expect(await sql`select notification_key from notification_reads`).toEqual([{ notification_key: "report:2026-10-05" }]);
     expect(await ownerOf("notification_reads")).toEqual([BRIDGE_OWNER_ID]);
   });
 
   test("saveLanguages keeps one settings row per owner", async () => {
     const { saveLanguages, loadSettings } = await import("../dashboard/src/lib/server/settings");
-    await saveLanguages({ uiLanguage: "de" });
-    await saveLanguages({ contentLanguage: "fr" });
-    expect(await loadSettings()).toEqual({ uiLanguage: "de", contentLanguage: "fr" });
+    await saveLanguages(owner, { uiLanguage: "de" });
+    await saveLanguages(owner, { contentLanguage: "fr" });
+    expect(await loadSettings(owner)).toEqual({ uiLanguage: "de", contentLanguage: "fr" });
     expect(await sql`select id, user_id from user_settings`).toEqual([{ id: 1, user_id: BRIDGE_OWNER_ID }]);
   });
 });

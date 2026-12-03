@@ -49,10 +49,10 @@ export const load: PageServerLoad = async () => {
 };
 
 export const actions: Actions = {
-  reviewRun: async ({ request }) => {
+  reviewRun: async ({ request, locals }) => {
     const id = (await readForm(request)).text("id");
     if (!isUuid(id)) return fail(400, { error: "Invalid run id." });
-    await acknowledgeNotification(runNotificationKey(id));
+    await acknowledgeNotification(locals.session!.user, runNotificationKey(id));
     return { reviewedRun: id };
   },
 };

@@ -2,7 +2,9 @@
 // (`gate-items.ts`, persists the verdicts on `extractions`), the Section 1 web-search slots, and
 // loads notes, contacts, calendar, todos and the long-term context. Called by `run.ts`.
 import { parseJsonRows } from "../util/json";
-import { db, extractions, activeTopics, sourceQuality, contacts, notes, rawItems } from "../db";
+import { extractions, activeTopics, sourceQuality, contacts, notes, rawItems } from "../db";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
 import { selectNotes, selectNotesForItems, type NoteItem } from "../notes/select";
 import { eq, and, isNull, inArray } from "drizzle-orm";
 import type { CalendarEvent, TodoItem } from "../ingest/google";
@@ -51,14 +53,16 @@ function itemForNotes(item: ExtractionWithSource): NoteItem {
 }
 
 export async function runPhase3(
+  user: TenantId,
   runDate: string,
   newsDesk: NewsDeskOutcome = EMPTY_NEWS_DESK,
-  loadContext: () => Promise<LongTermContext> = loadLongTermContext,
+  loadContext: () => Promise<LongTermContext> = () => loadLongTermContext(user),
 ): Promise<ContextPayload> {
   console.log(`[Phase 3] Assembling context for ${runDate}`);
 
   // Fetch topics first (needed for Slot 1 query generation)
-  const allTopics = await db.select().from(activeTopics).where(inArray(activeTopics.status, ["active", "dormant", "archived"]));
+  const allTopics = await withPipelineUser(user, (tx) => tx.select().from(activeTopics)
+    .where(and(eq(activeTopics.userId, user), inArray(activeTopics.status, ["active", "dormant", "archived"]))));
   const topicsResult = allTopics.filter((t) => t.status === "active");
   const inactiveTopics = allTopics.filter((t) => t.status !== "active");
 
@@ -71,23 +75,23 @@ export async function runPhase3(
     todoRaw,
     webSearchResults,
   ] = await Promise.all([
-    db
+    withPipelineUser(user, (tx) => tx
       .select({ extraction: extractions, sourceName: rawItems.sourceName, sourceType: rawItems.sourceType })
       .from(extractions)
-      .leftJoin(rawItems, eq(rawItems.id, extractions.rawItemId))
-      .where(eq(extractions.runDate, runDate)),
-    db.select().from(sourceQuality),
+      .leftJoin(rawItems, and(eq(rawItems.id, extractions.rawItemId), eq(rawItems.userId, extractions.userId)))
+      .where(and(eq(extractions.userId, user), eq(extractions.runDate, runDate)))),
+    withPipelineUser(user, (tx) => tx.select().from(sourceQuality).where(eq(sourceQuality.userId, user))),
     selectNotes("section2", runDate),
-    db.select().from(contacts).where(isNull(contacts.removedAt)),
-    db.select({ rawContent: rawItems.rawContent })
+    withPipelineUser(user, (tx) => tx.select().from(contacts).where(and(eq(contacts.userId, user), isNull(contacts.removedAt)))),
+    withPipelineUser(user, (tx) => tx.select({ rawContent: rawItems.rawContent })
       .from(rawItems)
-      .where(and(eq(rawItems.runDate, runDate), eq(rawItems.sourceType, "calendar"))),
+      .where(and(eq(rawItems.userId, user), eq(rawItems.runDate, runDate), eq(rawItems.sourceType, "calendar")))),
     // Todos are one row per task, not one per task per day: Phase 1 refreshes `run_date` on
     // every task that is still open. So this reads the current snapshot, and a task that was
     // completed or deleted falls out on its own by not being refreshed.
-    db.select({ rawContent: rawItems.rawContent })
+    withPipelineUser(user, (tx) => tx.select({ rawContent: rawItems.rawContent })
       .from(rawItems)
-      .where(and(eq(rawItems.runDate, runDate), eq(rawItems.sourceType, "todo"))),
+      .where(and(eq(rawItems.userId, user), eq(rawItems.runDate, runDate), eq(rawItems.sourceType, "todo")))),
     span("phase3-websearch", () => runAllSlots(topicsResult, runDate)).catch((err) => {
       console.warn("[Phase 3] Web search failed, continuing without:", err);
       return [] as WebSearchResult[];
@@ -106,7 +110,7 @@ export async function runPhase3(
     items.filter((i) => i.gate.passed && i.sourceType === "newsletter"),
   );
   const newsletterOrder = new Map(newsletterItems.map((item, index) => [item.extraction.id, index + 1]));
-  await persistGate(items, newsletterOrder);
+  await persistGate(user, items, newsletterOrder);
 
   // Section 1's notes need the items it will receive: a note targeted at a name, sender or keyword
   // loads when it matches at least one of them, so it is selected here and not with the others.

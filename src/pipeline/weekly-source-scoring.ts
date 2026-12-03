@@ -1,6 +1,8 @@
 import { utcDay, daysAgo } from "../util/time";
-import { db, sourceQuality, sourceDailyScores } from "../db";
-import { eq, gte, sql as drizzleSql } from "drizzle-orm";
+import { sourceQuality, sourceDailyScores } from "../db";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
+import { and, eq, gte, sql as drizzleSql } from "drizzle-orm";
 import { trustComposite, trustFromComposite } from "./source-signal";
 
 /**
@@ -8,19 +10,19 @@ import { trustComposite, trustFromComposite } from "./source-signal";
  * from `source_daily_scores` (30-day composite already on the row, 7-day recomputed here). Trust is
  * read by the gate next morning (`gate-items.ts`). Formulas: docs/scoring-formulas.md.
  */
-export async function runWeeklySourceScoring(): Promise<void> {
+export async function runWeeklySourceScoring(user: TenantId): Promise<void> {
   const today = utcDay();
 
   const [allSources, recentScores] = await Promise.all([
-    db.select().from(sourceQuality),
-    db
+    withPipelineUser(user, (tx) => tx.select().from(sourceQuality).where(eq(sourceQuality.userId, user))),
+    withPipelineUser(user, (tx) => tx
       .select({
         sourceName: sourceDailyScores.sourceName,
         compositeScore: sourceDailyScores.compositeScore,
         itemsReceived: sourceDailyScores.itemsReceived,
       })
       .from(sourceDailyScores)
-      .where(gte(sourceDailyScores.runDate, daysAgo(7))),
+      .where(and(eq(sourceDailyScores.userId, user), gte(sourceDailyScores.runDate, daysAgo(7))))),
   ]);
   console.log(`[WeeklyScoring] Processing ${allSources.length} source(s)`);
 
@@ -56,10 +58,10 @@ export async function runWeeklySourceScoring(): Promise<void> {
 
     if (qualityTrend !== prevTrend) lastQualityShift = today;
 
-    await db
+    await withPipelineUser(user, (tx) => tx
       .update(sourceQuality)
       .set({ trustScore, qualityTrend, lastQualityShift, updatedAt: drizzleSql`now()` })
-      .where(eq(sourceQuality.sourceName, source.sourceName));
+      .where(and(eq(sourceQuality.userId, user), eq(sourceQuality.sourceName, source.sourceName))));
 
     console.log(`[WeeklyScoring] ${source.sourceName}: trustScore=${trustScore.toFixed(2)}, trend=${qualityTrend}`);
   }));

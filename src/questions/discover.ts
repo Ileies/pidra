@@ -9,6 +9,7 @@ import { selectNotes } from "../notes/select";
 import { activePrompt } from "../ai/active-prompts";
 import { extractJson, usageTally } from "../ai/openai";
 import { formatForPrompt } from "../context/corrections";
+import { ownerUserId } from "../db/owner";
 import { loadLongTermContext, type LongTermContext } from "../pipeline/long-term-context";
 import { addDays, daysAgo } from "../util/time";
 import { squash } from "../util/text";
@@ -199,7 +200,7 @@ export async function discoverQuestions(
   }
 
   const [longTermContext, noteRows, contactRows, calendar, tasks, mail, news, asked] = await Promise.all([
-    opts.longTermContext ?? loadLongTermContext(),
+    opts.longTermContext ?? loadLongTermContext(ownerUserId()),
     selectNotes("reconcile", today),
     db
       .select({ name: contacts.name, identifier: contacts.identifier, relationship: contacts.relationship })

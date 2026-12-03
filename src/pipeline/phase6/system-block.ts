@@ -4,7 +4,9 @@
 // fatal. Writes `active_topics`, `contacts`, notes and `skill_executions`.
 import { isUuid } from "../../util/ids";
 import { errMessage } from "../../util/text";
-import { db, activeTopics, contacts } from "../../db";
+import { activeTopics, contacts } from "../../db";
+import type { TenantId } from "../../db/tenant-id";
+import { withPipelineUser } from "../../db/tenant";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { createNote } from "../../notes/store";
 import { validateNewContacts } from "../contact-suggestions";
@@ -30,7 +32,7 @@ interface NewTopic {
 export interface Section1System {
   updated_topics?: Partial<TopicUpdate>[];
   new_topics?: NewTopic[];
-  skill_suggestions?: Parameters<typeof processSkillSuggestions>[0];
+  skill_suggestions?: Parameters<typeof processSkillSuggestions>[1];
 }
 
 export interface Section2System {
@@ -82,7 +84,7 @@ function isValidTopicUpdate(update: Partial<TopicUpdate>): update is TopicUpdate
   return true;
 }
 
-async function applyTopicUpdate(update: TopicUpdate, runDate: string): Promise<void> {
+async function applyTopicUpdate(user: TenantId, update: TopicUpdate, runDate: string): Promise<void> {
   const patch: Record<string, unknown> = {
     runningSummary: update.new_summary.trim(),
     status: update.status,
@@ -91,12 +93,12 @@ async function applyTopicUpdate(update: TopicUpdate, runDate: string): Promise<v
   };
   // Only touch importance when synthesis deliberately revised it; otherwise leave the existing rating.
   if (typeof update.importance === "string") patch.importance = normalizeTopicImportance(update.importance);
-  await db.update(activeTopics)
+  await withPipelineUser(user, (tx) => tx.update(activeTopics)
     .set(patch)
-    .where(and(eq(activeTopics.id, update.id), inArray(activeTopics.status, ["active", "dormant", "archived"])));
+    .where(and(eq(activeTopics.userId, user), eq(activeTopics.id, update.id), inArray(activeTopics.status, ["active", "dormant", "archived"]))));
 }
 
-export async function applySection1SystemBlock(s1System: Section1System, runDate: string): Promise<void> {
+export async function applySection1SystemBlock(user: TenantId, s1System: Section1System, runDate: string): Promise<void> {
   const updates = (records(s1System.updated_topics) as Partial<TopicUpdate>[]).filter(isValidTopicUpdate);
   const newTopics = records(s1System.new_topics).flatMap((entry) => {
     const headline = text(entry.headline);
@@ -107,8 +109,8 @@ export async function applySection1SystemBlock(s1System: Section1System, runDate
   const targetIds = updates.filter((u) => u.status === "active").map((u) => u.id);
   const statusById = new Map(
     targetIds.length
-      ? (await db.select({ id: activeTopics.id, status: activeTopics.status })
-          .from(activeTopics).where(inArray(activeTopics.id, targetIds))).map((row) => [row.id, row.status])
+      ? (await withPipelineUser(user, (tx) => tx.select({ id: activeTopics.id, status: activeTopics.status })
+          .from(activeTopics).where(and(eq(activeTopics.userId, user), inArray(activeTopics.id, targetIds))))).map((row) => [row.id, row.status])
       : [],
   );
 
@@ -117,7 +119,7 @@ export async function applySection1SystemBlock(s1System: Section1System, runDate
   // as a brand-new topic, and is handled by the admission loop below alongside new_topics.
   const directUpdates = updates.filter((u) => u.status === "resolved" || statusById.get(u.id) === "active");
   for (const update of directUpdates) {
-    await applyTopicUpdate(update, runDate);
+    await applyTopicUpdate(user, update, runDate);
   }
   const revivals = updates.filter((u) =>
     u.status === "active" && (statusById.get(u.id) === "dormant" || statusById.get(u.id) === "archived"));
@@ -127,7 +129,8 @@ export async function applySection1SystemBlock(s1System: Section1System, runDate
     ...newTopics.map((topic): Candidate => ({
       importance: topic.importance,
       admit: async () => {
-        await db.insert(activeTopics).values({
+        await withPipelineUser(user, (tx) => tx.insert(activeTopics).values({
+          userId: user,
           headline: topic.headline,
           domain: topic.domain,
           runningSummary: topic.summary,
@@ -136,22 +139,22 @@ export async function applySection1SystemBlock(s1System: Section1System, runDate
           status: "active",
           updateCount: 1,
           importance: topic.importance,
-        }).onConflictDoNothing();
+        }).onConflictDoNothing());
       },
     })),
     ...revivals.map((update): Candidate => ({
       importance: normalizeTopicImportance(update.importance),
-      admit: () => applyTopicUpdate(update, runDate),
+      admit: () => applyTopicUpdate(user, update, runDate),
     })),
   ].sort((a, b) => rankTopicImportance(b.importance) - rankTopicImportance(a.importance));
 
   if (candidates.length > 0) {
-    const active = await db.select({
+    const active = await withPipelineUser(user, (tx) => tx.select({
       id: activeTopics.id,
       importance: activeTopics.importance,
       updateCount: activeTopics.updateCount,
       lastUpdated: activeTopics.lastUpdated,
-    }).from(activeTopics).where(eq(activeTopics.status, "active"));
+    }).from(activeTopics).where(and(eq(activeTopics.userId, user), eq(activeTopics.status, "active"))));
 
     for (const candidate of candidates) {
       if (active.length < TOPIC_ACTIVE_CAP) {
@@ -163,7 +166,8 @@ export async function applySection1SystemBlock(s1System: Section1System, runDate
       // Candidates are processed strongest-first, so a placeholder admitted earlier this same
       // batch can never be out-valued by a later one - only a pre-existing row is ever demoted.
       if (weakest && isMoreValuable(candidate.importance, weakest)) {
-        await db.update(activeTopics).set({ status: "dormant" }).where(eq(activeTopics.id, weakest.id));
+        await withPipelineUser(user, (tx) => tx.update(activeTopics).set({ status: "dormant" })
+          .where(and(eq(activeTopics.userId, user), eq(activeTopics.id, weakest.id))));
         await candidate.admit();
         active.splice(active.indexOf(weakest), 1, { id: "", importance: candidate.importance, updateCount: 1, lastUpdated: runDate });
       }
@@ -174,21 +178,22 @@ export async function applySection1SystemBlock(s1System: Section1System, runDate
     const skill = text(entry.skill);
     return skill ? [{ skill, reason: text(entry.reason) ?? "", parameters: isRecord(entry.parameters) ? entry.parameters : {} }] : [];
   });
-  await processSkillSuggestions(suggestions, runDate, "report_section");
+  await processSkillSuggestions(user, suggestions, runDate, "report_section");
 }
 
-export async function applySection2SystemBlock(s2System: Section2System): Promise<void> {
+export async function applySection2SystemBlock(user: TenantId, s2System: Section2System): Promise<void> {
   const { contacts: newContacts, skipped } = validateNewContacts(s2System.new_contacts);
   if (skipped > 0) {
     console.warn(`[Phase 6] Skipped ${skipped} invalid new_contacts suggestion(s); identifier is required`);
   }
   for (const contact of newContacts) {
-    await db.insert(contacts).values({
+    await withPipelineUser(user, (tx) => tx.insert(contacts).values({
+      userId: user,
       identifier: contact.identifier,
       name: contact.name,
       relationship: contact.relationship,
       priority: contact.priority ?? "normal",
-    }).onConflictDoNothing();
+    }).onConflictDoNothing());
   }
 
   for (const note of records(s2System.notes_to_write)) {

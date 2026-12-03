@@ -4,7 +4,9 @@
  * read, so a story is not told again because it came back through the other door.
  */
 import { and, eq, gte, inArray, lt } from "drizzle-orm";
-import { db, extractions, rawItems } from "../db";
+import { extractions, rawItems } from "../db";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
 import { NEWS_SOURCE_TYPE } from "../news/config";
 import type { ReportedStory } from "../news/validate";
 import { squash } from "../util/text";
@@ -26,18 +28,19 @@ interface StoredClaim { headline?: string; key_claim?: string; sources?: { url: 
  * Items cited in a report before `runDate`, oldest first. `urls` is only filled for news stories;
  * a newsletter item is compared by headline.
  */
-export async function recentlyTold(runDate: string): Promise<ReportedStory[]> {
-  const rows = await db
+export async function recentlyTold(user: TenantId, runDate: string): Promise<ReportedStory[]> {
+  const rows = await withPipelineUser(user, (tx) => tx
     .select({ runDate: extractions.runDate, sourceType: rawItems.sourceType, json: extractions.extractedJson })
     .from(extractions)
-    .innerJoin(rawItems, eq(rawItems.id, extractions.rawItemId))
+    .innerJoin(rawItems, and(eq(rawItems.id, extractions.rawItemId), eq(rawItems.userId, extractions.userId)))
     .where(and(
+      eq(extractions.userId, user),
       inArray(rawItems.sourceType, [NEWS_SOURCE_TYPE, "newsletter"]),
       eq(extractions.includedInReport, true),
       gte(extractions.runDate, addDays(runDate, -NEWS_TOLD_DAYS)),
       lt(extractions.runDate, runDate),
     ))
-    .orderBy(extractions.runDate);
+    .orderBy(extractions.runDate));
 
   const newsletterFrom = addDays(runDate, -NEWSLETTER_TOLD_DAYS);
   const summaryFrom = addDays(runDate, -SUMMARY_DAYS);

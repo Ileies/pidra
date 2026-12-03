@@ -1,5 +1,7 @@
-import { db, extractions } from "../../db";
-import { eq } from "drizzle-orm";
+import { extractions } from "../../db";
+import type { TenantId } from "../../db/tenant-id";
+import { withPipelineUser } from "../../db/tenant";
+import { and, eq } from "drizzle-orm";
 
 // Synthesis anchors each claim back to the extractions it came from with `<!--refs:id,id-->`,
 // which the dashboard turns into a "More on this" deep link. Models mis-transcribe or invent UUIDs
@@ -31,6 +33,7 @@ function withinEditDistance(a: string, b: string, max: number): boolean {
  * nothing is worse than no link.
  */
 export async function resolveReportRefs(
+  user: TenantId,
   report: string,
   runDate: string,
 ): Promise<{ report: string; includedIds: string[] }> {
@@ -46,10 +49,10 @@ export async function resolveReportRefs(
     return { report, includedIds: [] };
   }
 
-  const rows = await db
+  const rows = await withPipelineUser(user, (tx) => tx
     .select({ id: extractions.id })
     .from(extractions)
-    .where(eq(extractions.runDate, runDate));
+    .where(and(eq(extractions.userId, user), eq(extractions.runDate, runDate))));
   const real = new Map(rows.map((r) => [r.id.toLowerCase(), r.id]));
   const realHex = [...real.keys()].map((id) => ({ id, hex: id.replace(/-/g, "") }));
 

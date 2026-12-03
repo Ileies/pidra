@@ -18,15 +18,17 @@
  */
 import { daysAgo } from "../util/time";
 import { and, eq, or, isNull, sql as drizzleSql } from "drizzle-orm";
-import { contacts, db, extractions, rawItems } from "../db";
+import { contacts, extractions, rawItems } from "../db";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
 import type { CandidateInput } from "../questions/reconcile";
 
 const MIN_AGE_DAYS = 10;
 
-export async function staleContextCandidates(runDate: string, asked: ReadonlySet<string>): Promise<CandidateInput[]> {
+export async function staleContextCandidates(user: TenantId, runDate: string, asked: ReadonlySet<string>): Promise<CandidateInput[]> {
   const threshold = daysAgo(MIN_AGE_DAYS);
 
-  const rows = await db
+  const rows = await withPipelineUser(user, (tx) => tx
     .select({
       extractionId: extractions.id,
       extractedJson: extractions.extractedJson,
@@ -36,10 +38,11 @@ export async function staleContextCandidates(runDate: string, asked: ReadonlySet
       contextNotes: contacts.contextNotes,
     })
     .from(extractions)
-    .innerJoin(rawItems, eq(rawItems.id, extractions.rawItemId))
-    .innerJoin(contacts, eq(contacts.identifier, rawItems.sourceName))
+    .innerJoin(rawItems, and(eq(rawItems.id, extractions.rawItemId), eq(rawItems.userId, extractions.userId)))
+    .innerJoin(contacts, and(eq(contacts.identifier, rawItems.sourceName), eq(contacts.userId, extractions.userId)))
     .where(
       and(
+        eq(extractions.userId, user),
         eq(extractions.runDate, runDate),
         // `contacts.identifier` is email-shaped (schema check constraint) - an sms sender never
         // joins here, so restricting to the source type that actually can is what the join means.
@@ -52,7 +55,7 @@ export async function staleContextCandidates(runDate: string, asked: ReadonlySet
           drizzleSql`${contacts.contextNotes} IS NOT NULL AND ${contacts.contextNotes} != ''`,
         ),
       ),
-    );
+    ));
 
   if (rows.length === 0) return [];
 

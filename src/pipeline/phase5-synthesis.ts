@@ -10,8 +10,10 @@ import type { ExtractionWithSource } from "./gate-items";
 import type { QuestionAnswer } from "./phase4-questiongate";
 import { editorPayload, finishNewsSection, type NewsItem } from "../news/format";
 import type { NewsExtraction } from "../news/validate";
-import { db, extractions } from "../db";
-import { inArray } from "drizzle-orm";
+import { extractions } from "../db";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
+import { and, eq, inArray } from "drizzle-orm";
 import { selectNotes } from "../notes/select";
 import { SECTION1_CAPACITY } from "./section1-handoff";
 import { recentlyTold } from "./told";
@@ -39,9 +41,9 @@ export function newsItemsOf(items: ExtractionWithSource[]): NewsItem[] {
  * What the reader was told on the last days, for Section 1 to skip. The memory is a convenience: a
  * failed read costs the repeat guard for one run, never the briefing.
  */
-async function alreadyTold(runDate: string): Promise<ReportedStory[]> {
+async function alreadyTold(user: TenantId, runDate: string): Promise<ReportedStory[]> {
   try {
-    return await recentlyTold(runDate);
+    return await recentlyTold(user, runDate);
   } catch (err) {
     console.error("[Phase 5] Could not read what was already told, Section 1 runs without it:", err);
     return [];
@@ -76,9 +78,9 @@ async function synthesizeSection(
  * Side effect: marks the first SECTION1_CAPACITY items `extractions.synthesis_handoff = 'sent'`,
  * except those the repeat judge left out as already told, which are marked `already_told`.
  */
-export async function runSection1(ctx: ContextPayload, runDate: string) {
+export async function runSection1(user: TenantId, ctx: ContextPayload, runDate: string) {
   const selected = ctx.newsletterItems.slice(0, SECTION1_CAPACITY);
-  const told = await alreadyTold(runDate);
+  const told = await alreadyTold(user, runDate);
   const judgeUsage = { tokensIn: 0, tokensOut: 0 };
   const verdict = await judgeSection1Repeats(selected, [...told, ...todaysNews(ctx, runDate)], judgeUsage);
   const sent = verdict ? selected.filter((i) => !verdict.repeats.has(i.extraction.id)) : selected;
@@ -86,9 +88,9 @@ export async function runSection1(ctx: ContextPayload, runDate: string) {
   const result = await synthesizeSection("Section 1", "section1", payload, BRIEFING_SECTION_OPTS);
   const mark = async (items: ExtractionWithSource[], handoff: string) => {
     if (items.length === 0) return;
-    await db.update(extractions)
+    await withPipelineUser(user, (tx) => tx.update(extractions)
       .set({ synthesisHandoff: handoff })
-      .where(inArray(extractions.id, items.map((item) => item.extraction.id)));
+      .where(and(eq(extractions.userId, user), inArray(extractions.id, items.map((item) => item.extraction.id)))));
   };
   await mark(sent, "sent");
   await mark(selected.filter((i) => !sent.includes(i)), "already_told");

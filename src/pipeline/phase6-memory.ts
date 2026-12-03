@@ -3,8 +3,10 @@
 // row is written, then the Section 1/2 SYSTEM blocks, source scores and contact counts are
 // updated from it. Re-runnable: `daily_reports` is upserted and
 // `included_in_report` is reset before it is set. Details: docs/operations.md.
-import { db, dailyReports, extractions } from "../db";
-import { eq, inArray } from "drizzle-orm";
+import { dailyReports, extractions } from "../db";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
+import { and, eq, inArray } from "drizzle-orm";
 import type { SynthesisResult } from "./phase5-synthesis";
 import { parseReport } from "./report-json";
 import { assembleBriefingMarkdown, briefingSummary } from "./report-markdown";
@@ -15,6 +17,7 @@ import { ageTopics } from "./topic-lifecycle";
 import { incrementContactEmailCounts } from "./phase6/contacts";
 
 export async function runPhase6(
+  user: TenantId,
   runDate: string,
   synthesis: SynthesisResult,
   itemCount: number,
@@ -25,15 +28,19 @@ export async function runPhase6(
   console.log("[Phase 6] Writing memory and report");
 
   const rawReport = assembleBriefingMarkdown(runDate, synthesis);
-  const { report: fullReport, includedIds } = await resolveReportRefs(rawReport, runDate);
+  const { report: fullReport, includedIds } = await resolveReportRefs(user, rawReport, runDate);
 
   // `included_in_report` is the ground truth for source trust: which items actually reached
   // the user, not which ones merely scored well. Reset first so a re-run of this phase is
   // idempotent rather than cumulative.
-  await db.update(extractions).set({ includedInReport: false }).where(eq(extractions.runDate, runDate));
-  if (includedIds.length > 0) {
-    await db.update(extractions).set({ includedInReport: true }).where(inArray(extractions.id, includedIds));
-  }
+  await withPipelineUser(user, async (tx) => {
+    await tx.update(extractions).set({ includedInReport: false })
+      .where(and(eq(extractions.userId, user), eq(extractions.runDate, runDate)));
+    if (includedIds.length > 0) {
+      await tx.update(extractions).set({ includedInReport: true })
+        .where(and(eq(extractions.userId, user), inArray(extractions.id, includedIds)));
+    }
+  });
 
   // The caller only knows how many items were handed to synthesis. Now that the refs are
   // resolved, the real figure is available; fall back to the caller's estimate if the model
@@ -52,7 +59,8 @@ export async function runPhase6(
 
   const shortSummary = briefingSummary(synthesis.section1);
 
-  await db.insert(dailyReports).values({
+  await withPipelineUser(user, (tx) => tx.insert(dailyReports).values({
+    userId: user,
     reportDate: runDate,
     fullReport,
     reportJson,
@@ -74,19 +82,19 @@ export async function runPhase6(
       tokensIn: synthesis.tokensIn,
       tokensOut: synthesis.tokensOut,
     },
-  });
+  }));
 
   // The SYSTEM blocks are machine-readable HTML comments the model appends to each section
   // (topic updates and skill suggestions); `report-json.ts` strips them from the displayed report.
   const s1System = parseSystemBlock<Section1System>(synthesis.section1);
-  if (s1System) await applySection1SystemBlock(s1System, runDate);
-  await ageTopics(runDate);
+  if (s1System) await applySection1SystemBlock(user, s1System, runDate);
+  await ageTopics(user, runDate);
 
   const s2System = parseSystemBlock<Section2System>(synthesis.section2);
-  if (s2System) await applySection2SystemBlock(s2System);
+  if (s2System) await applySection2SystemBlock(user, s2System);
 
-  await writeSourceDailyScores(runDate, refsUsable);
-  await incrementContactEmailCounts(runDate);
+  await writeSourceDailyScores(user, runDate, refsUsable);
+  await incrementContactEmailCounts(user, runDate);
 
   console.log("[Phase 6] Done");
   return fullReport;

@@ -16,7 +16,9 @@
  */
 import { squash } from "../util/text";
 import { and, eq } from "drizzle-orm";
-import { db, extractions, rawItems } from "../db";
+import { extractions, rawItems } from "../db";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
 import { staleContextCandidates } from "./stale-context-questions";
 import { capCreated, mechanicalPlan } from "../questions/plan";
 import { reconcileQueue, type CandidateInput } from "../questions/reconcile";
@@ -57,8 +59,8 @@ function splitMail(raw: string | null): { subject: string | null; body: string }
 }
 
 /** This run's mail that the classifier could not place, minus anything a question already carries. */
-async function candidatesFor(runDate: string, asked: ReadonlySet<string>): Promise<CandidateInput[]> {
-  const rows = await db
+async function candidatesFor(user: TenantId, runDate: string, asked: ReadonlySet<string>): Promise<CandidateInput[]> {
+  const rows = await withPipelineUser(user, (tx) => tx
     .select({
       id: extractions.id,
       questionForUser: extractions.questionForUser,
@@ -68,8 +70,8 @@ async function candidatesFor(runDate: string, asked: ReadonlySet<string>): Promi
       extractedJson: extractions.extractedJson,
     })
     .from(extractions)
-    .innerJoin(rawItems, eq(rawItems.id, extractions.rawItemId))
-    .where(and(eq(extractions.runDate, runDate), eq(extractions.unknownContext, true)));
+    .innerJoin(rawItems, and(eq(rawItems.id, extractions.rawItemId), eq(rawItems.userId, extractions.userId)))
+    .where(and(eq(extractions.userId, user), eq(extractions.runDate, runDate), eq(extractions.unknownContext, true))));
 
   return rows
     .filter((row) => !asked.has(row.id))
@@ -111,11 +113,11 @@ function tolerantAbsorb(errors: StepAttemptError[]) {
  * The reconcile call is tolerant: when it exhausts its retries the queue still gets the
  * candidates through `mechanicalPlan`, and its attempts go to `step_errors`.
  */
-async function openQuestions(ctx: ContextPayload, runDate: string, errors: StepAttemptError[]) {
+async function openQuestions(user: TenantId, ctx: ContextPayload, runDate: string, errors: StepAttemptError[]) {
   const asked = await askedExtractionIds();
   const [mailCandidates, staleCandidates] = await Promise.all([
-    candidatesFor(runDate, asked),
-    staleContextCandidates(runDate, asked),
+    candidatesFor(user, runDate, asked),
+    staleContextCandidates(user, runDate, asked),
   ]);
   const discovered = await tolerant(
     "phase4-discover",
@@ -160,8 +162,8 @@ async function recentAnswers(): Promise<QuestionAnswer[]> {
  * already given. It never waits: a question raised this morning is answered whenever the reader
  * gets to it, and Section 2 of a later run uses the answer.
  */
-export async function runQuestionGate(ctx: ContextPayload, runDate: string, errors: StepAttemptError[]): Promise<GateResult> {
-  const opened = await withRetry("phase4", () => openQuestions(ctx, runDate, errors));
+export async function runQuestionGate(user: TenantId, ctx: ContextPayload, runDate: string, errors: StepAttemptError[]): Promise<GateResult> {
+  const opened = await withRetry("phase4", () => openQuestions(user, ctx, runDate, errors));
   const usage = { tokensIn: opened.tokensIn, tokensOut: opened.tokensOut, aiCalls: opened.aiCalls };
 
   const raised = opened.raised.length;

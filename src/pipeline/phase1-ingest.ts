@@ -1,6 +1,8 @@
 import { errMessage } from "../util/text";
-import { isNotNull } from "drizzle-orm";
-import { db, sourceQuality } from "../db";
+import { and, eq, isNotNull } from "drizzle-orm";
+import { sourceQuality } from "../db";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
 import { ingestImapAccount } from "../ingest/imap";
 import { imapSinceForRun } from "../ingest/imap-window";
 import { ingestRssFeeds } from "../ingest/rss";
@@ -34,12 +36,13 @@ export interface IngestResult {
  * `run.ts` records in `step_errors`. The step throws only when *every* source failed, which is a
  * real outage rather than one expired credential.
  */
-export async function runPhase1(runDate: string): Promise<IngestResult> {
+export async function runPhase1(user: TenantId, runDate: string): Promise<IngestResult> {
   console.log(`[Phase 1] Starting ingestion for ${runDate}`);
 
   const [accounts, newsletterConfig, feeds, checkedUnsubscribeRows] = await Promise.all([
     loadEmailAccounts(), loadNewsletterConfig(), loadRssFeeds(),
-    db.select({ sourceName: sourceQuality.sourceName }).from(sourceQuality).where(isNotNull(sourceQuality.unsubscribeCheckedAt)),
+    withPipelineUser(user, (tx) => tx.select({ sourceName: sourceQuality.sourceName }).from(sourceQuality)
+      .where(and(eq(sourceQuality.userId, user), isNotNull(sourceQuality.unsubscribeCheckedAt)))),
   ]);
   const rssSourceNames = new Set(feeds.map((feed) => feed.sourceName));
   // Shared across all accounts in this run, so two accounts seeing the same newsletter on the
@@ -49,16 +52,16 @@ export async function runPhase1(runDate: string): Promise<IngestResult> {
     console.warn("[Phase 1] No email accounts configured (see /settings/email-accounts)");
   }
 
-  const imapSince = await imapSinceForRun(runDate);
+  const imapSince = await imapSinceForRun(user, runDate);
   console.log(`[Ingest/IMAP] Reading mail since ${imapSince.toISOString()}`);
 
   const [imapResults, rssResult, calendarResult, todoResult] = await Promise.all([
     Promise.allSettled(accounts.map((account) =>
-      span(`ingest:imap:${account.user}`, () => ingestImapAccount(account, runDate, newsletterConfig, rssSourceNames, checkedUnsubscribeSources, imapSince)),
+      span(`ingest:imap:${account.user}`, () => ingestImapAccount(user, account, runDate, newsletterConfig, rssSourceNames, checkedUnsubscribeSources, imapSince)),
     )),
-    Promise.allSettled([span("ingest:rss", () => ingestRssFeeds(runDate, feeds))]),
-    Promise.allSettled([span("ingest:calendar", () => ingestGoogleCalendar(runDate))]),
-    Promise.allSettled([span("ingest:tasks", () => ingestGoogleTasks(runDate))]),
+    Promise.allSettled([span("ingest:rss", () => ingestRssFeeds(user, runDate, feeds))]),
+    Promise.allSettled([span("ingest:calendar", () => ingestGoogleCalendar(user, runDate))]),
+    Promise.allSettled([span("ingest:tasks", () => ingestGoogleTasks(user, runDate))]),
   ]);
 
   const failures: SourceFailure[] = [];

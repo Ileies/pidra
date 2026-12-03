@@ -1,76 +1,23 @@
-// Phase 2: extraction (stage one of the two-stage split, docs/architecture-rules.md). Single-owner
-// adapter: loads today's `raw_items`, prompts and notes, then runs `runExtractionCore` (phase2-core.ts)
-// against the global tables. Called by `run.ts`; the rows are judged next by `gate.ts` in Phase 3.
-import { contacts, db, extractions, rawItems, sourceQuality } from "../db";
-import { recordLoads } from "../notes/loads";
-import { selectStepNotes } from "../notes/select";
-import { resolveActivePrompts } from "../ai/active-prompts";
+// Phase 2: extraction (stage one of the two-stage split, docs/architecture-rules.md). Loads the
+// account's `raw_items`, prompts and notes through the scoped store (`tenant-extraction-store.ts`),
+// then runs `runExtractionCore` (phase2-core.ts). Called by `run.ts`; the rows are judged next by `gate.ts` in Phase 3.
+import { baseline } from "../ai/prompt-catalog";
 import { extractJson } from "../ai/openai";
-import { loadEmailAccounts } from "../config/email-accounts";
-import { eq, isNull, sql } from "drizzle-orm";
+import type { TenantId } from "../db/tenant-id";
 import { setDetail } from "../util/trace";
-import { runExtractionCore, type ExtractionItem, type ExtractionValues } from "./phase2-core";
+import { runExtractionCore } from "./phase2-core";
+import { loadTenantExtractionInputs, tenantExtractionPersistence } from "./tenant-extraction-store";
 
-async function hasSuccessfulExtraction(rawItemId: string): Promise<boolean> {
-  const rows = await db
-    .select({ aiFailed: extractions.aiFailed })
-    .from(extractions)
-    .where(eq(extractions.rawItemId, rawItemId));
-  return rows.some((row) => row.aiFailed !== true);
-}
-
-async function saveExtraction(item: ExtractionItem, values: ExtractionValues[], succeeded: boolean): Promise<boolean> {
-  return db.transaction(async (tx) => {
-    // Serialise overlapping runs for this item. The second run keeps the first run's IDs,
-    // which may already be referenced by a report, an action or feedback.
-    await tx.execute(sql`SELECT id FROM raw_items WHERE id = ${item.id} FOR UPDATE`);
-    const existing = await tx
-      .select({ aiFailed: extractions.aiFailed })
-      .from(extractions)
-      .where(eq(extractions.rawItemId, item.id));
-    if (existing.some((row) => row.aiFailed !== true)) return true;
-
-    // A failed attempt is one placeholder. Replace it and the new result in one transaction,
-    // so a retry cannot leave half of a newsletter's stories behind.
-    if (existing.length > 0) {
-      await tx.delete(extractions).where(eq(extractions.rawItemId, item.id));
-    }
-    await tx.insert(extractions).values(values);
-    return succeeded;
-  });
-}
-
-export async function runPhase2(runDate: string): Promise<void> {
+export async function runPhase2(user: TenantId, runDate: string): Promise<void> {
   console.log(`[Phase 2] Starting extraction for ${runDate}`);
 
-  const accounts = await loadEmailAccounts();
-  const accountInstructions = new Map(accounts.map((a) => [a.user, a.customInstructions ?? null]));
+  // The code baselines are the default; an active `prompt_versions` row of this account replaces one.
+  const inputs = await loadTenantExtractionInputs(user, runDate, {
+    extraction: baseline("extraction").text,
+    personalClassification: baseline("personal_classification").text,
+  });
 
-  const prompts = await resolveActivePrompts();
-  const [knownContacts, noteRows] = await Promise.all([
-    db
-      .select({ identifier: contacts.identifier, name: contacts.name, relationship: contacts.relationship, contextNotes: contacts.contextNotes })
-      .from(contacts)
-      .where(isNull(contacts.removedAt)),
-    selectStepNotes("classify", runDate),
-  ]);
-
-  const disabledRows = await db
-    .select({ sourceName: sourceQuality.sourceName })
-    .from(sourceQuality)
-    .where(eq(sourceQuality.isActive, false));
-  const disabledSources = new Set(disabledRows.map((r) => r.sourceName));
-
-  const items = await db.select().from(rawItems).where(eq(rawItems.runDate, runDate));
-
-  const counts = await runExtractionCore(runDate, {
-    items, disabledSources, accountInstructions, knownContacts, noteRows,
-    prompts: { extraction: prompts.extraction.text, personalClassification: prompts.personal_classification.text },
-  }, {
-    hasSuccessful: (item) => hasSuccessfulExtraction(item.id),
-    save: saveExtraction,
-    recordLoads: (noteIds) => recordLoads("classify", runDate, noteIds.map((id) => ({ id }))),
-  }, extractJson, {
+  const counts = await runExtractionCore(runDate, inputs, tenantExtractionPersistence(user, runDate), extractJson, {
     onQueue: ({ items, skipped, passthrough }) => {
       if (passthrough > 0) {
         console.log(`[Phase 2] ${passthrough} item(s) need no extraction (todo/calendar/news desk) - read directly by Phase 3`);

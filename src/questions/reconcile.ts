@@ -11,6 +11,7 @@ import { selectNotes } from "../notes/select";
 import { activePrompt } from "../ai/active-prompts";
 import { extractJson, usageTally } from "../ai/openai";
 import { formatForPrompt } from "../context/corrections";
+import { ownerUserId } from "../db/owner";
 import { loadLongTermContext, type LongTermContext } from "../pipeline/long-term-context";
 import type { QueuePlan } from "./apply-plan";
 import { buildPlan, capCreated, emptyPlan, type ModelAnswer } from "./plan";
@@ -108,7 +109,7 @@ export async function reconcileQueue(
 
   const senders = sendersOf(open, candidates);
   const [longTermContext, answered, noteRows, contactRows] = await Promise.all([
-    opts.longTermContext ?? loadLongTermContext(),
+    opts.longTermContext ?? loadLongTermContext(ownerUserId()),
     listRecentlyAnswered(ANSWER_MEMORY_DAYS),
     selectNotes("reconcile", today),
     senders.length > 0 ? db.select().from(contacts).where(and(inArray(contacts.identifier, senders), isNull(contacts.removedAt))) : Promise.resolve([]),

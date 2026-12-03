@@ -1,11 +1,11 @@
 // Loads the Context Builder's harvest document (`context_builder_runs.document`) and splits it by
 // `# N.` heading for the daily prompts. Used by phase3, news/run.ts, questions/reconcile.ts and
 // context/lookup.ts; `pickSections` is also imported by context-builder/.
-import { db, contextBuilderRuns } from "../db";
+import { contextBuilderRuns } from "../db";
 import { and, eq, desc } from "drizzle-orm";
 import type { TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
-import { listActiveCorrections, listTenantActiveCorrections, type ActiveCorrection } from "../context/corrections";
+import { listTenantActiveCorrections, type ActiveCorrection } from "../context/corrections";
 
 export interface LongTermContext {
   /**
@@ -78,27 +78,13 @@ const EMPTY: LongTermContext = {
  * briefing's personalisation but must never fail the run, so problems are reported via `problem`
  * for the caller to log. The standing rules are notes and reach the prompts with the other notes.
  */
-export async function loadLongTermContext(): Promise<LongTermContext> {
-  const corrections = await listActiveCorrections();
-
+export async function loadLongTermContext(user: TenantId): Promise<LongTermContext> {
   // Newest first, but not *only* the newest. An update run writes a patch document - one
   // "# Updated Personal Context" title over "## 1." topic headings that change from run to run -
   // whereas a full run writes the "# 1." to "# 5." structure `pickSections` is built to read. The
   // patch is a legitimate artefact, it is simply not a replacement for the document, and taking
   // the latest row blindly meant the 2026-09-11 update silently displaced the 2026-09-10 harvest
   // and the briefing synthesised on nothing. So a candidate has to actually yield sections to win.
-  const runs = await db
-    .select(CONTEXT_CANDIDATE)
-    .from(contextBuilderRuns)
-    .where(eq(contextBuilderRuns.status, "completed"))
-    .orderBy(desc(contextBuilderRuns.startedAt))
-    .limit(CANDIDATE_RUNS);
-
-  return resolveHarvestedContext(runs, corrections);
-}
-
-/** Uses exactly the same document-heading contract, with no account-less fallback or process cache. */
-export async function loadTenantLongTermContext(user: TenantId): Promise<LongTermContext> {
   const [runs, corrections] = await Promise.all([
     withPipelineUser(user, (tx) => tx.select(CONTEXT_CANDIDATE).from(contextBuilderRuns)
       .where(and(eq(contextBuilderRuns.userId, user), eq(contextBuilderRuns.status, "completed")))
@@ -151,17 +137,9 @@ function resolveHarvestedContext(runs: HarvestedRun[], corrections: ActiveCorrec
 }
 
 /** One load shared by everything in a run; a failed load is not cached, so a retry reads again. */
-export function shareLongTermContext(): () => Promise<LongTermContext> {
-  return shareOneRun(loadLongTermContext);
-}
-
-export function shareTenantLongTermContext(user: TenantId): () => Promise<LongTermContext> {
-  return shareOneRun(() => loadTenantLongTermContext(user));
-}
-
-function shareOneRun(load: () => Promise<LongTermContext>): () => Promise<LongTermContext> {
+export function shareLongTermContext(user: TenantId): () => Promise<LongTermContext> {
   let cached: Promise<LongTermContext> | null = null;
-  return () => cached ??= load().catch((err) => {
+  return () => cached ??= loadLongTermContext(user).catch((err) => {
     cached = null;
     throw err;
   });

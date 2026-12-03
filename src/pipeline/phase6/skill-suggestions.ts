@@ -1,8 +1,11 @@
-import { db, skillExecutions } from "../../db";
+import { skillExecutions } from "../../db";
+import type { TenantId } from "../../db/tenant-id";
+import { withPipelineUser } from "../../db/tenant";
 import { getSkill } from "../../skills/loader";
 import { executeSkill } from "../../skills/execute";
 
 export async function processSkillSuggestions(
+  user: TenantId,
   suggestions: { skill: string; reason: string; parameters: Record<string, unknown> }[],
   runDate: string,
   triggeredBy: string,
@@ -26,13 +29,14 @@ export async function processSkillSuggestions(
       }
     } else {
       // Medium/high/critical: log as pending for manual review
-      await db.insert(skillExecutions).values({
+      await withPipelineUser(user, (tx) => tx.insert(skillExecutions).values({
+        userId: user,
         runDate,
         skillName: skill.name,
         parameters: suggestion.parameters,
         status: "pending",
         triggeredBy,
-      });
+      }));
       console.log(`[Phase 6] Skill suggestion logged (${skill.risk_level}, manual review): ${skill.name}`);
     }
   }

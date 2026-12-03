@@ -1,5 +1,6 @@
 import { db, contacts, contextCorrections, dailyReports } from "../db";
 import { and, desc, eq, gte, lte, sql as drizzleSql, type SQL } from "drizzle-orm";
+import { ownerUserId } from "../db/owner";
 import { loadLongTermContext } from "../pipeline/long-term-context";
 
 /**
@@ -90,7 +91,7 @@ export async function searchContext(query: string, kind?: string, opts: SearchOp
 
   // A bare "all" skips the document (`documentOutline` lists its headings).
   if (want("document") && !listAll) {
-    const ctx = await loadLongTermContext();
+    const ctx = await loadLongTermContext(ownerUserId());
     // Both halves joined: the split is a daily-prompt concern.
     hits.push(...searchDocument([ctx.personalSections, ctx.intelSections].filter(Boolean).join("\n\n"), tokens, perKind, excerptChars));
   }
@@ -162,7 +163,7 @@ export async function searchReports(
 
 /** The document's heading list, so the chat can name a real `target_key` for a document correction. */
 export async function documentOutline(): Promise<string[]> {
-  const ctx = await loadLongTermContext();
+  const ctx = await loadLongTermContext(ownerUserId());
   return [ctx.personalSections, ctx.intelSections]
     .filter(Boolean)
     .join("\n")

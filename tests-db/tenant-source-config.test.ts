@@ -30,15 +30,15 @@ await sql`INSERT INTO rss_feeds (user_id, source_name, url) VALUES
   (${BRIDGE_OWNER_ID}, 'owner-legacy-feed', 'https://legacy.example.test/rss')`;
 
 process.env.DATABASE_URL = app.url;
-const { loadTenantEmailAccounts } = await import("../src/config/email-accounts");
-const { loadTenantNewsletterConfig } = await import("../src/config/newsletter-sources");
-const { loadTenantRssFeeds } = await import("../src/config/rss-feeds");
+const { loadEmailAccounts } = await import("../src/config/email-accounts");
+const { loadNewsletterConfig } = await import("../src/config/newsletter-sources");
+const { loadRssFeeds } = await import("../src/config/rss-feeds");
 
 test("bound tenant reads exclude other users and the migrated owner's settings", async () => {
   // The fixture grants SELECT to a non-privileged app role without enabling RLS; predicates are tested independently.
   const [ours, theirs, empty] = await Promise.all([accountA, accountB, newAccount].map(async (user) => {
     const [newsletter, feeds, mail] = await Promise.all([
-      loadTenantNewsletterConfig(user), loadTenantRssFeeds(user), loadTenantEmailAccounts(user, (x) => "fixture:" + x),
+      loadNewsletterConfig(user), loadRssFeeds(user), loadEmailAccounts(user, (x) => "fixture:" + x),
     ]);
     return { newsletter, feeds, mail: mail.map(({ label, password }) => ({ label, password })) };
   }));
@@ -56,7 +56,7 @@ test("bound tenant reads exclude other users and the migrated owner's settings",
 });
 
 test("injected email reader runs after commit and knows only the requested account and row", async () => {
-  const accounts = await loadTenantEmailAccounts(accountA, async (ciphertext, context) => {
+  const accounts = await loadEmailAccounts(accountA, async (ciphertext, context) => {
     expect(ciphertext).toBe("Synthetic A");
     expect(context).toEqual({ userId: accountA, accountId: mailA.id });
     const [activity] = await sql<{ held: number }[]>`
@@ -72,20 +72,20 @@ test("injected email reader runs after commit and knows only the requested accou
 });
 
 test("no tenant cache and an invalid identity cannot fall back to the old single-owner scope", async () => {
-  const first = await loadTenantNewsletterConfig(accountA);
+  const first = await loadNewsletterConfig(accountA);
   first.domains["mine.example.test"] = "local change";
-  expect((await loadTenantNewsletterConfig(accountA)).domains["mine.example.test"]).toBe("my-domain");
+  expect((await loadNewsletterConfig(accountA)).domains["mine.example.test"]).toBe("my-domain");
 
   await sql`UPDATE rss_feeds SET url = 'https://mine.example.test/new' WHERE user_id = ${accountA}`;
-  expect((await loadTenantRssFeeds(accountA))[0]?.url).toBe("https://mine.example.test/new");
-  expect((await loadTenantRssFeeds(accountB))[0]?.url).toBe("https://other.example.test/rss");
+  expect((await loadRssFeeds(accountA))[0]?.url).toBe("https://mine.example.test/new");
+  expect((await loadRssFeeds(accountB))[0]?.url).toBe("https://other.example.test/rss");
 
   await sql`UPDATE email_accounts SET password = 'Synthetic updated' WHERE user_id = ${accountA}`;
-  expect((await loadTenantEmailAccounts(accountA, (value) => value))[0]?.password).toBe("Synthetic updated");
+  expect((await loadEmailAccounts(accountA, (value) => value))[0]?.password).toBe("Synthetic updated");
 
   const invalid = "legacy" as TenantId;
-  await expect(loadTenantNewsletterConfig(invalid)).rejects.toThrow("A valid account identity is required");
-  await expect(loadTenantRssFeeds(invalid)).rejects.toThrow("A valid account identity is required");
-  await expect(loadTenantEmailAccounts(invalid, () => { throw new Error("must not call"); }))
+  await expect(loadNewsletterConfig(invalid)).rejects.toThrow("A valid account identity is required");
+  await expect(loadRssFeeds(invalid)).rejects.toThrow("A valid account identity is required");
+  await expect(loadEmailAccounts(invalid, () => { throw new Error("must not call"); }))
     .rejects.toThrow("A valid account identity is required");
 });

@@ -5,7 +5,7 @@ import { usesDisposableTenantDatabase } from "../db";
 import { emailAccounts, imapMailboxCheckpoints, ingestDrops, rawItems, type StepAttemptError } from "../db/schema";
 import { withPipelineUser } from "../db/tenant";
 import { requireTenantId, type TenantId } from "../db/tenant-id";
-import { loadTenantNewsletterConfig, type NewsletterConfig } from "../config/newsletter-sources";
+import { loadNewsletterConfig, type NewsletterConfig } from "../config/newsletter-sources";
 import { isUuid } from "../util/ids";
 import { isLocalDate } from "../util/time";
 import { imapSince } from "./imap-window";
@@ -150,7 +150,7 @@ export async function ingestTenantFixtureMail(userId: TenantId, day: string, opt
   if (byId.size !== ids.length || mailboxes.some((row) => !syntheticLogin.test(row.login))) {
     throw new Error("No matching set of owned synthetic mailboxes");
   }
-  const newsletterConfig = await loadTenantNewsletterConfig(user);
+  const newsletterConfig = await loadNewsletterConfig(user);
   // A completed briefing can include an outage, and another mailbox may have fetched more
   // recently. Use only the checkpoint for this exact owned mailbox, still within the old cap.
   // All DB preparations ended above; callbacks and parsing never extend a transaction.

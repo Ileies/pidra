@@ -4,10 +4,15 @@
 // changed rows with every id, and a full body for an ETag this process does not know.
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { makeEvent, setPrivateEnv } from "./fixtures/dashboard";
-import { useTestDatabase } from "./fixtures/database";
+import { addAccount, asSuperuser, BRIDGE_OWNER_ID, useAppLogin, useTestDatabase } from "./fixtures/database";
+import { requireTenantId } from "../src/db/tenant-id";
 
 const database = await useTestDatabase();
+await useAppLogin(database);
 setPrivateEnv();
+const owner = requireTenantId(BRIDGE_OWNER_ID);
+const other = requireTenantId(crypto.randomUUID());
+await addAccount(database, other, "other@example.test");
 const { GET } = await import("../dashboard/src/routes/api/offline/snapshot/+server");
 const { assemble } = await import("../dashboard/src/lib/server/offline/snapshot");
 
@@ -54,7 +59,7 @@ beforeEach(async () => {
 describe("what may never leave the server", () => {
   test("none of the planted secrets appears anywhere in the assembled snapshot", async () => {
     await seed();
-    const stores = await assemble();
+    const stores = await assemble(owner);
     const wire = JSON.stringify(stores);
     for (const marker of MARKERS) expect(wire, marker).not.toContain(marker);
     expect(wire).toContain("A mirrored note");
@@ -63,7 +68,7 @@ describe("what may never leave the server", () => {
 
   test("a report carries its ingest failures as a source and a kind only, and the actions the reader may still see without their error text", async () => {
     await seed();
-    const [report] = (await assemble()).reports as any[];
+    const [report] = (await assemble(owner)).reports as any[];
     expect(report.id).toBe("2026-10-05");
     expect(report.ingestFailures).toEqual([{ source: "imap:work", kind: expect.any(String) }]);
     expect(report.pipelineRun).toEqual({ status: "failed", failedStep: "phase2", startedAt: expect.anything(), completedAt: null, durationMs: null });
@@ -72,7 +77,7 @@ describe("what may never leave the server", () => {
 
   test("extractions carry the claim but not the stored mail body", async () => {
     const { extractionId } = await seed();
-    const { extractions } = await assemble();
+    const { extractions } = await assemble(owner);
     expect(extractions.map((e: any) => e.id)).toEqual([extractionId]);
     expect(JSON.stringify(extractions)).toContain("Headline One");
     expect((extractions[0] as any).rawContent ?? null).toBeNull();
@@ -80,17 +85,68 @@ describe("what may never leave the server", () => {
 
   test("only the newest 60 report days are mirrored", async () => {
     for (let i = 0; i < 65; i++) await database.sql`insert into daily_reports (report_date, full_report) values (${new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10)}, 'r')`;
-    const { reports } = await assemble();
+    const { reports } = await assemble(owner);
     expect(reports).toHaveLength(60);
     const dates = reports.map((r) => r.id).sort();
     expect([dates[0], dates[59]]).toEqual(["2026-01-06", "2026-03-06"]);
   });
 });
 
+/** The same shapes as `seed`, for the second account, planted through the superuser. */
+async function seedOther() {
+  await asSuperuser(database, async (su) => {
+    const [raw] = await su`insert into raw_items (user_id, run_date, source_type, source_name, raw_content) values (${other}, '2026-10-05', 'newsletter', 'Daily', 'OTHER-RAW-BODY') returning id`;
+    const [ext] = await su`insert into extractions (user_id, raw_item_id, run_date, extracted_json) values (${other}, ${raw!.id}, '2026-10-05', ${JSON.stringify({ headline: "OTHER-HEADLINE" })}::text::jsonb) returning id`;
+    await su`insert into daily_reports (user_id, report_date, full_report, short_summary) values (${other}, '2026-10-05', ${`OTHER-REPORT\n<!--refs:${ext!.id}-->\n`}, 'OTHER-SHORT')`;
+    await su`insert into pipeline_runs (user_id, run_date, status) values (${other}, '2026-10-05', 'completed')`;
+    await su`insert into notes (user_id, content, scope, created_by) values (${other}, 'OTHER-NOTE', 'global', 'user')`;
+    await su`insert into contacts (user_id, identifier, name) values (${other}, 'other-contact@example.test', 'OTHER-CONTACT')`;
+    await su`insert into active_topics (user_id, headline, domain, first_seen, last_updated) values (${other}, 'OTHER-TOPIC', 'tech', '2026-10-01', '2026-10-05')`;
+    await su`insert into notification_reads (user_id, notification_key, read_at) values (${other}, 'report:2026-10-05', now())`;
+  });
+}
+
+describe("accounts never see each other's mirror", () => {
+  test("each snapshot holds its own account's rows and none of the other's", async () => {
+    await seed();
+    await seedOther();
+    const mine = JSON.stringify(await assemble(owner));
+    const theirs = JSON.stringify(await assemble(other));
+
+    for (const own of ["A mirrored note", "anna@example.test", "A topic", "Headline One"]) {
+      expect(mine, own).toContain(own);
+      expect(theirs, own).not.toContain(own);
+    }
+    for (const foreign of ["OTHER-REPORT", "OTHER-NOTE", "OTHER-CONTACT", "OTHER-TOPIC", "OTHER-HEADLINE", "OTHER-SHORT"]) {
+      expect(theirs, foreign).toContain(foreign);
+      expect(mine, foreign).not.toContain(foreign);
+    }
+    expect(theirs).not.toContain("OTHER-RAW-BODY");
+  });
+
+  test("the cache and its deltas are per account: another account's ETag is no basis for a 304 or a delta", async () => {
+    await seed();
+    await seedOther();
+    const pull = async (etag: string | undefined, user: string) => {
+      pastFingerprintCache();
+      const res = await GET(makeEvent({ method: "GET", path: "/api/offline/snapshot", headers: etag ? { "if-none-match": etag } : {}, session: { id: "s", user } }) as any);
+      return { res, body: res.status === 304 ? null : ((await res.json()) as any) };
+    };
+    const mine = await pull(undefined, owner);
+    const theirs = await pull(`"${mine.body.etag}"`, other);
+    expect(theirs.res.status).toBe(200);
+    expect(theirs.body.mode).toBe("full");
+    expect(JSON.stringify(theirs.body)).not.toContain("A mirrored note");
+    expect(JSON.stringify(theirs.body)).toContain("OTHER-NOTE");
+    expect((await pull(`"${mine.body.etag}"`, owner)).res.status).toBe(304);
+    expect((await pull(`"${theirs.body.etag}"`, owner)).body.mode).toBe("full");
+  });
+});
+
 describe("GET /api/offline/snapshot", () => {
-  const pull = async (etag?: string) => {
+  const pull = async (etag?: string, user: string = owner) => {
     pastFingerprintCache();
-    const res = await GET(makeEvent({ method: "GET", path: "/api/offline/snapshot", headers: etag ? { "if-none-match": etag } : {} }) as any);
+    const res = await GET(makeEvent({ method: "GET", path: "/api/offline/snapshot", headers: etag ? { "if-none-match": etag } : {}, session: { id: "s", user } }) as any);
     return { res, body: res.status === 304 ? null : ((await res.json()) as any) };
   };
 

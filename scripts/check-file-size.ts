@@ -18,6 +18,9 @@ const EXCEPTIONS: Record<string, number> = {
   "src/notes/store.ts": 400,
   // Pure and tested alone, one tree builder; its size is the algorithm.
   "dashboard/src/lib/runTrace.ts": 370,
+  // One sequential browser rehearsal and one login flow; each step builds on the previous one's state.
+  "tests-db/dashboard-tenant-route.test.ts": 365,
+  "tests-db/dashboard-login-routes.test.ts": 365,
   // The report page and the run page are mostly markup around one data flow.
   "dashboard/src/routes/[date]/+page.svelte": 345,
   "dashboard/src/routes/runs/[id]/+page.svelte": 286,

@@ -2,11 +2,14 @@
 // conflict target and relies on the session default for it. A target left on the old key throws here.
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { setPrivateEnv } from "./fixtures/dashboard";
-import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
+import { BRIDGE_OWNER_ID, useAppLogin, useTestDatabase } from "./fixtures/database";
+import { requireTenantId } from "../src/db/tenant-id";
 
 process.env.OPENAI_API_KEY ??= "synthetic-key-for-import";
 const database = await useTestDatabase();
+await useAppLogin(database);
 setPrivateEnv();
+const owner = requireTenantId(BRIDGE_OWNER_ID);
 
 let relationship = "colleague";
 mock.module("../src/ai/openai", () => ({ extractJson: async () => ({ relationship, spam_or_irrelevant: false }) }));
@@ -32,17 +35,17 @@ describe("dashboard writers", () => {
 
   test("acknowledgeNotification upserts on (user_id, notification_key)", async () => {
     const { acknowledgeNotification } = await import("../dashboard/src/lib/server/notifications");
-    await acknowledgeNotification("report:2026-10-05");
-    await acknowledgeNotification("report:2026-10-05");
+    await acknowledgeNotification(owner, "report:2026-10-05");
+    await acknowledgeNotification(owner, "report:2026-10-05");
     expect(await sql`select notification_key from notification_reads`).toEqual([{ notification_key: "report:2026-10-05" }]);
     expect(await ownerOf("notification_reads")).toEqual([BRIDGE_OWNER_ID]);
   });
 
   test("saveLanguages keeps one settings row per owner", async () => {
     const { saveLanguages, loadSettings } = await import("../dashboard/src/lib/server/settings");
-    await saveLanguages({ uiLanguage: "de" });
-    await saveLanguages({ contentLanguage: "fr" });
-    expect(await loadSettings()).toEqual({ uiLanguage: "de", contentLanguage: "fr" });
+    await saveLanguages(owner, { uiLanguage: "de" });
+    await saveLanguages(owner, { contentLanguage: "fr" });
+    expect(await loadSettings(owner)).toEqual({ uiLanguage: "de", contentLanguage: "fr" });
     expect(await sql`select id, user_id from user_settings`).toEqual([{ id: 1, user_id: BRIDGE_OWNER_ID }]);
   });
 });

@@ -25,17 +25,17 @@ const { url } = await createTenantAppRole(database, { user_settings: ["SELECT", 
 process.env.DATABASE_URL = url;
 setPrivateEnv();
 
-const { loadTenantLanguages, saveTenantLanguages } = await import("../dashboard/src/lib/server/tenantSettings");
+const { loadSettings, saveLanguages } = await import("../dashboard/src/lib/server/settings");
 const { loadTenantSettings } = await import("../src/settings/tenant-store");
 
 test("reader preferences do not inherit another reader's defaults or edits", async () => {
-  expect(await loadTenantLanguages(first)).toEqual({ uiLanguage: "en", contentLanguage: "de" });
+  expect(await loadSettings(first)).toEqual({ uiLanguage: "en", contentLanguage: "de" });
   expect(await loadTenantSettings(second)).toEqual({ uiLanguage: "en", contentLanguage: "en" });
   await Promise.all([
-    saveTenantLanguages(second, { contentLanguage: "es" }),
-    saveTenantLanguages(second, { uiLanguage: "de" }),
+    saveLanguages(second, { contentLanguage: "es" }),
+    saveLanguages(second, { uiLanguage: "de" }),
   ]);
   expect(await loadTenantSettings(second)).toEqual({ uiLanguage: "de", contentLanguage: "es" });
   expect(await loadTenantSettings(first)).toEqual({ uiLanguage: "en", contentLanguage: "de" });
-  await expect(saveTenantLanguages(second, { uiLanguage: "not-an-option" })).rejects.toThrow();
+  await expect(saveLanguages(second, { uiLanguage: "not-an-option" })).rejects.toThrow();
 });

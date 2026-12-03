@@ -7,8 +7,9 @@
  * table's CHECKs refuse anything but a two-letter code.
  */
 
-import { sql } from "#lib/server/postgres.js";
+import { userQuery } from "#lib/server/postgres.js";
 import {
+  DEFAULT_LANGUAGE,
   isContentLanguage,
   isUiLanguage,
   resolveContentLanguage,
@@ -16,6 +17,7 @@ import {
   type ContentLanguage,
   type UiLanguage,
 } from "$pipeline/config/languages";
+import type { TenantId } from "$pipeline/db/tenant-id";
 
 export class SettingsError extends Error {}
 
@@ -24,31 +26,37 @@ export interface UserSettings {
   contentLanguage: ContentLanguage;
 }
 
-export async function loadSettings(): Promise<UserSettings> {
-  const [row] = await sql()<{ ui_language: string; content_language: string }[]>`
-    SELECT ui_language, content_language FROM user_settings WHERE id = 1
-  `;
-  return {
-    uiLanguage: resolveUiLanguage(row?.ui_language),
-    contentLanguage: resolveContentLanguage(row?.content_language),
-  };
+interface LanguageRow { ui_language: string; content_language: string }
+
+function map(row?: LanguageRow): UserSettings {
+  return { uiLanguage: resolveUiLanguage(row?.ui_language), contentLanguage: resolveContentLanguage(row?.content_language) };
 }
 
-/** Saves whichever of the two is present and keeps the stored value of the other. */
-export async function saveLanguages(input: { uiLanguage?: unknown; contentLanguage?: unknown }): Promise<UserSettings> {
-  const current = await loadSettings();
-  const uiLanguage = input.uiLanguage === undefined ? current.uiLanguage : input.uiLanguage;
-  const contentLanguage = input.contentLanguage === undefined ? current.contentLanguage : input.contentLanguage;
-  if (!isUiLanguage(uiLanguage)) throw new SettingsError("That interface language is not available.");
-  if (!isContentLanguage(contentLanguage)) throw new SettingsError("That content language is not available.");
-
-  await sql()`
-    INSERT INTO user_settings (id, ui_language, content_language, updated_at)
-    VALUES (1, ${uiLanguage}, ${contentLanguage}, now())
-    ON CONFLICT (user_id) DO UPDATE
-      SET ui_language = EXCLUDED.ui_language,
-          content_language = EXCLUDED.content_language,
-          updated_at = now()
+export async function loadSettings(user: TenantId): Promise<UserSettings> {
+  const [row] = await userQuery(user)<LanguageRow>`
+    SELECT ui_language, content_language FROM public.user_settings WHERE user_id = ${user}
   `;
-  return { uiLanguage, contentLanguage };
+  return map(row);
+}
+
+/** Omitted fields keep the stored value; two simultaneous patches cannot overwrite each other. */
+export async function saveLanguages(user: TenantId, patch: { uiLanguage?: unknown; contentLanguage?: unknown }): Promise<UserSettings> {
+  if (patch.uiLanguage !== undefined && !isUiLanguage(patch.uiLanguage)) {
+    throw new SettingsError("That interface language is not available.");
+  }
+  if (patch.contentLanguage !== undefined && !isContentLanguage(patch.contentLanguage)) {
+    throw new SettingsError("That content language is not available.");
+  }
+  const ui = patch.uiLanguage ?? null;
+  const content = patch.contentLanguage ?? null;
+  const [row] = await userQuery(user)<LanguageRow>`
+    INSERT INTO public.user_settings (user_id, ui_language, content_language)
+    VALUES (${user}, coalesce(${ui}, ${DEFAULT_LANGUAGE}), coalesce(${content}, ${DEFAULT_LANGUAGE}))
+    ON CONFLICT (user_id) DO UPDATE
+      SET ui_language = coalesce(${ui}, user_settings.ui_language),
+          content_language = coalesce(${content}, user_settings.content_language),
+          updated_at = now()
+    RETURNING ui_language, content_language
+  `;
+  return map(row);
 }

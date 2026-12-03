@@ -29,12 +29,12 @@ export interface Fetched {
 
 /** Fetches every source. A failing source is logged and left empty; the others still run. */
 export async function fetchPhase(ctx: RunCtx, resume: ResumeSkips): Promise<Fetched> {
-  const { mode, state, config, fromIndex } = ctx;
+  const { user, mode, state, config, fromIndex } = ctx;
 
   const emailItems: EmailItem[] = [];
   let emailSkipped = 0;
   await safePhase("email-fetch", undefined, async () => {
-    const skip = mode === "full" ? new Set<string>() : await getSkipSet("email");
+    const skip = mode === "full" ? new Set<string>() : await getSkipSet(user, "email");
     for (const id of resume.emailSkip) skip.add(id);
     // Accounts fetch concurrently (independent IMAP connections; the skip set is read-only here).
     // fetchEmailItems retries and logs its own errors, so one account failing never aborts the rest.
@@ -76,7 +76,7 @@ export async function fetchPhase(ctx: RunCtx, resume: ResumeSkips): Promise<Fetc
   let keepSkipSet = new Set<string>();
   let keepNewCount = 0;
   await safePhase("keep-fetch", undefined, async () => {
-    keepSkipSet = mode === "full" ? new Set<string>() : await getSkipSet("keep");
+    keepSkipSet = mode === "full" ? new Set<string>() : await getSkipSet(user, "keep");
     for (const id of resume.keepSkip) keepSkipSet.add(id);
     keepNotes = fromIndex ? [] : await fetchKeepNotes();
     keepNewCount = keepNotes.filter((n) => !keepSkipSet.has(n.id)).length;

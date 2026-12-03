@@ -10,7 +10,7 @@ let gate: Promise<void> | null = null;
 const calls: { skill: string; parameters: Record<string, unknown>; triggeredBy: string; options: Record<string, unknown> }[] = [];
 
 mock.module("../src/skills/execute", () => ({
-  executeSkill: async (skill: string, parameters: Record<string, unknown>, triggeredBy: string, options: Record<string, unknown>) => {
+  executeSkill: async (_user: string, skill: string, parameters: Record<string, unknown>, triggeredBy: string, options: Record<string, unknown>) => {
     calls.push({ skill, parameters, triggeredBy, options });
     if (gate) await gate;
     return outcome;

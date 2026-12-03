@@ -1,16 +1,17 @@
 import { Hono } from "hono";
+import { ownerUserId } from "../../db/owner";
 import { resolvePendingSkill } from "../../skills/execute";
 import { listEffectiveSkills, setSkillEnabled } from "../../skills/overrides";
 import { bodyOf } from "../http";
 
 export const skills = new Hono();
 
-skills.get("/skills", async (c) => c.json(await listEffectiveSkills()));
+skills.get("/skills", async (c) => c.json(await listEffectiveSkills(ownerUserId())));
 
 skills.patch("/skills/:name", async (c) => {
   const body = await bodyOf<{ enabled: boolean }>(c);
   if (typeof body.enabled !== "boolean") return c.json({ error: "enabled must be a boolean" }, 400);
-  return c.json(await setSkillEnabled(c.req.param("name"), body.enabled));
+  return c.json(await setSkillEnabled(ownerUserId(), c.req.param("name"), body.enabled));
 });
 
 // Finishes the high-risk queue: `/skills` confirms or rejects a `pending` call here (resolvePendingSkill).
@@ -21,7 +22,7 @@ skills.post("/api/skills/executions/:id/:decision", async (c) => {
   }
 
   const { reason } = await bodyOf<{ reason: string }>(c);
-  const outcome = await resolvePendingSkill(c.req.param("id"), decision, reason);
+  const outcome = await resolvePendingSkill(ownerUserId(), c.req.param("id"), decision, reason);
 
   switch (outcome.status) {
     case "unknown_skill":

@@ -1,10 +1,12 @@
 import { HttpError } from "../util/errors";
-import { eq } from "drizzle-orm";
-import { db, disabledSkills, enabledSkills } from "../db";
+import { and, eq } from "drizzle-orm";
+import { disabledSkills, enabledSkills } from "../db/schema";
+import { withPipelineUser } from "../db/tenant";
+import type { TenantId } from "../db/tenant-id";
 import { getSkill, listSkills, type Skill } from "./loader";
 
-// Owner on/off switches for skills (/skills page). Two tables: `disabled_skills` (row = off, for
-// default-on skills) and `enabled_skills` (row = on, for `default_enabled: false` skills).
+// Per-account on/off switches for skills (/skills page). Two tables: `disabled_skills` (row = off,
+// for default-on skills) and `enabled_skills` (row = on, for `default_enabled: false` skills).
 // `executeSkill` reads `getEffectiveSkill`.
 export class SkillToggleError extends HttpError {}
 
@@ -30,10 +32,10 @@ function withEnabled(skill: Skill, enabled: boolean): EffectiveSkill {
   };
 }
 
-export async function listEffectiveSkills(): Promise<EffectiveSkill[]> {
-  const [disabledRows, enabledRows] = await Promise.all([
-    db.select({ skillName: disabledSkills.skillName }).from(disabledSkills),
-    db.select({ skillName: enabledSkills.skillName }).from(enabledSkills),
+export async function listEffectiveSkills(user: TenantId): Promise<EffectiveSkill[]> {
+  const [disabledRows, enabledRows] = await withPipelineUser(user, async (tx) => [
+    await tx.select({ skillName: disabledSkills.skillName }).from(disabledSkills).where(eq(disabledSkills.userId, user)),
+    await tx.select({ skillName: enabledSkills.skillName }).from(enabledSkills).where(eq(enabledSkills.userId, user)),
   ]);
   const disabled = new Set(disabledRows.map((row) => row.skillName));
   const optedIn = new Set(enabledRows.map((row) => row.skillName));
@@ -42,31 +44,37 @@ export async function listEffectiveSkills(): Promise<EffectiveSkill[]> {
   );
 }
 
-export async function getEffectiveSkill(name: string): Promise<EffectiveSkill | null> {
+export async function getEffectiveSkill(user: TenantId, name: string): Promise<EffectiveSkill | null> {
   const skill = getSkill(name);
   if (!skill) return null;
   if (isOffByDefault(skill)) {
-    const [row] = await db.select().from(enabledSkills).where(eq(enabledSkills.skillName, name)).limit(1);
+    const [row] = await withPipelineUser(user, (tx) => tx.select().from(enabledSkills)
+      .where(and(eq(enabledSkills.userId, user), eq(enabledSkills.skillName, name))).limit(1));
     return withEnabled(skill, !!row);
   }
-  const [row] = await db.select().from(disabledSkills).where(eq(disabledSkills.skillName, name)).limit(1);
+  const [row] = await withPipelineUser(user, (tx) => tx.select().from(disabledSkills)
+    .where(and(eq(disabledSkills.userId, user), eq(disabledSkills.skillName, name))).limit(1));
   return withEnabled(skill, !row);
 }
 
-export async function setSkillEnabled(skillName: string, enabled: boolean): Promise<EffectiveSkill> {
+export async function setSkillEnabled(user: TenantId, skillName: string, enabled: boolean): Promise<EffectiveSkill> {
   const skill = getSkill(skillName);
   if (!skill) throw new SkillToggleError(`Unknown skill: ${skillName}`);
 
   if (isOffByDefault(skill)) {
     if (enabled) {
-      await db.insert(enabledSkills).values({ skillName }).onConflictDoNothing();
+      await withPipelineUser(user, (tx) => tx.insert(enabledSkills).values({ userId: user, skillName })
+        .onConflictDoNothing({ target: [enabledSkills.userId, enabledSkills.skillName] }));
     } else {
-      await db.delete(enabledSkills).where(eq(enabledSkills.skillName, skillName));
+      await withPipelineUser(user, (tx) => tx.delete(enabledSkills)
+        .where(and(eq(enabledSkills.userId, user), eq(enabledSkills.skillName, skillName))));
     }
   } else if (enabled) {
-    await db.delete(disabledSkills).where(eq(disabledSkills.skillName, skillName));
+    await withPipelineUser(user, (tx) => tx.delete(disabledSkills)
+      .where(and(eq(disabledSkills.userId, user), eq(disabledSkills.skillName, skillName))));
   } else {
-    await db.insert(disabledSkills).values({ skillName }).onConflictDoNothing();
+    await withPipelineUser(user, (tx) => tx.insert(disabledSkills).values({ userId: user, skillName })
+      .onConflictDoNothing({ target: [disabledSkills.userId, disabledSkills.skillName] }));
   }
 
   return withEnabled(skill, enabled);

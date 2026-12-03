@@ -7,6 +7,7 @@
 import { activeJevRubric, type JevRubricSection } from "../ai/jev-rubrics";
 import { modeFor, runJevDecision, type JevTask } from "../ai/jev";
 import { recordJevDecision } from "../ai/jev-ledger";
+import { ownerUserId } from "../db/owner";
 import { currentRunId } from "../util/trace";
 import { errMessage } from "../util/text";
 import type { EntryType, Fetch } from "@typesafe-ai/sdk";
@@ -54,7 +55,7 @@ async function shadowTask(
       ...(transport?.fetch ? { fetch: transport.fetch } : {}),
       questions: { [question]: { type: "score", instructions: rubric.question, criteria: rubric.criteria as [string, string, ...string[]] } },
     });
-    return recordJevDecision(result, { runId, subjectKey: storyKey(desk, story), state });
+    return recordJevDecision(ownerUserId(), result, { runId, subjectKey: storyKey(desk, story), state });
   }));
   return results.filter(Boolean).length;
 }

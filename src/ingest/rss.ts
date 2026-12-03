@@ -3,6 +3,7 @@ import { errMessage } from "../util/text";
 import Parser from "rss-parser";
 import { eq } from "drizzle-orm";
 import { db, rawItems, existingMessageIds, rssFeeds } from "../db";
+import { ownerUserId } from "../db/owner";
 import type { RssFeed } from "../config/rss-feeds";
 import { removeFooter, stripHtml } from "./html";
 
@@ -59,7 +60,7 @@ async function ingestFeed(feedConfig: RssFeed, since: Date, runDate: string): Pr
       if (dedupKey && !fresh.has(dedupKey)) fresh.set(dedupKey, { item, pubDate });
     }
 
-    const known = await existingMessageIds([...fresh.keys()]);
+    const known = await existingMessageIds(ownerUserId(), [...fresh.keys()]);
     const rows = [...fresh].filter(([key]) => !known.has(key)).map(([messageId, { item, pubDate }]) => ({
       runDate,
       sourceType: "newsletter",

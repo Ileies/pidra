@@ -200,7 +200,7 @@ describe("Section 1", () => {
 
 describe("the prompt", () => {
   test("is the one active on /prompts, so an activation applies to the next run without a deploy", async () => {
-    const baseline = await activePrompt("section2");
+    const baseline = await activePrompt((await import("../src/db/owner")).ownerUserId(), "section2");
     await runSection2(baseCtx(), DAY);
     expect(calls[0].prompt).toBe(baseline.text);
 

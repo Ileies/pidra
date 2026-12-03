@@ -5,6 +5,7 @@
  */
 import { synthesize } from "../ai/openai";
 import { renderPromptText } from "../ai/active-prompts";
+import { ownerUserId } from "../db/owner";
 import { createNote } from "../notes/store";
 import type { TenantId } from "../db/tenant-id";
 import { markAbsorbed, unabsorbedReviewAnswers } from "../questions/store";
@@ -46,7 +47,7 @@ export async function absorbReviewAnswers(user: TenantId): Promise<{ tokensIn: n
   }
 
   const answersText = answered.map((q) => `Q: ${q.question}\nA: ${q.answer}`).join("\n\n");
-  const result = await synthesize(await renderPromptText(SYNTHESIS_PROMPT), answersText, REVIEW_OPTS);
+  const result = await synthesize(await renderPromptText(ownerUserId(), SYNTHESIS_PROMPT), answersText, REVIEW_OPTS);
 
   let insights: string[];
   try {

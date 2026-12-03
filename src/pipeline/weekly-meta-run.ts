@@ -103,7 +103,7 @@ async function generatePromptDiff(analytics: WeeklyAnalytics): Promise<string | 
   // The effective prompts, not just the rows in `prompt_versions`. The table is empty until the
   // first version is approved, and reviewing nothing was the wrong answer for that state: the
   // baselines in the code are what the week actually ran on.
-  const effective = await resolveActivePrompts();
+  const effective = await resolveActivePrompts(ownerUserId());
 
   const analyticsText = `
 Weekly PIDRA Analytics (${analytics.weekStart} to ${analytics.weekEnd}):

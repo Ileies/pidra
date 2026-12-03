@@ -14,12 +14,12 @@ export async function extractPhase(
   fetched: Pick<Fetched, "emailItems" | "keepNotes" | "keepSkipSet">,
   prior: { emails: EmailExtraction[]; notes: NoteExtraction[] },
 ): Promise<{ emailExtractions: EmailExtraction[]; noteExtractions: NoteExtraction[] }> {
-  const { state, dbRunId, today } = ctx;
+  const { user, state, dbRunId, today } = ctx;
 
   const emailExtractions = [...prior.emails];
   await safePhase("email-extract", undefined, async () => {
     if (fetched.emailItems.length === 0) return;
-    emailExtractions.push(...await extractEmails(fetched.emailItems, dbRunId!, today, (done) => {
+    emailExtractions.push(...await extractEmails(user, fetched.emailItems, dbRunId!, today, (done) => {
       state.phases.email.processed = prior.emails.length + done;
       updateProgress(state);
     }));
@@ -31,7 +31,7 @@ export async function extractPhase(
   const noteExtractions = [...prior.notes];
   await safePhase("keep-extract", undefined, async () => {
     if (fetched.keepNotes.length === 0) return;
-    noteExtractions.push(...await extractNotes(fetched.keepNotes, dbRunId!, fetched.keepSkipSet, (done) => {
+    noteExtractions.push(...await extractNotes(user, fetched.keepNotes, dbRunId!, fetched.keepSkipSet, (done) => {
       state.phases.keep.processed = prior.notes.length + done;
       updateProgress(state);
     }));

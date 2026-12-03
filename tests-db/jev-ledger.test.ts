@@ -1,12 +1,14 @@
 // src/ai/jev-ledger.ts against real SQL: one row per decision identity, a retry replaces a failure
 // but never a success, off results leave no trace, and no source text is stored. No mocks.
 import { beforeEach, describe, expect, test } from "bun:test";
-import { useTestDatabase } from "./fixtures/database";
+import { addAccount, superuserSql, useTestDatabase } from "./fixtures/database";
+import { requireTenantId } from "../src/db/tenant-id";
 
 const database = await useTestDatabase();
 const { db, jevDecisions, pipelineRuns } = await import("../src/db");
 const { recordJevDecision, stateHash } = await import("../src/ai/jev-ledger");
 const { JEV_MODEL } = await import("../src/ai/jev");
+const OWNER = (await import("../src/db/owner")).ownerUserId();
 
 let runId = "";
 beforeEach(async () => {
@@ -23,12 +25,12 @@ const rows = () => db.select().from(jevDecisions);
 describe("jev ledger", () => {
   test("off results record nothing", async () => {
     const off = { ...base, mode: "off", status: "off" } as never;
-    expect(await recordJevDecision(off, entry())).toBe(false);
+    expect(await recordJevDecision(OWNER, off, entry())).toBe(false);
     expect(await rows()).toHaveLength(0);
   });
 
   test("stores answers, usage and a hash, not the state text", async () => {
-    expect(await recordJevDecision(ok, entry())).toBe(true);
+    expect(await recordJevDecision(OWNER, ok, entry())).toBe(true);
     const [row] = await rows();
     expect(row.status).toBe("ok");
     expect(row.tokensIn).toBe(100);
@@ -38,24 +40,24 @@ describe("jev ledger", () => {
   });
 
   test("a retry is idempotent and replaces a failure with the success", async () => {
-    await recordJevDecision(failed, entry());
-    await recordJevDecision(ok, entry());
-    await recordJevDecision(ok, entry());
+    await recordJevDecision(OWNER, failed, entry());
+    await recordJevDecision(OWNER, ok, entry());
+    await recordJevDecision(OWNER, ok, entry());
     const all = await rows();
     expect(all).toHaveLength(1);
     expect(all[0].status).toBe("ok");
   });
 
   test("a later failure never overwrites a recorded success", async () => {
-    await recordJevDecision(ok, entry());
-    await recordJevDecision(failed, entry());
+    await recordJevDecision(OWNER, ok, entry());
+    await recordJevDecision(OWNER, failed, entry());
     const [row] = await rows();
     expect(row.status).toBe("ok");
     expect(row.errorCode).toBeNull();
   });
 
   test("a failure is recorded with its code", async () => {
-    await recordJevDecision(failed, entry());
+    await recordJevDecision(OWNER, failed, entry());
     const [row] = await rows();
     expect(row.status).toBe("error");
     expect(row.errorCode).toBe("timeout");
@@ -63,9 +65,9 @@ describe("jev ledger", () => {
   });
 
   test("a different subject or rubric version is its own row", async () => {
-    await recordJevDecision(ok, entry());
-    await recordJevDecision(ok, entry({ subjectKey: "story-2" }));
-    await recordJevDecision({ ...(ok as object), rubricVersion: "synthetic-v2" } as never, entry());
+    await recordJevDecision(OWNER, ok, entry());
+    await recordJevDecision(OWNER, ok, entry({ subjectKey: "story-2" }));
+    await recordJevDecision(OWNER, { ...(ok as object), rubricVersion: "synthetic-v2" } as never, entry());
     expect(await rows()).toHaveLength(3);
   });
 
@@ -83,13 +85,28 @@ describe("jev ledger", () => {
       await sql`select id, status, step_errors from pipeline_runs order by id`,
     ]);
     const before = await snapshot();
-    await recordJevDecision(ok, entry());
-    await recordJevDecision(failed, entry({ subjectKey: "story-2" }));
+    await recordJevDecision(OWNER, ok, entry());
+    await recordJevDecision(OWNER, failed, entry({ subjectKey: "story-2" }));
     expect(await snapshot()).toBe(before);
     expect(await rows()).toHaveLength(2);
   });
 
+  test("another account can neither write into this account's run nor see its decisions", async () => {
+    const other = requireTenantId(crypto.randomUUID());
+    await addAccount(database, other, "other@example.test");
+    const su = superuserSql(database);
+    expect(await recordJevDecision(OWNER, ok, entry())).toBe(true);
+
+    await recordJevDecision(other, failed, entry());
+    expect(await su`select user_id, status from jev_decisions`).toEqual([{ user_id: OWNER, status: "ok" }]);
+
+    const [{ id: otherRun }] = await su`insert into pipeline_runs (user_id, run_date) values (${other}, '2026-10-05') returning id`;
+    expect(await recordJevDecision(other, ok, entry({ runId: otherRun }))).toBe(true);
+    expect((await su`select user_id from jev_decisions order by user_id`).map((r: { user_id: string }) => r.user_id).sort()).toEqual([OWNER, other].sort());
+    await su.close();
+  });
+
   test("a write failure returns false instead of throwing", async () => {
-    expect(await recordJevDecision(ok, entry({ runId: "00000000-0000-0000-0000-000000000000" }))).toBe(false);
+    expect(await recordJevDecision(OWNER, ok, entry({ runId: "00000000-0000-0000-0000-000000000000" }))).toBe(false);
   });
 });

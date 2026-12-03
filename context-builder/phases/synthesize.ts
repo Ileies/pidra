@@ -18,7 +18,6 @@ import {
   type SynthesisResult,
 } from "../pipeline/synthesize";
 import { listActiveCorrections, formatForPrompt } from "../../src/context/corrections";
-import { ownerUserId } from "../../src/db/owner";
 import type { RunCtx } from "./context";
 import type { Fetched } from "./fetch";
 
@@ -32,7 +31,7 @@ export async function synthesizePhase(
   fetched: Pick<Fetched, "taskItems" | "githubRepos">,
   extracted: { emailExtractions: EmailExtraction[]; noteExtractions: NoteExtraction[] },
 ): Promise<{ parts: Omit<SynthesisResult, "fullContext">; fullContext: string }> {
-  const { mode, state } = ctx;
+  const { user, mode, state } = ctx;
   const { taskItems, githubRepos } = fetched;
 
   // In update mode the Contacts/Keep summaries must come from the full stored corpus, not today's
@@ -40,7 +39,7 @@ export async function synthesizePhase(
   // 71 lines off a single-note delta). Tasks and GitHub are always fetched in full, so only email
   // and Keep need this. DB seeding (finalize.ts) stays delta-only: its upserts are idempotent
   // against already-seeded history.
-  const corpus = mode === "update" ? await loadStoredExtractions() : { emails: extracted.emailExtractions, notes: extracted.noteExtractions };
+  const corpus = mode === "update" ? await loadStoredExtractions(user) : { emails: extracted.emailExtractions, notes: extracted.noteExtractions };
   const synthesisEmails = corpus.emails;
   const synthesisNotes = corpus.notes;
   const synthesisContactProfiles = batchContacts(synthesisEmails);
@@ -82,12 +81,12 @@ export async function synthesizePhase(
 
     // Read-only prompt input: without it a rebuild or patch reinstates mistakes the user already
     // corrected. Corrections are never written here and outrank the harvested text.
-    const corrections = formatForPrompt(await listActiveCorrections(ownerUserId()));
+    const corrections = formatForPrompt(await listActiveCorrections(user));
     if (corrections.length > 0) {
       console.log(`[Synthesis] ${corrections.length} active correction(s) injected`);
     }
 
-    const previous = mode === "update" ? await loadPreviousDocument() : { context: "", itemsIndexed: 0 };
+    const previous = mode === "update" ? await loadPreviousDocument(user) : { context: "", itemsIndexed: 0 };
 
     if (!previous.context && mode === "update") {
       console.warn("[Synthesis] no previous document worth patching - synthesising this one in full");

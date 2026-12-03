@@ -7,7 +7,8 @@ import { extractJson } from "../../src/ai/openai";
 import { stripControlChars } from "../../src/util/text";
 import { addSonnetTokens } from "../progress";
 import { mapPool } from "./pool";
-import { db } from "../../src/db";
+import { withPipelineUser } from "../../src/db/tenant";
+import type { TenantId } from "../../src/db/tenant-id";
 import { contextBuilderIndexedItems } from "../../src/db/schema";
 
 /** Stored verbatim as the `data` JSON of the index row; `type === "rule"` notes become `personal` notes via seedRuleNotes. */
@@ -34,6 +35,7 @@ interface RawNoteExtraction {
 const CONCURRENCY = Number(process.env.CONTEXT_BUILDER_EXTRACT_CONCURRENCY ?? 8);
 
 export async function extractNotes(
+  user: TenantId,
   notes: KeepNote[],
   runId: string,
   skipIds: Set<string>,
@@ -69,7 +71,8 @@ export async function extractNotes(
       };
       results.push(extraction);
 
-      await db.insert(contextBuilderIndexedItems).values({
+      await withPipelineUser(user, (tx) => tx.insert(contextBuilderIndexedItems).values({
+        userId: user,
         runId,
         source: "keep",
         itemId: note.id,
@@ -77,7 +80,7 @@ export async function extractNotes(
       }).onConflictDoUpdate({
         target: [contextBuilderIndexedItems.userId, contextBuilderIndexedItems.source, contextBuilderIndexedItems.itemId],
         set: { runId, data: extraction },
-      });
+      }));
     } catch (err) {
       await logError("extract-note", err, note.id);
     } finally {

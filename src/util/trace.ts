@@ -7,10 +7,8 @@
  * from the Brave client. Counters are the span's own values (the dashboard sums descendants).
  * Measurement must never cost a briefing: every DB write here is swallowed.
  */
-import { errMessage } from "./text";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
 import type { TenantId } from "../db/tenant-id";
 import type { pipelineRunSteps } from "../db/schema";
 
@@ -35,23 +33,12 @@ interface Span {
 
 const current = new AsyncLocalStorage<Span>();
 
-const legacyWriter: TraceWriter = {
-  insert: async (row) => {
-    const { db, pipelineRunSteps } = await import("../db");
-    await db.insert(pipelineRunSteps).values(row);
-  },
-  update: async (id, values) => {
-    const { db, pipelineRunSteps } = await import("../db");
-    await db.update(pipelineRunSteps).set(values).where(eq(pipelineRunSteps.id, id));
-  },
-};
-
-async function persist(write: () => Promise<unknown>, scoped: boolean): Promise<void> {
+async function persist(write: () => Promise<unknown>): Promise<void> {
   try {
     await write();
-  } catch (err) {
+  } catch {
     // Driver errors may echo step details and indexes. Shared workers should only log a fixed label.
-    console.warn(scoped ? "[trace] scoped step timing was not recorded" : "[trace] step timing not recorded: " + errMessage(err));
+    console.warn("[trace] scoped step timing was not recorded");
   }
 }
 
@@ -69,8 +56,7 @@ async function open<T>(
   const startedAt = new Date();
   const t0 = performance.now();
 
-  const scoped = writer !== legacyWriter;
-  await persist(() => writer.insert({ id: s.id, runId, parentId, step, attempt, startedAt: startedAt.toISOString() }), scoped);
+  await persist(() => writer.insert({ id: s.id, runId, parentId, step, attempt, startedAt: startedAt.toISOString() }));
 
   const finish = (status: "ok" | "failed") =>
     persist(() => writer.update(s.id, {
@@ -83,7 +69,7 @@ async function open<T>(
       searchCalls: s.searchCalls,
       flexRetries: s.flexRetries,
       detail: s.detail,
-    }), scoped);
+    }));
 
   try {
     const result = await current.run(s, fn);
@@ -95,13 +81,11 @@ async function open<T>(
   }
 }
 
-/** Opens the root span of a run. Everything started inside `fn` nests under it. */
-export function traceRun<T>(runId: string, fn: () => Promise<T>): Promise<T> {
-  return open(runId, null, "run", 1, fn, legacyWriter);
-}
-
-/** The explicit user chooses the writer once. AsyncLocalStorage below holds metering only. */
-export async function traceTenantRun<T>(user: TenantId, runId: string, fn: () => Promise<T>): Promise<T> {
+/**
+ * Opens the root span of a run. Everything started inside `fn` nests under it. The explicit user
+ * chooses the writer once; AsyncLocalStorage below holds metering only.
+ */
+export async function traceRun<T>(user: TenantId, runId: string, fn: () => Promise<T>): Promise<T> {
   const { tenantTraceWriter } = await import("./tenant-trace-store");
   return open(runId, null, "run", 1, fn, tenantTraceWriter(user));
 }

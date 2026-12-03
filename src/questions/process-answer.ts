@@ -47,6 +47,7 @@ export async function processAnswer(user: TenantId, id: string): Promise<void> {
   try {
     const asked = await askedFrom(user, id);
     const turn = await sendMessage(
+      user,
       describe(question, asked.reason),
       asked.conversationId ?? undefined,
       { route: "/questions", surface: "questions" },

@@ -5,9 +5,12 @@
 import { beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { dbModule } from "./fixtures/db";
 import { SURFACES } from "../src/ai/surfaces";
+import { requireTenantId } from "../src/db/tenant-id";
+
+const USER = requireTenantId("b10108bc-88c9-414b-9e4c-c6c3e6466040");
 
 type Risk = "low" | "medium" | "high" | "critical";
-type Ctx = { executionId: string; triggeredBy: string; actor: string; conversationId: string | null; timeZone: string };
+type Ctx = { user: string; executionId: string; triggeredBy: string; actor: string; conversationId: string | null; timeZone: string };
 type Audit = { id: string; skillName: string; parameters: unknown; status: string; result?: string; triggeredBy: string };
 
 let skills = new Map<string, { name: string; risk_level: Risk; execute: (params: Record<string, unknown>, ctx: Ctx) => Promise<string> }>();
@@ -46,12 +49,13 @@ const db = {
 };
 
 mock.module("../src/db", () => dbModule(db));
+mock.module("../src/db/tenant", () => ({ withPipelineUser: async (_user: string, work: (tx: typeof db) => unknown) => work(db) }));
 mock.module("../src/skills/loader", () => ({
   getSkill: (name: string) => skills.get(name),
   listSkills: () => [...skills.values()],
 }));
 mock.module("../src/skills/overrides", () => ({
-  getEffectiveSkill: async (name: string) => {
+  getEffectiveSkill: async (_user: string, name: string) => {
     const skill = skills.get(name);
     if (!skill) return null;
     const s = switches[name] ?? {};
@@ -71,19 +75,19 @@ beforeEach(() => {
 });
 
 test("an unknown skill is reported without writing an audit row", async () => {
-  const out = await executeSkill("nope", {}, "manual");
+  const out = await executeSkill(USER, "nope", {}, "manual");
   expect(out.status).toBe("unknown_skill");
   expect(audit).toBeNull();
 });
 
 test("a low-risk skill runs, passes its parameters and context, and settles the audit row as executed", async () => {
   addSkill("low_skill", "low");
-  const out = await executeSkill("low_skill", { a: 1 }, "manual");
+  const out = await executeSkill(USER, "low_skill", { a: 1 }, "manual");
 
   expect(out).toEqual({ status: "executed", message: "low_skill done", executionId: "exec-1" });
   expect(ran).toHaveLength(1);
   expect(ran[0].params).toEqual({ a: 1 });
-  expect(ran[0].ctx).toMatchObject({ executionId: "exec-1", triggeredBy: "manual", actor: "system", conversationId: null, timeZone: "UTC" });
+  expect(ran[0].ctx).toMatchObject({ user: USER, executionId: "exec-1", triggeredBy: "manual", actor: "system", conversationId: null, timeZone: "UTC" });
   expect(audit).toMatchObject({ status: "executed", result: "low_skill done", skillName: "low_skill", parameters: { a: 1 } });
 });
 
@@ -91,7 +95,7 @@ test("a medium-risk skill runs and is logged", async () => {
   addSkill("medium_skill", "medium");
   const log = spyOn(console, "log").mockImplementation(() => {});
   try {
-    const out = await executeSkill("medium_skill", {}, "manual");
+    const out = await executeSkill(USER, "medium_skill", {}, "manual");
     expect(out.status).toBe("executed");
     expect(log.mock.calls.some((c) => String(c[0]).includes("Medium-risk skill executed: medium_skill"))).toBe(true);
   } finally {
@@ -101,9 +105,9 @@ test("a medium-risk skill runs and is logged", async () => {
 
 test("a chat call is attributed to the chat, an explicit actor wins, other triggers are the system", async () => {
   addSkill("low_skill", "low");
-  await executeSkill("low_skill", {}, "chat", { conversationId: "c-1" });
-  await executeSkill("low_skill", {}, "report_section");
-  await executeSkill("low_skill", {}, "quick_action", { actor: "user" });
+  await executeSkill(USER, "low_skill", {}, "chat", { conversationId: "c-1" });
+  await executeSkill(USER, "low_skill", {}, "report_section");
+  await executeSkill(USER, "low_skill", {}, "quick_action", { actor: "user" });
 
   expect(ran.map((r) => r.ctx.actor)).toEqual(["chat", "system", "user"]);
   expect(ran[0].ctx.conversationId).toBe("c-1");
@@ -111,7 +115,7 @@ test("a chat call is attributed to the chat, an explicit actor wins, other trigg
 
 test("a high-risk skill is parked as pending_confirmation and does not run", async () => {
   addSkill("high_skill", "high");
-  const out = await executeSkill("high_skill", {}, "chat");
+  const out = await executeSkill(USER, "high_skill", {}, "chat");
 
   expect(out.status).toBe("pending_confirmation");
   expect(out.executionId).toBe("exec-1");
@@ -121,7 +125,7 @@ test("a high-risk skill is parked as pending_confirmation and does not run", asy
 
 test("a critical skill never runs, and the rejection is on the audit row", async () => {
   addSkill("critical_skill", "critical");
-  const out = await executeSkill("critical_skill", {}, "manual");
+  const out = await executeSkill(USER, "critical_skill", {}, "manual");
 
   expect(out.status).toBe("rejected");
   expect(out.message).toContain("critical");
@@ -132,7 +136,7 @@ test("a critical skill never runs, and the rejection is on the audit row", async
 test("a skill the owner has raised to critical on /skills is gated by the effective level, not the code's", async () => {
   addSkill("low_skill", "low");
   switches.low_skill = { risk_level: "critical" };
-  const out = await executeSkill("low_skill", {}, "manual");
+  const out = await executeSkill(USER, "low_skill", {}, "manual");
 
   expect(out.status).toBe("rejected");
   expect(ran).toHaveLength(0);
@@ -144,7 +148,7 @@ test("a disabled skill is rejected with the reason recorded, whatever its risk l
     ran = [];
     addSkill("off_skill", risk);
     switches.off_skill = { enabled: false };
-    const out = await executeSkill("off_skill", {}, "manual");
+    const out = await executeSkill(USER, "off_skill", {}, "manual");
 
     expect(out.status).toBe("rejected");
     expect(out.message).toBe("off_skill is disabled");
@@ -155,7 +159,7 @@ test("a disabled skill is rejected with the reason recorded, whatever its risk l
 
 test("a skill outside the calling page's allowlist is rejected and logged, ahead of the risk gate", async () => {
   addSkill(onNotesOnly, "high");
-  const out = await executeSkill(onNotesOnly, {}, "chat", { surface: "questions" });
+  const out = await executeSkill(USER, onNotesOnly, {}, "chat", { surface: "questions" });
 
   expect(out.status).toBe("rejected");
   expect(out.message).toContain("is not available on the questions page");
@@ -167,16 +171,16 @@ test("a skill on the calling page's allowlist runs, and with no surface given no
   addSkill(onQuestions, "low");
   addSkill(onNotesOnly, "low");
 
-  expect((await executeSkill(onQuestions, {}, "chat", { surface: "questions" })).status).toBe("executed");
-  expect((await executeSkill(onNotesOnly, {}, "chat")).status).toBe("executed");
-  expect((await executeSkill(onNotesOnly, {}, "chat", { surface: "notes" })).status).toBe("executed");
+  expect((await executeSkill(USER, onQuestions, {}, "chat", { surface: "questions" })).status).toBe("executed");
+  expect((await executeSkill(USER, onNotesOnly, {}, "chat")).status).toBe("executed");
+  expect((await executeSkill(USER, onNotesOnly, {}, "chat", { surface: "notes" })).status).toBe("executed");
 });
 
 test("a skill that throws is a failed outcome with the message on the audit row, not an exception", async () => {
   addSkill("broken_skill", "low", async () => {
     throw new Error("calendar said no");
   });
-  const out = await executeSkill("broken_skill", {}, "manual");
+  const out = await executeSkill(USER, "broken_skill", {}, "manual");
 
   expect(out).toEqual({ status: "failed", message: "calendar said no", executionId: "exec-1" });
   expect(audit).toMatchObject({ status: "failed", result: "calendar said no" });
@@ -184,36 +188,36 @@ test("a skill that throws is a failed outcome with the message on the audit row,
 
 async function parkHighRisk() {
   addSkill("high_skill", "high");
-  await executeSkill("high_skill", { x: 2 }, "chat");
+  await executeSkill(USER, "high_skill", { x: 2 }, "chat");
 }
 
 test("confirming a parked call runs it as the owner with the parameters it was queued with", async () => {
   await parkHighRisk();
-  const out = await resolvePendingSkill("exec-1", "confirm");
+  const out = await resolvePendingSkill(USER, "exec-1", "confirm");
 
   expect(out.status).toBe("executed");
   expect(ran).toHaveLength(1);
   expect(ran[0].params).toEqual({ x: 2 });
-  expect(ran[0].ctx).toMatchObject({ actor: "user", conversationId: null, triggeredBy: "chat" });
+  expect(ran[0].ctx).toMatchObject({ user: USER, actor: "user", conversationId: null, triggeredBy: "chat" });
   expect(audit?.status).toBe("executed");
 });
 
 test("rejecting a parked call records the reason, or a default, and does not run it", async () => {
   await parkHighRisk();
-  const out = await resolvePendingSkill("exec-1", "reject", "  not now  ");
+  const out = await resolvePendingSkill(USER, "exec-1", "reject", "  not now  ");
   expect(out).toMatchObject({ status: "rejected", message: "not now" });
   expect(audit).toMatchObject({ status: "rejected", result: "not now" });
 
   audit = { ...audit!, status: "pending" };
-  const dflt = await resolvePendingSkill("exec-1", "reject", "   ");
+  const dflt = await resolvePendingSkill(USER, "exec-1", "reject", "   ");
   expect(dflt.message).toBe("Rejected by the owner");
   expect(ran).toHaveLength(0);
 });
 
 test("a parked call can be resolved once: confirming it twice runs it once and rejects the repeat", async () => {
   await parkHighRisk();
-  await resolvePendingSkill("exec-1", "confirm");
-  const again = await resolvePendingSkill("exec-1", "confirm");
+  await resolvePendingSkill(USER, "exec-1", "confirm");
+  const again = await resolvePendingSkill(USER, "exec-1", "confirm");
 
   expect(again.status).toBe("rejected");
   expect(again.message).toContain("already executed");
@@ -221,7 +225,7 @@ test("a parked call can be resolved once: confirming it twice runs it once and r
 });
 
 test("confirming an execution that does not exist is reported, not run", async () => {
-  const out = await resolvePendingSkill("missing", "confirm");
+  const out = await resolvePendingSkill(USER, "missing", "confirm");
   expect(out.status).toBe("unknown_skill");
   expect(ran).toHaveLength(0);
 });
@@ -229,13 +233,13 @@ test("confirming an execution that does not exist is reported, not run", async (
 test("confirmation re-checks the switches: disabled or raised to critical since queueing means it does not run", async () => {
   await parkHighRisk();
   switches.high_skill = { enabled: false };
-  const disabled = await resolvePendingSkill("exec-1", "confirm");
+  const disabled = await resolvePendingSkill(USER, "exec-1", "confirm");
   expect(disabled.status).toBe("rejected");
   expect(disabled.message).toContain("disabled since this call was queued");
 
   audit = { ...audit!, status: "pending" };
   switches.high_skill = { risk_level: "critical" };
-  const critical = await resolvePendingSkill("exec-1", "confirm");
+  const critical = await resolvePendingSkill(USER, "exec-1", "confirm");
   expect(critical.status).toBe("rejected");
   expect(critical.message).toContain("now critical");
   expect(ran).toHaveLength(0);
@@ -244,7 +248,7 @@ test("confirmation re-checks the switches: disabled or raised to critical since 
 test("confirming a call whose skill has since been removed fails the audit row", async () => {
   await parkHighRisk();
   skills.delete("high_skill");
-  const out = await resolvePendingSkill("exec-1", "confirm");
+  const out = await resolvePendingSkill(USER, "exec-1", "confirm");
 
   expect(out.status).toBe("unknown_skill");
   expect(audit?.status).toBe("failed");

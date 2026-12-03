@@ -66,3 +66,26 @@ export async function useTestDatabase(options: { owner?: boolean } = {}): Promis
   });
   return { name, url: url.href, sql };
 }
+
+/**
+ * The harness superuser on this clone, for rows of a second account and for reading across accounts:
+ * the owner-bridge login is pinned to one account by RLS and cannot insert into `users`. The caller closes it.
+ */
+export function superuserSql(database: TestDatabase): SQL {
+  const raw = process.env.PIDRA_TEST_SUPERUSER_URL;
+  if (!raw) throw new Error("PIDRA_TEST_SUPERUSER_URL is not set: run these tests with `bun run test:db`");
+  const url = new URL(raw);
+  url.pathname = `/${database.name}`;
+  assertThrowawayUrl(url.href);
+  return new SQL(url.href, { max: 1 });
+}
+
+/** Adds a second account row, as the superuser. */
+export async function addAccount(database: TestDatabase, id: string, email: string): Promise<void> {
+  const su = superuserSql(database);
+  try {
+    await su`insert into users (id, email, email_verified_at, role) values (${id}, ${email}, now(), 'admin')`;
+  } finally {
+    await su.close();
+  }
+}

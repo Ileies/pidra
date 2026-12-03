@@ -9,7 +9,8 @@ import { extractJson } from "../../src/ai/openai";
 import { stripControlChars } from "../../src/util/text";
 import { addSonnetTokens } from "../progress";
 import { mapPool } from "./pool";
-import { db } from "../../src/db";
+import { withPipelineUser } from "../../src/db/tenant";
+import type { TenantId } from "../../src/db/tenant-id";
 import { contextBuilderIndexedItems } from "../../src/db/schema";
 
 /** Stored verbatim as the `data` JSON of the index row; loadStoredExtractions casts it back, so keep it backward compatible. */
@@ -39,6 +40,7 @@ interface RawEmailExtraction {
 const CONCURRENCY = Number(process.env.CONTEXT_BUILDER_EXTRACT_CONCURRENCY ?? 8);
 
 export async function extractEmails(
+  user: TenantId,
   emails: EmailItem[],
   runId: string,
   today: string,
@@ -74,7 +76,8 @@ export async function extractEmails(
 
       results.push(extraction);
 
-      await db.insert(contextBuilderIndexedItems).values({
+      await withPipelineUser(user, (tx) => tx.insert(contextBuilderIndexedItems).values({
+        userId: user,
         runId,
         source: "email",
         itemId: email.messageId,
@@ -82,7 +85,7 @@ export async function extractEmails(
       }).onConflictDoUpdate({
         target: [contextBuilderIndexedItems.userId, contextBuilderIndexedItems.source, contextBuilderIndexedItems.itemId],
         set: { runId, data: extraction },
-      });
+      }));
     } catch (err) {
       await logError("extract-email", err, email.messageId);
     } finally {

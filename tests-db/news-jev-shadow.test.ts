@@ -1,7 +1,8 @@
 // src/news/jev-shadow.ts against real SQL with a synthetic Jev transport: only eligible stories are
 // scored, only public fields leave, the ledger gets one row per story and task, and a failure never throws.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { useTestDatabase } from "./fixtures/database";
+import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
+import type { TenantId } from "../src/db/tenant-id";
 
 const database = await useTestDatabase();
 const { db, jevDecisions, pipelineRuns } = await import("../src/db");
@@ -53,7 +54,7 @@ afterEach(() => {
   }
 });
 
-const inRun = <T>(fn: () => Promise<T>) => traceRun(runId, fn);
+const inRun = <T>(fn: () => Promise<T>) => traceRun(BRIDGE_OWNER_ID as TenantId, runId, fn);
 const rows = () => db.select().from(jevDecisions);
 
 describe("news shadow tasks", () => {

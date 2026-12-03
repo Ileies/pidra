@@ -35,6 +35,7 @@ mock.module("../context-builder/errors", () => ({
 
 const database = await useTestDatabase();
 const { synthesizePhase } = await import("../context-builder/phases/synthesize");
+const OWNER = (await import("../src/db/owner")).ownerUserId();
 const { detectMode, getSkipSet, getResumableRun, loadPreviousDocument, loadStoredExtractions } = await import("../context-builder/run-tracking");
 
 const mail = (messageId: string, from = "anna@example.com"): Any => ({
@@ -53,7 +54,7 @@ const state = () => ({ phases: { synthesis: { done: false } } }) as Any;
 const phase = (mode: "full" | "update", fetched: { taskItems?: Any[]; githubRepos?: Any[] }, extracted: { emails?: Any[]; notes?: Any[] } = {}) => {
   const s = state();
   const done = synthesizePhase(
-    { mode, state: s, config: {}, dbRunId: undefined, today: "2026-10-06", fromIndex: false } as never,
+    { user: OWNER, mode, state: s, config: {}, dbRunId: undefined, today: "2026-10-06", fromIndex: false } as never,
     { taskItems: fetched.taskItems ?? [], githubRepos: fetched.githubRepos ?? [] } as never,
     { emailExtractions: extracted.emails ?? [], noteExtractions: extracted.notes ?? [] } as never,
   );
@@ -221,21 +222,21 @@ describe("the run-tracking loaders", () => {
     await run("failed", { document: GOOD, items: 88, startedAt: "2026-09-02T00:00:00Z" });
     await run("completed", { document: null, items: 77, startedAt: "2026-09-02T12:00:00Z" });
     await run("completed", { document: GOOD, items: 40, startedAt: "2026-09-01T00:00:00Z" });
-    expect(await loadPreviousDocument()).toEqual({ context: GOOD, itemsIndexed: 40 });
+    expect(await loadPreviousDocument(OWNER)).toEqual({ context: GOOD, itemsIndexed: 40 });
   });
 
   test("a good document as far back as the fifth newest run is still found", async () => {
     for (let i = 0; i < 4; i++) await run("completed", { document: "broken", startedAt: `2026-09-0${i + 2}T00:00:00Z` });
     await run("completed", { document: GOOD, items: 40, startedAt: "2026-09-01T00:00:00Z" });
-    expect(await loadPreviousDocument()).toEqual({ context: GOOD, itemsIndexed: 40 });
+    expect(await loadPreviousDocument(OWNER)).toEqual({ context: GOOD, itemsIndexed: 40 });
   });
 
   test("nothing usable within the last five runs means no previous document", async () => {
     for (let i = 0; i < 5; i++) await run("completed", { document: "broken", startedAt: `2026-09-0${i + 2}T00:00:00Z` });
     await run("completed", { document: GOOD, items: 40, startedAt: "2026-09-01T00:00:00Z" });
-    expect(await loadPreviousDocument()).toEqual({ context: "", itemsIndexed: 0 });
+    expect(await loadPreviousDocument(OWNER)).toEqual({ context: "", itemsIndexed: 0 });
     await database.sql`truncate context_builder_runs cascade`;
-    expect(await loadPreviousDocument()).toEqual({ context: "", itemsIndexed: 0 });
+    expect(await loadPreviousDocument(OWNER)).toEqual({ context: "", itemsIndexed: 0 });
   });
 
   test("the stored corpus is split by source and skips rows without an extraction", async () => {
@@ -243,7 +244,7 @@ describe("the run-tracking loaders", () => {
     await store("keep", "k1", note("k1"));
     await store("tasks", "t1", task("t1"));
     await store("email", "m2", null);
-    const { emails, notes } = await loadStoredExtractions();
+    const { emails, notes } = await loadStoredExtractions(OWNER);
     expect(emails).toHaveLength(1);
     expect(notes).toHaveLength(1);
     expect([emails[0]!.messageId, notes[0]!.id]).toEqual(["m1", "k1"]);
@@ -253,24 +254,24 @@ describe("the run-tracking loaders", () => {
     await store("email", "m1", mail("m1"));
     await store("email", "m2", null);
     await store("keep", "k1", note("k1"));
-    expect([...(await getSkipSet("email"))].sort()).toEqual(["m1", "m2"]);
-    expect([...(await getSkipSet("github"))]).toEqual([]);
+    expect([...(await getSkipSet(OWNER, "email"))].sort()).toEqual(["m1", "m2"]);
+    expect([...(await getSkipSet(OWNER, "github"))]).toEqual([]);
   });
 
   test("a plain run is a full build until one has completed; then it is an update unless forced full", async () => {
-    expect(await detectMode(false, false)).toBe("full");
-    expect(await detectMode(false, true)).toBe("update");
+    expect(await detectMode(OWNER, false, false)).toBe("full");
+    expect(await detectMode(OWNER, false, true)).toBe("update");
     await run("failed", { startedAt: "2026-09-01T00:00:00Z" });
-    expect(await detectMode(false, false)).toBe("full");
+    expect(await detectMode(OWNER, false, false)).toBe("full");
     await run("completed", { startedAt: "2026-09-02T00:00:00Z" });
-    expect(await detectMode(false, false)).toBe("update");
-    expect(await detectMode(true, true)).toBe("full");
+    expect(await detectMode(OWNER, false, false)).toBe("update");
+    expect(await detectMode(OWNER, true, true)).toBe("full");
   });
 
   test("the newest run still marked running is the one to resume", async () => {
-    expect(await getResumableRun()).toBeNull();
+    expect(await getResumableRun(OWNER)).toBeNull();
     await run("running", { startedAt: "2026-09-01T00:00:00Z" });
     const [{ id }] = await run("running", { startedAt: "2026-09-02T00:00:00Z" }).then(() => database.sql`select id from context_builder_runs order by started_at desc limit 1`);
-    expect(await getResumableRun()).toEqual({ id, mode: "update" });
+    expect(await getResumableRun(OWNER)).toEqual({ id, mode: "update" });
   });
 });

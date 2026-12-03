@@ -1,6 +1,7 @@
 import type Imap from "imap";
 import { and, eq } from "drizzle-orm";
 import { db, ingestDrops, rawItems, existingMessageIds, sourceQuality } from "../db";
+import { ownerUserId } from "../db/owner";
 import { parseImapMessage, prepareImapMessage } from "./imap-message";
 import { openImap } from "./imap-client";
 import { imapSince } from "./imap-window";
@@ -71,7 +72,7 @@ export async function ingestImapAccount(account: EmailAccount, runDate: string, 
 
   for (let start = 0; start < raw.length; start += PARSE_BATCH) {
     const batch = await Promise.all(raw.slice(start, start + PARSE_BATCH).map(parseImapMessage));
-    const known = await existingMessageIds(batch.flatMap((p) => (p.messageId ? [p.messageId] : [])));
+    const known = await existingMessageIds(ownerUserId(), batch.flatMap((p) => (p.messageId ? [p.messageId] : [])));
     const drops: (typeof ingestDrops.$inferInsert)[] = [];
     const items: (typeof rawItems.$inferInsert)[] = [];
 

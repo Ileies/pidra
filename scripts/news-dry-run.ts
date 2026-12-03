@@ -18,6 +18,7 @@ import { utcDay } from "../src/util/time";
 import { and, eq, isNull } from "drizzle-orm";
 import { db, notes } from "../src/db";
 import { activePrompt } from "../src/ai/active-prompts";
+import { ownerUserId } from "../src/db/owner";
 import { synthesize } from "../src/ai/openai";
 import { runNewsDesk, toExtraction } from "../src/news/run";
 import { NEWS_SOURCE_TYPE } from "../src/news/config";
@@ -64,7 +65,7 @@ if (args.includes("--editor") && passed.length > 0) {
     .from(notes)
     .where(and(eq(notes.scope, "intel"), isNull(notes.deletedAt)));
   const { payload, refs } = editorPayload(passed, outcome.home, intel.map((n) => n.content), date);
-  const prompt = await activePrompt("news");
+  const prompt = await activePrompt(ownerUserId(), "news");
   const result = await synthesize(prompt.text, payload);
   console.log(`\n----- News section (${result.tokensIn} in, ${result.tokensOut} out) -----\n`);
   console.log(finishNewsSection(result.text, refs, outcome.home));

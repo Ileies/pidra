@@ -1,10 +1,11 @@
 import { errMessage } from "../../util/text";
-import { db, chatConversations, chatMessages, type ChatToolCall } from "../../db";
-import { eq } from "drizzle-orm";
+import { chatConversations, chatMessages, type ChatToolCall } from "../../db/schema";
+import { withPipelineUser } from "../../db/tenant";
+import type { TenantId } from "../../db/tenant-id";
+import { and, eq } from "drizzle-orm";
 import { converse, type ResponseInput } from "../openai";
 import { executeSkill } from "../../skills/execute";
 import { loadPromptVars } from "../../settings/store";
-import { ownerUserId } from "../../db/owner";
 import { normaliseContext, systemPrompt, type TurnContextInput } from "./context";
 import { skillTools, skillTouches } from "./tools";
 import { buildHistory, MAX_TOOL_RESULT_CHARS } from "./history";
@@ -35,16 +36,17 @@ export type TurnEvent =
 type TurnContext = ReturnType<typeof normaliseContext>;
 
 /** The conversation a turn belongs to: the one named, which must exist, or a new one titled from the message. */
-async function openConversation(conversationId: string | undefined, text: string, ctx: TurnContext, origin: string): Promise<string> {
+async function openConversation(user: TenantId, conversationId: string | undefined, text: string, ctx: TurnContext, origin: string): Promise<string> {
   if (conversationId) {
-    const [existing] = await db.select({ id: chatConversations.id }).from(chatConversations).where(eq(chatConversations.id, conversationId)).limit(1);
+    const [existing] = await withPipelineUser(user, (tx) => tx.select({ id: chatConversations.id }).from(chatConversations)
+      .where(and(eq(chatConversations.userId, user), eq(chatConversations.id, conversationId))).limit(1));
     if (!existing) throw new Error(`no conversation ${conversationId}`);
     return conversationId;
   }
-  const [created] = await db
+  const [created] = await withPipelineUser(user, (tx) => tx
     .insert(chatConversations)
-    .values({ title: text.slice(0, 80), surface: ctx.surface, origin })
-    .returning({ id: chatConversations.id });
+    .values({ userId: user, title: text.slice(0, 80), surface: ctx.surface, origin })
+    .returning({ id: chatConversations.id }));
   return created.id;
 }
 
@@ -54,6 +56,7 @@ async function openConversation(conversationId: string | undefined, text: string
  * what to record on the turn.
  */
 async function* runToolCall(
+  user: TenantId,
   call: { callId: string; name: string; argumentsJson?: string | null },
   ctx: TurnContext,
   conversationId: string,
@@ -70,7 +73,7 @@ async function* runToolCall(
 
   yield { type: "tool_call", name: call.name, arguments: args };
 
-  const executed = await executeSkill(call.name, args, "chat", {
+  const executed = await executeSkill(user, call.name, args, "chat", {
     surface: ctx.surface,
     conversationId,
     timeZone: ctx.timeZone,
@@ -92,6 +95,7 @@ async function* runToolCall(
  * by queueing and tool rounds, not by token emission.
  */
 export async function* streamMessage(
+  user: TenantId,
   userMessage: string,
   conversationId: string | undefined,
   contextInput: TurnContextInput = {},
@@ -101,20 +105,21 @@ export async function* streamMessage(
   if (!text) throw new Error("message is required");
 
   const ctx = normaliseContext(contextInput);
-  const id = await openConversation(conversationId, text, ctx, origin);
+  const id = await openConversation(user, conversationId, text, ctx, origin);
   yield { type: "conversation", id };
 
-  const history = await buildHistory(id);
-  await db.insert(chatMessages).values({
+  const history = await buildHistory(user, id);
+  await withPipelineUser(user, (tx) => tx.insert(chatMessages).values({
+    userId: user,
     conversationId: id,
     role: "user",
     content: text,
     pageContext: ctx,
-  });
+  }));
 
   const input: ResponseInput = [...history, { role: "user", content: text }];
-  const tools = await skillTools(ctx.surface);
-  const vars = await loadPromptVars(ownerUserId());
+  const tools = await skillTools(user, ctx.surface);
+  const vars = await loadPromptVars(user);
   const toolCalls: ChatToolCall[] = [];
   const touched = new Set<string>();
   let reply = "";
@@ -134,7 +139,7 @@ export async function* streamMessage(
       input.push(...result.output);
 
       for (const call of result.functionCalls) {
-        const { output, record } = yield* runToolCall(call, ctx, id, touched);
+        const { output, record } = yield* runToolCall(user, call, ctx, id, touched);
         input.push({ type: "function_call_output", call_id: call.callId, output });
         toolCalls.push(record);
       }
@@ -149,17 +154,18 @@ export async function* streamMessage(
     // than losing the fact that a write happened.
     const message = errMessage(err);
     reply = reply || `The run was interrupted: ${message}`;
-    await persistAssistantTurn(id, reply, toolCalls, ctx);
+    await persistAssistantTurn(user, id, reply, toolCalls, ctx);
     yield { type: "error", message };
     return;
   }
 
-  await persistAssistantTurn(id, reply, toolCalls, ctx);
+  await persistAssistantTurn(user, id, reply, toolCalls, ctx);
   yield { type: "done", reply, toolCalls, touched: [...touched] };
 }
 
 /** The non-streaming form, for the plain JSON endpoint. Same loop, collected. */
 export async function sendMessage(
+  user: TenantId,
   userMessage: string,
   conversationId?: string,
   contextInput: TurnContextInput = {},
@@ -170,7 +176,7 @@ export async function sendMessage(
   let toolCalls: ChatToolCall[] = [];
   let touched: string[] = [];
 
-  for await (const event of streamMessage(userMessage, conversationId, contextInput, origin)) {
+  for await (const event of streamMessage(user, userMessage, conversationId, contextInput, origin)) {
     if (event.type === "conversation") id = event.id;
     else if (event.type === "text") reply = event.text;
     else if (event.type === "done") {

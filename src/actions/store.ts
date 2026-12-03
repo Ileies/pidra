@@ -13,6 +13,7 @@ import { reportActions } from "../db/schema";
 import type { TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
 import { calendarTimeZone } from "../ingest/google";
+import { ownerUserId } from "../db/owner";
 import { executeSkill } from "../skills/execute";
 import { sameThing, type ActionKind, type Proposal } from "./propose";
 
@@ -99,7 +100,7 @@ export async function runAction(user: TenantId, id: string): Promise<{ action: R
     throw new ActionError("conflict", row.status === "running" ? "This action is already running." : `This action is ${row.status}.`);
   }
 
-  const outcome = await executeSkill(claimed.skillName, claimed.parameters, "quick_action", {
+  const outcome = await executeSkill(ownerUserId(), claimed.skillName, claimed.parameters, "quick_action", {
     runDate: claimed.runDate,
     actor: "user",
     // The proposal already holds instants; the zone only labels the event it creates.

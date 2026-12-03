@@ -1,4 +1,5 @@
 import { db, rawItems, rawItemExists } from "../db";
+import { ownerUserId } from "../db/owner";
 import { utcDay } from "../util/time";
 
 export interface SmsPayload {
@@ -17,7 +18,7 @@ export async function storeSms(payload: SmsPayload): Promise<SmsResult> {
 
   const tsMs = payload.timestamp ?? Date.now();
   const messageId = `sms:${from}:${tsMs}`;
-  if (await rawItemExists(messageId)) return "duplicate";
+  if (await rawItemExists(ownerUserId(), messageId)) return "duplicate";
 
   const receivedAt = new Date(tsMs).toISOString();
   await db.insert(rawItems).values({

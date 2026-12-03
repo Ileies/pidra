@@ -26,6 +26,7 @@ import updateCalendarEvent from "../../skills/update_calendar_event";
 import updateNote from "../../skills/update_note";
 import updateTodoItem from "../../skills/update_todo_item";
 import writeNote from "../../skills/write_note";
+import type { TenantId } from "../db/tenant-id";
 
 /**
  * Skill registry and the skill types. Skills live in repo-root skills/*.ts and are registered by
@@ -46,6 +47,8 @@ export interface SkillParam {
  * A skill that does not need any of it simply declares `execute: async (params) => ...`.
  */
 export interface SkillContext {
+  /** The account the call runs for: a skill passes it to every store it reads or writes, never an ambient default. */
+  user: TenantId;
   /** The `skill_executions` row this call is already logged under. */
   executionId: string;
   triggeredBy: string;

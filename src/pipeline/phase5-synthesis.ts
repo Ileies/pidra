@@ -4,6 +4,7 @@
 // `run.ts`. The prompts are the active versions (`activePrompt`), not imported constants. The
 // section outputs must keep the heading shape `report-json.ts` parses.
 import { activePrompt, type PromptSection } from "../ai/active-prompts";
+import { ownerUserId } from "../db/owner";
 import { synthesize, type CallOptions } from "../ai/openai";
 import type { ContextPayload } from "./phase3-context";
 import type { ExtractionWithSource } from "./gate-items";
@@ -13,7 +14,6 @@ import type { NewsExtraction } from "../news/validate";
 import { db, extractions } from "../db";
 import { inArray } from "drizzle-orm";
 import { selectNotes } from "../notes/select";
-import { ownerUserId } from "../db/owner";
 import { SECTION1_CAPACITY } from "./section1-handoff";
 import { recentlyTold } from "./told";
 import { judgeSection1Repeats } from "./section1-repeats";
@@ -65,7 +65,7 @@ async function synthesizeSection(
   payload: string,
   opts: CallOptions = {},
 ) {
-  const prompt = await activePrompt(section);
+  const prompt = await activePrompt(ownerUserId(), section);
   const label = prompt.source === "db" ? `prompt v${prompt.version}` : "code prompt";
   console.log(`[Phase 5] ${name} synthesis starting (${label})`);
   const result = await synthesize(prompt.text, payload, opts);

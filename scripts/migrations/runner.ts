@@ -49,7 +49,7 @@ export async function assertFixtureConnection(tx: Tx): Promise<void> {
 /** Server-enforced transaction boundary: SPI runs the trusted SQL text as an indivisible script,
  * so even a stray top-level COMMIT/ROLLBACK in a migration fails without committing partial DDL.
  * The delimiters never occur in the body, which can contain DO blocks, functions and comments. */
-function guardedSql(m: Migration) {
+export function guardedSql(m: Migration) {
   let quote = "pidra_migration";
   while (m.sql.includes(`$${quote}$`) || m.sql.includes(`$${quote}_do$`)) quote += "_";
   return `DO $${quote}_do$ BEGIN EXECUTE $${quote}$${m.sql}$${quote}$; END $${quote}_do$`;

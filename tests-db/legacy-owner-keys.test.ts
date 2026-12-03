@@ -2,6 +2,7 @@
 // conflict target and relies on the session default for it. A target left on the old key throws here.
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
+import { setPrivateEnv } from "./fixtures/dashboard";
 import { ALL_TABLE_GRANTS, useAppConnection } from "./fixtures/app-connection";
 import { requireTenantId } from "../src/db/tenant-id";
 

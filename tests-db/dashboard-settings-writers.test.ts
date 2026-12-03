@@ -9,7 +9,6 @@ import { addAccount, BRIDGE_OWNER_ID, useAppLogin, useTestDatabase } from "./fix
 import { requireTenantId } from "../src/db/tenant-id";
 
 const KEY_HEX = "ab".repeat(32);
-const owner = requireTenantId(BRIDGE_OWNER_ID);
 const database = await useTestDatabase();
 await useAppLogin(database);
 setPrivateEnv({ CONFIG_ENCRYPTION_KEY: KEY_HEX });

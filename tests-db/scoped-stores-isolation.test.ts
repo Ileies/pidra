@@ -108,14 +108,12 @@ describe("push", () => {
 
 describe("raw items, deepen and the trace", () => {
   test("lookups, deepen and span writes never cross accounts", async () => {
-    const { rawItemExists, existingMessageIds } = await import("../src/db");
+    const { existingMessageIds } = await import("../src/ingest/known-messages");
     const { deepen } = await import("../src/ai/deepen");
     const { traceRun, span } = await import("../src/util/trace");
 
     const [raw] = await sql`insert into raw_items (user_id, run_date, source_type, source_name, message_id) values (${A}, '2026-10-05', 'newsletter', 'Digest', 'm-alpha') returning id`;
     const [ext] = await sql`insert into extractions (user_id, raw_item_id, run_date, extracted_json) values (${A}, ${raw.id}, '2026-10-05', '{"headline":"h"}'::jsonb) returning id`;
-    expect(await rawItemExists(A, "m-alpha")).toBe(true);
-    expect(await rawItemExists(B, "m-alpha")).toBe(false);
     expect([...(await existingMessageIds(A, ["m-alpha", "other"]))]).toEqual(["m-alpha"]);
     expect((await existingMessageIds(B, ["m-alpha"])).size).toBe(0);
     await expect(deepen(B, [ext.id])).rejects.toThrow("Items not found");

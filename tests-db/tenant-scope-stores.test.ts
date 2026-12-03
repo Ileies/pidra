@@ -1,7 +1,7 @@
 // Account isolation of the converted stores (notes, questions, quick actions, corrections, lookup,
 // contacts): with two accounts in one database, B can neither read nor change A's rows through them.
 import { describe, expect, mock, test } from "bun:test";
-import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
+import { addAccount, asSuperuser, BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
 
 mock.module("../src/skills/execute", () => ({ executeSkill: async () => ({ status: "executed", message: "ok" }) }));
 mock.module("../src/ingest/google", () => ({ calendarTimeZone: async () => "UTC", listCalendarEvents: async () => [] }));
@@ -15,7 +15,7 @@ const database = await useTestDatabase();
 const { requireTenantId } = await import("../src/db/tenant-id");
 const a = requireTenantId(BRIDGE_OWNER_ID);
 const b = requireTenantId(crypto.randomUUID());
-await database.sql`INSERT INTO users (id,email) VALUES (${b},'beta-scope@example.test')`;
+await addAccount(database, b, "beta-scope@example.test");
 
 const notes = await import("../src/notes/store");
 const loads = await import("../src/notes/loads");
@@ -133,7 +133,7 @@ describe("contacts, corrections and lookup", () => {
     // The same address is a separate contact for B, and neither teaching nor adding it edits A's row.
     await teachContact(b, "anna@example.com", "my colleague", "2030-06-15");
     await corrections.addContact(b, { identifier: "ben@example.com", name: "Ben" });
-    const rows = await database.sql`SELECT user_id, identifier, name, relationship FROM contacts ORDER BY identifier`;
+    const rows = await asSuperuser(database, (su) => su`SELECT user_id, identifier, name, relationship FROM contacts ORDER BY identifier`);
     expect(rows.filter((r: any) => r.user_id === a)).toMatchObject([{ identifier: "anna@example.com", name: "Anna A.", relationship: "landlord" }]);
     expect(rows.filter((r: any) => r.user_id === b)).toMatchObject([
       { identifier: "anna@example.com", relationship: "colleague" }, { identifier: "ben@example.com", name: "Ben" },

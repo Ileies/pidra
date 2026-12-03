@@ -1,7 +1,8 @@
 import { readForm } from "#lib/server/form.js";
 import type { Actions, PageServerLoad } from "./$types";
 import { fail } from "@sveltejs/kit";
-import { sql } from "#lib/server/postgres.js";
+import { userQuery } from "#lib/server/postgres.js";
+import { requestUser } from "#lib/server/requestUser.js";
 import { setSourceActive } from "#lib/server/sources.js";
 import { recentDailyScores, type DailyScore } from "#lib/server/sourceScores.js";
 
@@ -22,21 +23,23 @@ export interface SourceRow {
 
 type QualityRow = Omit<SourceRow, "dailyScores" | "lastDelivery">;
 
-export const load: PageServerLoad = async () => {
-  const db = sql();
+export const load: PageServerLoad = async ({ locals }) => {
+  const user = requestUser(locals);
   const [qualityRows, dailyRows, deliveryRows] = await Promise.all([
-    db<QualityRow[]>`
+    userQuery(user)<QualityRow>`
       SELECT source_name AS "sourceName", is_active AS "isActive",
              disabled_at::text AS "disabledAt", disabled_reason AS "disabledReason",
              trust_score AS "trustScore",
              composite_score_30d AS "compositeScore30d", unsubscribe_url AS "unsubscribeUrl"
-      FROM source_quality
+      FROM public.source_quality
+      WHERE user_id = ${user}
       ORDER BY composite_score_30d DESC NULLS LAST
     `,
-    recentDailyScores(),
-    db<{ sourceName: string; lastDelivery: string | Date | null }[]>`
+    recentDailyScores(user),
+    userQuery(user)<{ sourceName: string; lastDelivery: string | Date | null }>`
       SELECT source_name AS "sourceName", max(received_at) AS "lastDelivery"
-      FROM raw_items
+      FROM public.raw_items
+      WHERE user_id = ${user}
       GROUP BY source_name
     `,
   ]);
@@ -62,7 +65,8 @@ export const load: PageServerLoad = async () => {
 };
 
 export const actions: Actions = {
-  toggle: async ({ request }) => {
+  toggle: async ({ request, locals }) => {
+    const user = requestUser(locals);
     const form = await readForm(request);
     const sourceName = form.text("sourceName");
     const isActive = form.flag("isActive");
@@ -71,7 +75,7 @@ export const actions: Actions = {
     if (!sourceName) return fail(400, { error: "sourceName required" });
 
     try {
-      await setSourceActive(sourceName, isActive, reason);
+      await setSourceActive(user, sourceName, isActive, reason);
     } catch (err) {
       console.error("source toggle failed", err);
       return fail(500, { error: "Could not update the source." });

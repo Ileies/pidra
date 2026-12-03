@@ -1,6 +1,7 @@
 import type { Actions, PageServerLoad } from "./$types";
 import { fail } from "@sveltejs/kit";
 import { NewsletterSettingsError, listFeeds, createFeed, updateFeed, deleteFeed } from "#lib/server/newsletters.js";
+import { requestUser } from "#lib/server/requestUser.js";
 
 const field = (data: FormData, name: string) => String(data.get(name) ?? "");
 
@@ -12,26 +13,29 @@ function settingsError(err: unknown) {
   throw err;
 }
 
-export const load: PageServerLoad = async () => ({ feeds: await listFeeds() });
+export const load: PageServerLoad = async ({ locals }) => ({ feeds: await listFeeds(requestUser(locals)) });
 
 export const actions: Actions = {
-  createFeed: async ({ request }) => {
+  createFeed: async ({ request, locals }) => {
+    const user = requestUser(locals);
     const data = await request.formData();
     try {
-      const feed = await createFeed(field(data, "sourceName"), field(data, "url"));
+      const feed = await createFeed(user, field(data, "sourceName"), field(data, "url"));
       return { message: "Feed added.", feed };
     } catch (err) { return settingsError(err); }
   },
-  updateFeed: async ({ request }) => {
+  updateFeed: async ({ request, locals }) => {
+    const user = requestUser(locals);
     const data = await request.formData();
     try {
-      await updateFeed(field(data, "oldName"), field(data, "sourceName"), field(data, "url"));
+      await updateFeed(user, field(data, "oldName"), field(data, "sourceName"), field(data, "url"));
       return { message: "Feed updated." };
     } catch (err) { return settingsError(err); }
   },
-  deleteFeed: async ({ request }) => {
+  deleteFeed: async ({ request, locals }) => {
+    const user = requestUser(locals);
     const data = await request.formData();
-    await deleteFeed(field(data, "sourceName"));
+    await deleteFeed(user, field(data, "sourceName"));
     return { message: "Feed removed. It will no longer be polled." };
   },
 };

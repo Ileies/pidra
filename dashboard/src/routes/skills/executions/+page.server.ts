@@ -1,5 +1,6 @@
 import type { PageServerLoad } from "./$types";
-import { sql } from "#lib/server/postgres.js";
+import { userQuery } from "#lib/server/postgres.js";
+import { requestUser } from "#lib/server/requestUser.js";
 import { parseJsonb } from "#lib/jsonb.js";
 
 // `/skills/executions` (online-only): the last 100 non-pending `skill_executions` rows, newest first.
@@ -14,11 +15,12 @@ interface SkillExecution {
   created_at: string;
 }
 
-export const load: PageServerLoad = async () => {
-  const rows = await sql()`
+export const load: PageServerLoad = async ({ locals }) => {
+  const user = requestUser(locals);
+  const rows = await userQuery(user)`
     SELECT id, run_date, skill_name, parameters, status, result, triggered_by, created_at
-    FROM skill_executions
-    WHERE status <> 'pending'
+    FROM public.skill_executions
+    WHERE user_id = ${user} AND status <> 'pending'
     ORDER BY created_at DESC
     LIMIT 100
   `;

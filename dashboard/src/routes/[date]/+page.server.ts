@@ -1,7 +1,9 @@
 import type { Actions } from "./$types";
 import { readForm } from "#lib/server/form.js";
 import { fail } from "@sveltejs/kit";
-import { rateExtraction, UUID_RE } from "#lib/server/extractions.js";
+import { UUID_RE } from "#lib/server/extractions.js";
+import { requestUser } from "#lib/server/requestUser.js";
+import { rateTenantExtraction } from "#lib/server/tenantExtractions.js";
 import { bridgeAction } from "#lib/server/bridge.js";
 
 /**
@@ -17,7 +19,8 @@ export const actions: Actions = {
    * Rating from inside the report (C4). `feedback_events` only filled up if the reader took a
    * two-click detour to the detail page, which starved the relevance calibration loop.
    */
-  rate: async ({ request }) => {
+  rate: async ({ request, locals }) => {
+    const user = requestUser(locals);
     const form = await readForm(request);
     const extractionId = form.text("extraction_id");
     const signal = form.text("signal");
@@ -25,7 +28,7 @@ export const actions: Actions = {
     if (!extractionId || !UUID_RE.test(extractionId)) return fail(400, { error: "Invalid extraction id" });
     if (signal !== "1" && signal !== "-1") return fail(400, { error: "Invalid signal" });
 
-    const eventType = await rateExtraction(extractionId, signal);
+    const eventType = await rateTenantExtraction(user, extractionId, signal);
     if (!eventType) return fail(404, { error: "Extraction not found" });
     return { rated: extractionId, eventType };
   },

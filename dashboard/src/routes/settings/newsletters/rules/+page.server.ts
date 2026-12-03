@@ -1,6 +1,7 @@
 import type { Actions, PageServerLoad } from "./$types";
 import { fail } from "@sveltejs/kit";
 import { NewsletterSettingsError, listSenderRules, createSenderRule, updateSenderRule, deleteSenderRule } from "#lib/server/newsletters.js";
+import { requestUser } from "#lib/server/requestUser.js";
 
 const field = (data: FormData, name: string) => String(data.get(name) ?? "");
 
@@ -12,26 +13,29 @@ function settingsError(err: unknown) {
   throw err;
 }
 
-export const load: PageServerLoad = async () => ({ rules: await listSenderRules() });
+export const load: PageServerLoad = async ({ locals }) => ({ rules: await listSenderRules(requestUser(locals)) });
 
 export const actions: Actions = {
-  createRule: async ({ request }) => {
+  createRule: async ({ request, locals }) => {
+    const user = requestUser(locals);
     const data = await request.formData();
     try {
-      await createSenderRule(field(data, "matchKind"), field(data, "pattern"), field(data, "sourceName"));
+      await createSenderRule(user, field(data, "matchKind"), field(data, "pattern"), field(data, "sourceName"));
       return { message: "Sender rule added." };
     } catch (err) { return settingsError(err); }
   },
-  updateRule: async ({ request }) => {
+  updateRule: async ({ request, locals }) => {
+    const user = requestUser(locals);
     const data = await request.formData();
     try {
-      await updateSenderRule(field(data, "id"), field(data, "matchKind"), field(data, "pattern"), field(data, "sourceName"));
+      await updateSenderRule(user, field(data, "id"), field(data, "matchKind"), field(data, "pattern"), field(data, "sourceName"));
       return { message: "Sender rule updated." };
     } catch (err) { return settingsError(err); }
   },
-  deleteRule: async ({ request }) => {
+  deleteRule: async ({ request, locals }) => {
+    const user = requestUser(locals);
     const data = await request.formData();
-    await deleteSenderRule(field(data, "id"));
+    await deleteSenderRule(user, field(data, "id"));
     return { message: "Sender rule removed." };
   },
 };

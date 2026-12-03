@@ -3,8 +3,8 @@ import { readForm } from "#lib/server/form.js";
 import type { Actions, PageServerLoad } from "./$types";
 import { fail } from "@sveltejs/kit";
 import { acknowledgeNotification, runNotificationKey } from "#lib/server/notifications.js";
-import { sql } from "#lib/server/postgres.js";
-import { mapRun, runColumns, type RunSummary } from "#lib/server/runs.js";
+import { requestUser } from "#lib/server/requestUser.js";
+import { loadRuns, type RunSummary } from "#lib/server/runs.js";
 
 /**
  * `/runs` data: the last 90 `pipeline_runs` (newest first) with the report's token counts joined on
@@ -18,21 +18,8 @@ export interface RunRow extends RunSummary {
   unreviewed: boolean;
 }
 
-export const load: PageServerLoad = async () => {
-  const db = sql();
-  const rows = await db`
-    SELECT
-      ${runColumns()},
-      (n.notification_key IS NULL
-        AND (r.status = 'failed' OR COALESCE(jsonb_array_length(r.step_errors), 0) > 0)) AS unreviewed
-    FROM pipeline_runs r
-    LEFT JOIN daily_reports d ON d.report_date = r.run_date
-    LEFT JOIN notification_reads n ON n.notification_key = 'run:' || r.id::text
-    ORDER BY r.started_at DESC
-    LIMIT 90
-  `;
-
-  const runs: RunRow[] = rows.map((row) => ({ ...mapRun(row), unreviewed: row.unreviewed === true }));
+export const load: PageServerLoad = async ({ locals }) => {
+  const runs: RunRow[] = await loadRuns(requestUser(locals));
 
   const completed = runs.filter((run) => run.status === "completed");
 

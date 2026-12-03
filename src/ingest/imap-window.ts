@@ -1,6 +1,8 @@
 // How far back the daily IMAP ingest reads: from the last completed run, within a floor and a cap.
 import { and, desc, eq, lt } from "drizzle-orm";
-import { db, pipelineRuns } from "../db";
+import { pipelineRuns } from "../db";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
 
 const DAY = 86_400_000;
 /** An outage or skipped days still get covered, up to this far back. */
@@ -19,18 +21,18 @@ export function imapSince(now: Date, lastRunStart: Date | null, minDays: number)
 }
 
 /** `started_at` of the newest completed run of an earlier date; null before the first one. */
-export async function lastCompletedRunStart(runDate: string): Promise<Date | null> {
-  const [row] = await db
+export async function lastCompletedRunStart(user: TenantId, runDate: string): Promise<Date | null> {
+  const [row] = await withPipelineUser(user, (tx) => tx
     .select({ startedAt: pipelineRuns.startedAt })
     .from(pipelineRuns)
-    .where(and(eq(pipelineRuns.status, "completed"), lt(pipelineRuns.runDate, runDate)))
+    .where(and(eq(pipelineRuns.userId, user), eq(pipelineRuns.status, "completed"), lt(pipelineRuns.runDate, runDate)))
     .orderBy(desc(pipelineRuns.startedAt))
-    .limit(1);
+    .limit(1));
   return row?.startedAt ? new Date(row.startedAt) : null;
 }
 
 /** The `since` for one run's IMAP ingest, computed once so every account shares it. */
-export async function imapSinceForRun(runDate: string, now = new Date()): Promise<Date> {
+export async function imapSinceForRun(user: TenantId, runDate: string, now = new Date()): Promise<Date> {
   const minDays = parseInt(process.env.IMAP_LOOKBACK_DAYS ?? "1");
-  return imapSince(now, await lastCompletedRunStart(runDate), minDays);
+  return imapSince(now, await lastCompletedRunStart(user, runDate), minDays);
 }

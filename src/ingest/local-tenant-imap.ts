@@ -9,6 +9,7 @@ import { loadTenantNewsletterConfig, type NewsletterConfig } from "../config/new
 import { isUuid } from "../util/ids";
 import { isLocalDate } from "../util/time";
 import { imapSince } from "./imap-window";
+import { existingMessageIds } from "./known-messages";
 import {
   parseImapMessage, prepareImapMessage, type ImapMessageDrop, type ImapMessageItem, type ParsedImapMessage,
 } from "./imap-message";
@@ -35,17 +36,6 @@ function loadOwnedMailboxes(user: TenantId, ids: string[]) {
     .where(and(eq(emailAccounts.userId,user),inArray(emailAccounts.id,ids))));
 }
 type OwnedMailbox = Awaited<ReturnType<typeof loadOwnedMailboxes>>[number];
-
-async function knownMessageIds(user: TenantId, parsed: readonly ParsedImapMessage[]) {
-  const known = new Set<string>();
-  const ids = [...new Set(parsed.flatMap((mail) => mail.messageId ? [mail.messageId] : []))];
-  for (let i = 0; i < ids.length; i += WRITE_BATCH) {
-    const rows = await withPipelineUser(user,(tx) => tx.select({messageId:rawItems.messageId}).from(rawItems)
-      .where(and(eq(rawItems.userId,user),inArray(rawItems.messageId,ids.slice(i,i+WRITE_BATCH)))));
-    for (const item of rows) if (item.messageId) known.add(item.messageId);
-  }
-  return known;
-}
 
 function commitMailboxSnapshot(
   user: TenantId, day: string, mailbox: OwnedMailbox, now: string,
@@ -105,7 +95,7 @@ async function ingestMailbox(
     for (let i = 0; i < buffers.length; i += PARSE_BATCH) {
       parsed.push(...await Promise.all(buffers.slice(i,i+PARSE_BATCH).map(parseImapMessage)));
     }
-    const known = await knownMessageIds(user,parsed);
+    const known = await existingMessageIds(user,parsed.flatMap((mail) => mail.messageId ? [mail.messageId] : []));
     const items: IdentifiedMail[] = [], drops: ImapMessageDrop[] = [];
     const policy = {
       accountId:mailbox.login,isNewsAccount:mailbox.news,ignore:mailbox.ignore ?? undefined,newsletterConfig,

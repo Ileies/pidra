@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { ownerUserId } from "../../db/owner";
 import { storeSms, type SmsPayload } from "../../ingest/sms";
 import { bodyOf } from "../http";
 import { smsSecretAuthorized } from "../sms-auth";
@@ -12,7 +13,7 @@ sms.post("/webhook/sms", async (c) => {
     return c.json({ error: "Unauthorized" }, 401);
   }
 
-  const result = await storeSms(await bodyOf<SmsPayload>(c));
+  const result = await storeSms(ownerUserId(), await bodyOf<SmsPayload>(c));
   if (result === "invalid") return c.json({ error: "Missing from or body" }, 400);
   return c.json(result === "duplicate" ? { ok: true, duplicate: true } : { ok: true });
 });

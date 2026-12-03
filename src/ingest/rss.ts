@@ -1,8 +1,11 @@
 import { DAY_MS } from "../util/time";
 import { errMessage } from "../util/text";
 import Parser from "rss-parser";
-import { eq } from "drizzle-orm";
-import { db, rawItems, existingMessageIds, rssFeeds } from "../db";
+import { and, eq } from "drizzle-orm";
+import { rawItems, rssFeeds } from "../db";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
+import { existingMessageIds } from "./known-messages";
 import type { RssFeed } from "../config/rss-feeds";
 import { removeFooter, stripHtml } from "./html";
 
@@ -46,7 +49,7 @@ function buildRawContent(item: Parser.Item, sourceName: string): string {
   return parts.join("\n");
 }
 
-async function ingestFeed(feedConfig: RssFeed, since: Date, runDate: string): Promise<number> {
+async function ingestFeed(user: TenantId, feedConfig: RssFeed, since: Date, runDate: string): Promise<number> {
   const { sourceName, url } = feedConfig;
   try {
     const feed = await parser.parseURL(url);
@@ -59,8 +62,9 @@ async function ingestFeed(feedConfig: RssFeed, since: Date, runDate: string): Pr
       if (dedupKey && !fresh.has(dedupKey)) fresh.set(dedupKey, { item, pubDate });
     }
 
-    const known = await existingMessageIds([...fresh.keys()]);
+    const known = await existingMessageIds(user, [...fresh.keys()]);
     const rows = [...fresh].filter(([key]) => !known.has(key)).map(([messageId, { item, pubDate }]) => ({
+      userId: user,
       runDate,
       sourceType: "newsletter",
       sourceName,
@@ -73,23 +77,24 @@ async function ingestFeed(feedConfig: RssFeed, since: Date, runDate: string): Pr
     // decides, and the loser is skipped rather than failing this feed.
     const inserted = rows.length === 0
       ? []
-      : await db.insert(rawItems).values(rows).onConflictDoNothing({ target: [rawItems.userId, rawItems.messageId] }).returning({ id: rawItems.id });
+      : await withPipelineUser(user, (tx) => tx.insert(rawItems).values(rows)
+        .onConflictDoNothing({ target: [rawItems.userId, rawItems.messageId] }).returning({ id: rawItems.id }));
     const stored = inserted.length;
 
-    await db.update(rssFeeds).set({ lastError: null, lastErrorAt: null, lastSuccessAt: new Date().toISOString() })
-      .where(eq(rssFeeds.sourceName, sourceName));
+    await withPipelineUser(user, (tx) => tx.update(rssFeeds).set({ lastError: null, lastErrorAt: null, lastSuccessAt: new Date().toISOString() })
+      .where(and(eq(rssFeeds.userId, user), eq(rssFeeds.sourceName, sourceName))));
     return stored;
   } catch (err) {
     const error = errMessage(err).slice(0, 1000);
     console.warn(`[Ingest/RSS] [${sourceName}] Fetch failed: ${error}`);
-    await db.update(rssFeeds).set({ lastError: error, lastErrorAt: new Date().toISOString() })
-      .where(eq(rssFeeds.sourceName, sourceName));
+    await withPipelineUser(user, (tx) => tx.update(rssFeeds).set({ lastError: error, lastErrorAt: new Date().toISOString() })
+      .where(and(eq(rssFeeds.userId, user), eq(rssFeeds.sourceName, sourceName))));
     throw new Error(error);
   }
 }
 
 /** Env `RSS_LOOKBACK_DAYS` (default 14) sets the window. */
-export async function ingestRssFeeds(runDate: string, feeds: RssFeed[]): Promise<RssIngestResult> {
+export async function ingestRssFeeds(user: TenantId, runDate: string, feeds: RssFeed[]): Promise<RssIngestResult> {
   console.log(`[Ingest/RSS] Polling ${feeds.length} feeds`);
 
   // Weekly feeds sometimes stamp every item at midnight, before the next morning's run.
@@ -98,7 +103,7 @@ export async function ingestRssFeeds(runDate: string, feeds: RssFeed[]): Promise
   const lookbackDays = Number.isInteger(configured) && configured > 0 ? configured : 14;
   const since = new Date(Date.now() - lookbackDays * DAY_MS);
 
-  const results = await Promise.allSettled(feeds.map((feed) => ingestFeed(feed, since, runDate)));
+  const results = await Promise.allSettled(feeds.map((feed) => ingestFeed(user, feed, since, runDate)));
   let count = 0;
   const failures: RssIngestResult["failures"] = [];
   for (let i = 0; i < results.length; i++) {

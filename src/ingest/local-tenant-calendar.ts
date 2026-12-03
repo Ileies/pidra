@@ -1,13 +1,14 @@
 // Local primary-calendar rehearsal only. The injected event listing is never an SDK/OAuth client.
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { usesDisposableTenantDatabase } from "../db";
 import { rawItems, type StepAttemptError } from "../db/schema";
 import { withPipelineUser } from "../db/tenant";
 import { requireTenantId, type TenantId } from "../db/tenant-id";
 import { isLocalDate } from "../util/time";
 import {
-  primaryCalendarWindow, toCalendarEvent, type CalendarEvent, type CalendarProviderEvent, type PrimaryCalendarWindow,
+  CALENDAR_SOURCE, calendarSnapshotRow, primaryCalendarWindow, type CalendarEvent, type CalendarProviderEvent, type PrimaryCalendarWindow,
 } from "./calendar-events";
+import { upsertRawSnapshot, type SnapshotRow } from "./raw-snapshot";
 
 export type FixtureCalendarOptions = Readonly<{
   now: Date;
@@ -42,28 +43,13 @@ export async function ingestTenantFixtureCalendar(
   }
   try {
     if (events.length > request.maxResults) throw new Error("Synthetic calendar response exceeded the primary window size");
-    const snapshot = new Map<string,typeof rawItems.$inferInsert>();
+    const snapshot = new Map<string,SnapshotRow>();
     for (const remote of events) {
       if (!remote.id) continue;
-      const messageId = "calendar:" + remote.id;
-      snapshot.set(messageId,{
-        userId:user,runDate:day,sourceType:"calendar",sourceName:"Google Calendar",messageId,
-        rawContent:JSON.stringify(toCalendarEvent({...remote,id:remote.id})),receivedAt:remote.created ?? null,
-      });
+      snapshot.set("calendar:" + remote.id,calendarSnapshotRow(remote.id,remote));
     }
     if (!snapshot.size) return {stored:0,rowIds:[],successful:1,failures:[]};
-    const values = [...snapshot].sort(([a],[b]) => a < b ? -1 : 1).map(([,row])=>row);
-    const rows = await withPipelineUser(user,async (tx) => {
-      // Like the existing calendar snapshot, one raw row per external ID is refreshed in place.
-      // A message in another source (never mind another owner) is not a calendar overwrite target.
-      const rows = await tx.insert(rawItems).values(values).onConflictDoUpdate({
-        target:[rawItems.userId,rawItems.messageId],
-        set:{runDate:sql`excluded.run_date`,rawContent:sql`excluded.raw_content`,receivedAt:sql`excluded.received_at`},
-        setWhere:eq(rawItems.sourceType,"calendar"),
-      }).returning({id:rawItems.id,messageId:rawItems.messageId});
-      if (rows.length !== values.length) throw new Error("Synthetic calendar snapshot conflicted with an unrelated source");
-      return rows;
-    });
+    const rows = await upsertRawSnapshot(user,day,"calendar",CALENDAR_SOURCE,[...snapshot.values()]);
     const byMessage = new Map(rows.map((row) => [row.messageId,row.id]));
     return {stored:rows.length,rowIds:[...snapshot.keys()].map((key)=>byMessage.get(key)!),successful:1,failures:[]};
   } catch {

@@ -45,9 +45,9 @@ const { url } = await createTenantAppRole(database, {
 });
 process.env.DATABASE_URL = url;
 
-const notes = await import("../src/notes/tenant-mutations");
+const notes = await import("../src/notes/store");
 const { withPipelineUser } = await import("../src/db/tenant");
-const { recordTenantLoads } = await import("../src/notes/loads");
+const { recordLoads } = await import("../src/notes/loads");
 const device = { by: "user" as const };
 const ownNotes = (user: TenantId, id: string) => withPipelineUser(user, (tx) =>
   tx.execute(sql`SELECT id,user_id,content FROM notes WHERE id=${id}`));
@@ -69,13 +69,13 @@ test("before the rekey, every client UUID is blocked uniformly while generated I
   const unused = crypto.randomUUID();
   const input = { content: " synthetic note ", scope: "personal" };
   for (const id of [unused, oldNoteId]) {
-    const error = await notes.createTenantNote(b, { ...input, id }, device).then(() => null, (err: unknown) => err);
+    const error = await notes.createNote(b, { ...input, id }, device).then(() => null, (err: unknown) => err);
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toBe("Account-scoped note IDs unavailable");
   }
   expect(await ownNotes(b, unused)).toHaveLength(0);
   expect(await ownNotes(b, oldNoteId)).toHaveLength(0);
-  const generated = await notes.createTenantNote(b, input, device);
+  const generated = await notes.createNote(b, input, device);
   expect(generated.id).toMatch(/^[a-f0-9-]{36}$/);
   expect(generated.userId).toBe(b);
   expect(generated.content).toBe("synthetic note");
@@ -96,16 +96,16 @@ describe("after the account note ID rekey", () => {
   });
 
   test("a foreign existing UUID does not let the other account change a note or attach history to it", async () => {
-    await expect(notes.editTenantNote(b, oldNoteId, { content: "wrong owner" }, device)).rejects.toThrow("note not found");
-    await expect(notes.softDeleteTenantNote(b, oldNoteId, device)).rejects.toThrow("note not found");
-    await expect(notes.restoreTenantNote(b, oldNoteId, device)).rejects.toThrow("note not found");
+    await expect(notes.editNote(b, oldNoteId, { content: "wrong owner" }, device)).rejects.toThrow("note not found");
+    await expect(notes.softDeleteNote(b, oldNoteId, device)).rejects.toThrow("note not found");
+    await expect(notes.restoreNote(b, oldNoteId, device)).rejects.toThrow("note not found");
     await expect(withPipelineUser(b, (tx) => tx.execute(sql`INSERT INTO note_loads (user_id,note_id,step,run_date)
       VALUES (${b},${oldNoteId},'section2',${day})`))).rejects.toMatchObject({ cause: { errno: "23503" } });
     await expect(withPipelineUser(b, (tx) => tx.execute(sql`INSERT INTO note_revisions (user_id,note_id,operation,changed_by)
       VALUES (${b},${oldNoteId},'update','user')`))).rejects.toMatchObject({ cause: { errno: "23503" } });
 
     // Reusing that UUID by design produces B's own note; old links and history still belong solely to A.
-    const reuse = await notes.createTenantNote(b, { id: oldNoteId, content: "Beta reused UUID", scope: "personal" }, device);
+    const reuse = await notes.createNote(b, { id: oldNoteId, content: "Beta reused UUID", scope: "personal" }, device);
     expect(reuse.id).toBe(oldNoteId);
     expect(await ownNotes(a, oldNoteId)).toEqual([{ id: oldNoteId, user_id: a, content: "old note" }]);
     expect(await ownNotes(b, oldNoteId)).toEqual([{ id: oldNoteId, user_id: b, content: "Beta reused UUID" }]);
@@ -121,9 +121,9 @@ describe("after the account note ID rekey", () => {
   test("concurrent same-account POSTs return the first note, never overwrite current edits, and keep per-account history", async () => {
     const id = crypto.randomUUID();
     const [one, duplicate, other] = await Promise.all([
-      notes.createTenantNote(a, { id, scope: "personal", content: " Alpha one " }, device),
-      notes.createTenantNote(a, { id, scope: "personal", content: " Alpha two " }, device),
-      notes.createTenantNote(b, { id, scope: "personal", content: " Beta " }, device),
+      notes.createNote(a, { id, scope: "personal", content: " Alpha one " }, device),
+      notes.createNote(a, { id, scope: "personal", content: " Alpha two " }, device),
+      notes.createNote(b, { id, scope: "personal", content: " Beta " }, device),
     ]);
     // Either concurrent A submission may commit first; the other must return that exact row.
     expect(one.id).toBe(id);
@@ -132,22 +132,22 @@ describe("after the account note ID rekey", () => {
     expect(duplicate).toEqual(one);
     expect(other).toMatchObject({ id, userId: b, content: "Beta" });
 
-    const edited = await notes.editTenantNote(a, id, { content: "Alpha edited" }, device);
+    const edited = await notes.editNote(a, id, { content: "Alpha edited" }, device);
     expect(edited.note.content).toBe("Alpha edited");
     const repeat = await Promise.all([
-      notes.createTenantNote(a, { id, scope: "global", content: "never replaces current" }, device),
-      notes.createTenantNote(a, { id, scope: "personal", content: "late retry" }, device),
+      notes.createNote(a, { id, scope: "global", content: "never replaces current" }, device),
+      notes.createNote(a, { id, scope: "personal", content: "late retry" }, device),
     ]);
     expect(repeat).toEqual([edited.note, edited.note]);
     expect(await ownNotes(a, id)).toEqual([{ id, user_id: a, content: "Alpha edited" }]);
     expect(await ownNotes(b, id)).toEqual([{ id, user_id: b, content: "Beta" }]);
-    await notes.editTenantNote(b, id, { content: "Beta edited" }, device);
+    await notes.editNote(b, id, { content: "Beta edited" }, device);
 
     await Promise.all([
-      recordTenantLoads(a, "section2", day, [{ id }]),
-      recordTenantLoads(b, "section2", day, [{ id }]),
+      recordLoads(a, "section2", day, [{ id }]),
+      recordLoads(b, "section2", day, [{ id }]),
     ]);
-    await recordTenantLoads(a, "section2", day, [{ id }]);
+    await recordLoads(a, "section2", day, [{ id }]);
     for (const [user, previous] of [[a, one.content], [b, "Beta"]] as const) {
       expect(await ownRevisions(user, id)).toEqual([{
         id: expect.any(String), user_id: user, operation: "update", previous_content: previous,
@@ -159,16 +159,16 @@ describe("after the account note ID rekey", () => {
 
   test("offline edits compare stamps under the owner row lock and append correct revisions", async () => {
     const id = crypto.randomUUID();
-    await notes.createTenantNote(a, { id, scope: "personal", content: "synthetic note" }, device);
-    const changed = await notes.editTenantNote(a, id, { content: "edited once" }, device, null);
+    await notes.createNote(a, { id, scope: "personal", content: "synthetic note" }, device);
+    const changed = await notes.editNote(a, id, { content: "edited once" }, device, null);
     expect(changed.conflict).toBe(false);
-    const late = await notes.editTenantNote(a, id, { content: "late edit" }, device, null);
+    const late = await notes.editNote(a, id, { content: "late edit" }, device, null);
     expect(late.conflict).toBe(true);
-    await notes.softDeleteTenantNote(a, id, device);
-    await expect(notes.editTenantNote(a, id, { content: "while deleted" }, device)).rejects.toThrow("restore it first");
-    const restored = await notes.restoreTenantNote(a, id, device);
-    expect(restored.note.content).toBe("late edit");
-    expect(restored.note.deletedAt).toBeNull();
+    await notes.softDeleteNote(a, id, device);
+    await expect(notes.editNote(a, id, { content: "while deleted" }, device)).rejects.toThrow("restore it first");
+    const restored = await notes.restoreNote(a, id, device);
+    expect(restored.content).toBe("late edit");
+    expect(restored.deletedAt).toBeNull();
     const revisions = await ownRevisions(a, id);
     expect(revisions).toHaveLength(4);
     expect(revisions.every((r) => r.user_id === a)).toBe(true);

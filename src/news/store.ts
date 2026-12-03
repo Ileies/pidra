@@ -3,6 +3,7 @@
 import { and, eq, inArray, lt, max } from "drizzle-orm";
 import { db, extractions, rawItems } from "../db";
 import { selectNotes } from "../notes/select";
+import { ownerUserId } from "../db/owner";
 import { DESKS, NEWS_SOURCE_TYPE, deskMessageId, deskSource, type Desk, type DeskId, type NewsWindow } from "./config";
 import type { SearchEvidence } from "./research";
 import { storyFromStored, toExtraction, type Candidate, type DeskStory, type NewsExtraction } from "./validate";
@@ -75,7 +76,7 @@ export async function lastScanEnd(runDate: string): Promise<Date | null> {
  * as the first priority, so the order is oldest note first (`id` breaks ties for a stable order).
  */
 export async function priorities(runDate: string): Promise<string[]> {
-  return (await selectNotes("news", runDate)).map((r) => r.content);
+  return (await selectNotes(ownerUserId(), "news", runDate)).map((r) => r.content);
 }
 
 export interface ReusedDesks {

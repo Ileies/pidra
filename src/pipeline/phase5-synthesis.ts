@@ -13,6 +13,7 @@ import type { NewsExtraction } from "../news/validate";
 import { db, extractions } from "../db";
 import { inArray } from "drizzle-orm";
 import { selectNotes } from "../notes/select";
+import { ownerUserId } from "../db/owner";
 import { SECTION1_CAPACITY } from "./section1-handoff";
 import { recentlyTold } from "./told";
 import { judgeSection1Repeats } from "./section1-repeats";
@@ -112,7 +113,7 @@ export async function runNewsSection(ctx: ContextPayload, runDate: string) {
     items,
     ctx.newsDesk.home,
     // The `news` step reads intel notes only, so the weekly meta-run's proposals never get here.
-    (await selectNotes("news", runDate)).map((n) => n.content),
+    (await selectNotes(ownerUserId(), "news", runDate)).map((n) => n.content),
     runDate,
   );
 

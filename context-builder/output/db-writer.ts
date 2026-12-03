@@ -4,6 +4,7 @@
 import { db, contacts } from "../../src/db";
 import { sql as drizzleSql } from "drizzle-orm";
 import { seedHarvestedNotes } from "../../src/notes/store";
+import { ownerUserId } from "../../src/db/owner";
 import { stripControlChars } from "../../src/util/text";
 import type { ContactProfile } from "../pipeline/batch-contacts";
 import type { NoteExtraction } from "../pipeline/extract-note";
@@ -68,6 +69,6 @@ export async function seedRuleNotes(noteExtractions: NoteExtraction[]): Promise<
     key: `keep_rule_${rule.id}`,
     content: stripControlChars(`${rule.title || rule.summary}: ${rule.rawText}`),
   }));
-  const { added, refreshed } = await seedHarvestedNotes(items);
+  const { added, refreshed } = await seedHarvestedNotes(ownerUserId(), items);
   console.log(`[context-builder] Rule notes: ${added} added, ${refreshed} refreshed, ${items.length - added - refreshed} left as they are`);
 }

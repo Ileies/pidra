@@ -196,14 +196,14 @@ browserTest("two Chromium tabs use an HttpOnly cookie; the old profile cannot re
 test("owner-marked pending note can replay, while a changed cookie rejects the old tab before dispatch", async () => {
   await runMigrations(db.sql,migrations,{through:12,owner,enforce:true,sessionRoles});
   const { tenantNoteRequest } = await import("../dashboard/src/lib/server/offline/tenantNoteRequest");
-  const { createTenantNote } = await import("../src/notes/tenant-mutations");
+  const { createNote } = await import("../src/notes/store");
   const origin = "https://example.test";
   const id = crypto.randomUUID();
   let called = 0;
   const dispatch: import("../dashboard/src/lib/server/offline/tenantNoteRequest").TenantNoteDispatch = async (user, intent) => {
     called++;
     if (intent.kind !== "note.create") throw new Error("Fixture expects a create intent");
-    await createTenantNote(user,intent.payload,{by:"user"});
+    await createNote(user,intent.payload,{by:"user"});
     return {};
   };
   const request = (tag:string, requestOrigin = origin) => new Request(origin + "/offline-note-fixture", {

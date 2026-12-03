@@ -1,5 +1,6 @@
 import { provenanceOf, type Skill } from "../src/skills/loader";
 import { expiryInDays, getNote, updateNote, NOTE_SCOPES, type NoteWrite } from "../src/notes/store";
+import { ownerUserId } from "../src/db/owner";
 import { listFromText, targetsFromParams } from "../src/notes/targeting";
 import { NOTE_STEPS } from "../src/notes/select";
 
@@ -40,7 +41,7 @@ const skill: Skill = {
     if (params.append !== undefined) {
       const addition = String(params.append).trim();
       if (!addition) throw new Error("append is empty");
-      const current = await getNote(noteId);
+      const current = await getNote(ownerUserId(), noteId);
       if (!current) throw new Error(`note ${noteId} not found`);
       patch.content = `${current.content.trimEnd()}\n${addition}`;
     }
@@ -60,7 +61,7 @@ const skill: Skill = {
     const targets = targetsFromParams(params);
     if (targets) patch.appliesTo = targets;
 
-    const note = await updateNote(noteId, patch, provenanceOf(ctx));
+    const note = await updateNote(ownerUserId(), noteId, patch, provenanceOf(ctx));
 
     return `Note ${note.id} updated (scope: ${note.scope}). The previous version is in the note's history.`;
   },

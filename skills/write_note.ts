@@ -1,5 +1,6 @@
 import { provenanceOf, type Skill } from "../src/skills/loader";
 import { createNote, expiryInDays, NOTE_SCOPES } from "../src/notes/store";
+import { ownerUserId } from "../src/db/owner";
 import { listFromText, targetsFromParams } from "../src/notes/targeting";
 import { NOTE_STEPS } from "../src/notes/select";
 
@@ -36,6 +37,7 @@ const skill: Skill = {
         : null;
 
     const note = await createNote(
+      ownerUserId(),
       {
         content: String(params.content ?? ""),
         scope: params.scope ? String(params.scope) : undefined,

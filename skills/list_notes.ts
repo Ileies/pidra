@@ -1,6 +1,7 @@
 import type { Skill } from "../src/skills/loader";
 import { listNotes, formatNoteLine, NOTE_AUTHORS, NOTE_SCOPES, NOTE_SORTS } from "../src/notes/store";
 import { loadStatsFor } from "../src/notes/loads";
+import { ownerUserId } from "../src/db/owner";
 import { DORMANT_DAYS, NARROWNESS } from "../src/notes/narrowness";
 import { NOTE_STEPS } from "../src/notes/select";
 
@@ -40,7 +41,8 @@ const skill: Skill = {
       throw new Error(`sort must be one of ${NOTE_SORTS.join(", ")}`);
     }
 
-    const notes = await listNotes({
+    const user = ownerUserId();
+    const notes = await listNotes(user, {
       scope: params.scope ? String(params.scope) : undefined,
       query: params.query ? String(params.query) : undefined,
       include: params.only_deleted ? "deleted" : params.include_deleted ? "all" : "active",
@@ -57,7 +59,7 @@ const skill: Skill = {
 
     if (notes.length === 0) return "No notes match.";
     const more = notes.length === limit ? `\n\n(showing the first ${limit}; narrow the filters or raise limit for more)` : "";
-    const stats = await loadStatsFor(notes.map((n) => n.id));
+    const stats = await loadStatsFor(user, notes.map((n) => n.id));
     const loaded = (id: string) => {
       const s = stats.get(id);
       return s ? `\n  loaded ${s.count}x, last ${s.last}` : "\n  no load recorded";

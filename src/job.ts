@@ -20,6 +20,7 @@ import { runImplicitFeedback } from "./pipeline/implicit-feedback";
 import { runWeeklySourceScoring } from "./pipeline/weekly-source-scoring";
 import { runWeeklyMetaRun } from "./pipeline/weekly-meta-run";
 import { pruneDeletedNotes } from "./notes/store";
+import { ownerUserId } from "./db/owner";
 import { runContextBuilder } from "../context-builder/run";
 
 const today = () => utcDay();
@@ -32,7 +33,7 @@ const JOBS: Record<string, (date: string) => Promise<unknown>> = {
   "source-scoring": () => runWeeklySourceScoring(),
   "meta-run": () => runWeeklyMetaRun(),
   "prune": async () => {
-    await pruneDeletedNotes();
+    await pruneDeletedNotes(ownerUserId());
   },
   // Monthly re-harvest, always as an update: the index and the previous document are what make it
   // a delta rather than a rebuild of three years of mail. `forceUpdate` rather than letting

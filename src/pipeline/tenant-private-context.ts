@@ -3,10 +3,10 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { contacts, extractions, rawItems, sourceQuality } from "../db/schema";
 import { requireTenantId, type TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
-import { recordTenantLoads } from "../notes/loads";
+import { recordLoads } from "../notes/loads";
 import { matchesItem, type NoteItem } from "../notes/match";
 import { isTargeted } from "../notes/narrowness";
-import { MAX_ITEM_NOTES, selectTenantNotes, selectTenantStepNotes } from "../notes/select";
+import { MAX_ITEM_NOTES, selectNotes, selectStepNotes } from "../notes/select";
 import { isLocalDate } from "../util/time";
 import { gateExtractions, type ExtractionWithSource } from "./gate-selection";
 import type { ContextPayload } from "./phase3-context";
@@ -75,14 +75,14 @@ function itemForNotes(item: ExtractionWithSource): NoteItem {
 
 /** Same matching order and cap as the briefing's current Section 1 selection. */
 async function loadIntelNotes(user: TenantId, day: string, items: ExtractionWithSource[]) {
-  const candidates = await selectTenantStepNotes(user, "section1", day);
+  const candidates = await selectStepNotes(user, "section1", day);
   const input = items.map(itemForNotes);
   const notes = [
     ...candidates.filter((note) => !isTargeted(note.appliesTo)),
     ...candidates.filter((note) => isTargeted(note.appliesTo) && input.some((item) => matchesItem(note.appliesTo, item)))
       .slice(0, MAX_ITEM_NOTES),
   ];
-  await recordTenantLoads(user, "section1", day, notes);
+  await recordLoads(user, "section1", day, notes);
   return notes;
 }
 
@@ -106,7 +106,7 @@ export async function loadTenantPrivateContext(
   const selectedNewsletterItems = newsletters.slice(0, SECTION1_CAPACITY);
   const [notesIntel, notesPersonal, knownContacts] = await Promise.all([
     loadIntelNotes(user, date, selectedNewsletterItems),
-    selectTenantNotes(user, "section2", date),
+    selectNotes(user, "section2", date),
     withPipelineUser(user, (tx) => tx.select().from(contacts)
       .where(and(eq(contacts.userId, user), isNull(contacts.removedAt)))),
   ]);

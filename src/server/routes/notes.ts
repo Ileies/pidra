@@ -1,9 +1,10 @@
 import { Hono } from "hono";
 import {
-  listNotes, createNote, updateNote, softDeleteNote, restoreNote, noteHistory, revertToRevision,
-  wasUpdatedSince, type Actor, type NoteWrite,
+  listNotes, createNote, softDeleteNote, restoreNote, noteHistory, revertToRevision,
+  editNote, type Actor, type NoteWrite,
 } from "../../notes/store";
 import type { NoteTargets } from "../../notes/select";
+import { ownerUserId } from "../../db/owner";
 import { bodyOf } from "../http";
 
 // Writes go through `src/notes/store.ts` (shared revision trail). The dashboard reads notes straight
@@ -16,7 +17,7 @@ export const notes = new Hono();
 
 notes.get("/api/notes", async (c) => {
   const include = c.req.query("include");
-  return c.json(await listNotes({
+  return c.json(await listNotes(ownerUserId(), {
     scope: c.req.query("scope") || undefined,
     query: c.req.query("query") || undefined,
     include: include === "deleted" || include === "all" ? include : "active",
@@ -48,6 +49,7 @@ function targetingOf(body: TargetingBody): NoteWrite {
 notes.post("/api/notes", async (c) => {
   const body = await bodyOf<{ id: string; content: string; scope: string; expires_at: string | null } & TargetingBody>(c);
   const note = await createNote(
+    ownerUserId(),
     { id: body.id, content: body.content ?? "", scope: body.scope, expiresAt: body.expires_at ?? null, ...targetingOf(body) },
     USER,
   );
@@ -66,17 +68,16 @@ notes.patch("/api/notes/:id", async (c) => {
   // `base_updated_at` only arrives from the offline outbox; `_conflict` (the row moved meanwhile) is
   // false for live edits. The edit is applied either way (last write wins, deliberate for a
   // single-user notes layer); the outbox stores the flag and `NoteCard.svelte` shows it.
-  const conflict = "base_updated_at" in body
-    ? await wasUpdatedSince(c.req.param("id"), body.base_updated_at ?? null)
-    : false;
-  const note = await updateNote(c.req.param("id"), patch, USER);
+  const { note, conflict } = await editNote(
+    ownerUserId(), c.req.param("id"), patch, USER, "base_updated_at" in body ? body.base_updated_at ?? null : undefined,
+  );
   return c.json({ ...note, _conflict: conflict });
 });
 
-notes.delete("/api/notes/:id", async (c) => c.json(await softDeleteNote(c.req.param("id"), USER)));
+notes.delete("/api/notes/:id", async (c) => c.json(await softDeleteNote(ownerUserId(), c.req.param("id"), USER)));
 
-notes.post("/api/notes/:id/restore", async (c) => c.json(await restoreNote(c.req.param("id"), USER)));
+notes.post("/api/notes/:id/restore", async (c) => c.json(await restoreNote(ownerUserId(), c.req.param("id"), USER)));
 
-notes.get("/api/notes/:id/history", async (c) => c.json(await noteHistory(c.req.param("id"))));
+notes.get("/api/notes/:id/history", async (c) => c.json(await noteHistory(ownerUserId(), c.req.param("id"))));
 
-notes.post("/api/notes/revisions/:id/revert", async (c) => c.json(await revertToRevision(c.req.param("id"), USER)));
+notes.post("/api/notes/revisions/:id/revert", async (c) => c.json(await revertToRevision(ownerUserId(), c.req.param("id"), USER)));

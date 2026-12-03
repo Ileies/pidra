@@ -4,6 +4,7 @@
 import { parseJsonRows } from "../util/json";
 import { db, extractions, activeTopics, sourceQuality, contacts, notes, rawItems } from "../db";
 import { selectNotes, selectNotesForItems, type NoteItem } from "../notes/select";
+import { ownerUserId } from "../db/owner";
 import { eq, and, isNull, inArray } from "drizzle-orm";
 import type { CalendarEvent, TodoItem } from "../ingest/google";
 import { runAllSlots, type WebSearchResult } from "../search/slots";
@@ -77,7 +78,7 @@ export async function runPhase3(
       .leftJoin(rawItems, eq(rawItems.id, extractions.rawItemId))
       .where(eq(extractions.runDate, runDate)),
     db.select().from(sourceQuality),
-    selectNotes("section2", runDate),
+    selectNotes(ownerUserId(), "section2", runDate),
     db.select().from(contacts).where(isNull(contacts.removedAt)),
     db.select({ rawContent: rawItems.rawContent })
       .from(rawItems)
@@ -111,6 +112,7 @@ export async function runPhase3(
   // Section 1's notes need the items it will receive: a note targeted at a name, sender or keyword
   // loads when it matches at least one of them, so it is selected here and not with the others.
   const notesIntel = await selectNotesForItems(
+    ownerUserId(),
     "section1",
     runDate,
     newsletterItems.slice(0, SECTION1_CAPACITY).map(itemForNotes),

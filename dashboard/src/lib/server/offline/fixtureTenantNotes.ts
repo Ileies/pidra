@@ -6,7 +6,7 @@ import { isUuid } from "$pipeline/util/ids";
 import { isLocalDate } from "$pipeline/util/time";
 import { NoteError } from "$pipeline/notes/errors";
 import type { Actor, Note, NoteWrite } from "$pipeline/notes/store";
-import { createTenantNote, editTenantNote, restoreTenantNote, softDeleteTenantNote } from "$pipeline/notes/tenant-mutations";
+import { createNote, editNote, restoreNote, softDeleteNote } from "$pipeline/notes/store";
 import { NOTE_BODY_LIMIT, readCappedNoteBody } from "./tenantNoteRequest.js";
 
 const actor: Actor = { by: "user" };
@@ -67,18 +67,18 @@ export async function fixtureTenantNoteMutation(user: TenantId, request: Request
     if (path === "" && request.method === "POST") {
       const input = await readJson(request, create);
       if (input instanceof Response) return input;
-      return reply(wireNote(await createTenantNote(user, { ...notePatch(input), content: input.content, id: input.id }, actor)), 201);
+      return reply(wireNote(await createNote(user, { ...notePatch(input), content: input.content, id: input.id }, actor)), 201);
     }
     if (!isUuid(id) || extra.length) return problem(404, "note_not_found");
     if (operation === "restore" && request.method === "POST") {
-      return reply(wireNote((await restoreTenantNote(user, id, actor)).note));
+      return reply(wireNote(await restoreNote(user, id, actor)));
     }
     if (operation !== undefined) return problem(404, "note_not_found");
-    if (request.method === "DELETE") return reply(wireNote((await softDeleteTenantNote(user, id, actor)).note));
+    if (request.method === "DELETE") return reply(wireNote(await softDeleteNote(user, id, actor)));
     if (request.method === "PATCH") {
       const input = await readJson(request, edit);
       if (input instanceof Response) return input;
-      const { note, conflict } = await editTenantNote(user, id, notePatch(input), actor, input.base_updated_at);
+      const { note, conflict } = await editNote(user, id, notePatch(input), actor, input.base_updated_at);
       return reply({ ...wireNote(note), _conflict: conflict });
     }
     return problem(405, "method_not_allowed");

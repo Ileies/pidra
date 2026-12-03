@@ -3,8 +3,10 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { useTestDatabase } from "./fixtures/database";
 
+process.env.OPENAI_API_KEY ??= "synthetic-key-for-import";
 const database = await useTestDatabase();
-const { sweepStaleRuns } = await import("../src/pipeline/stale-runs");
+const { sweepStaleRuns, BLOCKING_RUN_HOURS } = await import("../src/pipeline/stale-runs");
+const { runPipeline } = await import("../src/pipeline/run");
 
 const NOW = new Date("2026-10-08T12:00:00Z");
 
@@ -40,5 +42,21 @@ describe("sweepStaleRuns", () => {
     expect((await rowOf(recent)).status).toBe("running");
     expect((await rowOf(done)).status).toBe("completed");
     expect((await rowOf(failed)).failed_step).toBeNull();
+  });
+
+  test("a run past the blocking age is closed so the day's next run can start under pipeline_runs_one_running", async () => {
+    const dead = await insert("running", "2026-10-07T07:00:00Z");
+    expect(await sweepStaleRuns(NOW, BLOCKING_RUN_HOURS)).toBe(1);
+    expect((await rowOf(dead)).failed_step).toBe("abandoned");
+    await insert("running", "2026-10-07T12:00:00Z");
+  });
+});
+
+describe("one running run per day", () => {
+  test("runPipeline refuses to start beside a live run of the same day instead of running twice", async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    await database.sql`insert into pipeline_runs (run_date, status, started_at) values (${day}, 'running', now())`;
+    await expect(runPipeline(day)).rejects.toThrow(/already in progress/);
+    expect(await database.sql`select count(*)::int as n from pipeline_runs`).toEqual([{ n: 1 }]);
   });
 });

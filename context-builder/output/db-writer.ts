@@ -45,7 +45,7 @@ export async function seedContacts(contactProfiles: ContactProfile[]): Promise<v
         actionCount: profile.actionCount,
       })))
       .onConflictDoUpdate({
-        target: contacts.identifier,
+        target: [contacts.userId, contacts.identifier],
         set: {
           name: drizzleSql`excluded.name`,
           priority: drizzleSql`excluded.priority`,

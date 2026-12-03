@@ -15,7 +15,7 @@ export async function acknowledgeNotification(key: string): Promise<void> {
   await sql()`
     INSERT INTO notification_reads (notification_key, read_at)
     VALUES (${key}, now())
-    ON CONFLICT (notification_key) DO UPDATE SET read_at = EXCLUDED.read_at
+    ON CONFLICT (user_id, notification_key) DO UPDATE SET read_at = EXCLUDED.read_at
   `;
 }
 

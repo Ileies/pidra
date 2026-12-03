@@ -9,9 +9,15 @@ import { db, pipelineRuns } from "../db";
 /** Far longer than any real run takes, so a run still going is never closed under its own feet. */
 export const STALE_RUN_HOURS = 6;
 
-/** Closes every run left `running` for more than `STALE_RUN_HOURS`. Returns how many were closed. */
-export async function sweepStaleRuns(now: Date = new Date()): Promise<number> {
-  const { cutoff, values } = abandonedRun(now);
+/**
+ * Age past which a `running` row no longer blocks a new run, shared by the run button and `runPipeline`:
+ * `pipeline_runs_one_running` admits one running row per day, so a dead row must be closed before a rerun.
+ */
+export const BLOCKING_RUN_HOURS = 3;
+
+/** Closes every run left `running` for more than `hours`. Returns how many were closed. */
+export async function sweepStaleRuns(now: Date = new Date(), hours: number = STALE_RUN_HOURS): Promise<number> {
+  const { cutoff, values } = abandonedRun(now, hours);
   const closed = await db.update(pipelineRuns).set(values)
     .where(and(eq(pipelineRuns.status, "running"), lt(pipelineRuns.startedAt, cutoff)))
     .returning({ id: pipelineRuns.id });
@@ -20,16 +26,16 @@ export async function sweepStaleRuns(now: Date = new Date()): Promise<number> {
 }
 
 /** The same stale policy for both tenancy modes. The caller must add the owner predicate. */
-export function abandonedRun(now: Date) {
+export function abandonedRun(now: Date, hours: number = STALE_RUN_HOURS) {
   return {
-    cutoff: new Date(now.getTime() - STALE_RUN_HOURS * 3_600_000).toISOString(),
+    cutoff: new Date(now.getTime() - hours * 3_600_000).toISOString(),
     values: {
       status: "failed",
       failedStep: "abandoned",
       stepErrors: [{
         step: "abandoned",
         attempt: 1,
-        error: `Still running after ${STALE_RUN_HOURS} hours; the process most likely died`,
+        error: `Still running after ${hours} hours; the process most likely died`,
         ts: now.toISOString(),
       }],
       completedAt: now.toISOString(),

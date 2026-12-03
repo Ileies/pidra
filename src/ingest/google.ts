@@ -130,7 +130,7 @@ async function upsertSnapshot(
   await db
     .insert(rawItems)
     .values({ runDate, sourceType, sourceName, messageId, rawContent, receivedAt: receivedAt ?? null })
-    .onConflictDoUpdate({ target: rawItems.messageId, set: { runDate, rawContent, receivedAt: receivedAt ?? null } });
+    .onConflictDoUpdate({ target: [rawItems.userId, rawItems.messageId], set: { runDate, rawContent, receivedAt: receivedAt ?? null } });
 }
 
 /** Snapshots the next 7 days of primary-calendar events (max 50). Returns how many were stored. */

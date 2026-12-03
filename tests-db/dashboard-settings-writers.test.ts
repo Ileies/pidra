@@ -39,11 +39,19 @@ const rejects = async (fn: () => Promise<unknown>) => { try { await fn(); } catc
 describe("email accounts", () => {
   test("the password is stored as AES-GCM ciphertext with a fresh IV each time, and never in the clear", async () => {
     await accounts.createEmailAccount(account({ label: "A" }));
-    await accounts.createEmailAccount(account({ label: "B" }));
+    await accounts.createEmailAccount(account({ label: "B", user: "other@example.test" }));
     const rows = await stored();
     expect(JSON.stringify(rows)).not.toContain("hunter2-secret");
     expect(rows.map((r) => decrypt(r.password))).toEqual(["hunter2-secret", "hunter2-secret"]);
     expect(rows[0]!.password).not.toBe(rows[1]!.password);
+  });
+
+  test("a mailbox (host and login) can only be connected once, as a form error", async () => {
+    await accounts.createEmailAccount(account({ label: "A" }));
+    expect(await rejects(() => accounts.createEmailAccount(account({ label: "B" })))).toBeInstanceOf(accounts.EmailAccountError);
+    const { id } = await accounts.createEmailAccount(account({ label: "C", user: "other@example.test" }));
+    expect(await rejects(() => accounts.updateEmailAccount(id, account({ label: "C" })))).toBeInstanceOf(accounts.EmailAccountError);
+    expect(await stored()).toHaveLength(2);
   });
 
   test("with no usable key nothing is stored, not even a plaintext fallback", async () => {

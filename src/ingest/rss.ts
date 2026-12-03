@@ -73,7 +73,7 @@ async function ingestFeed(feedConfig: RssFeed, since: Date, runDate: string): Pr
     // decides, and the loser is skipped rather than failing this feed.
     const inserted = rows.length === 0
       ? []
-      : await db.insert(rawItems).values(rows).onConflictDoNothing({ target: rawItems.messageId }).returning({ id: rawItems.id });
+      : await db.insert(rawItems).values(rows).onConflictDoNothing({ target: [rawItems.userId, rawItems.messageId] }).returning({ id: rawItems.id });
     const stored = inserted.length;
 
     await db.update(rssFeeds).set({ lastError: null, lastErrorAt: null, lastSuccessAt: new Date().toISOString() })

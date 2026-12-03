@@ -144,7 +144,7 @@ export async function persist(answer: DeskAnswer, candidates: Candidate[], runDa
         rawContent: deliveryContent(answer, window),
         receivedAt: window.end,
       })
-      .onConflictDoNothing({ target: rawItems.messageId })
+      .onConflictDoNothing({ target: [rawItems.userId, rawItems.messageId] })
       .returning({ id: rawItems.id });
 
     // A concurrent run stored this desk first. Its stories are the record; ours are dropped whole

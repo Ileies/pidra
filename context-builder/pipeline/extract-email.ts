@@ -80,7 +80,7 @@ export async function extractEmails(
         itemId: email.messageId,
         data: extraction,
       }).onConflictDoUpdate({
-        target: [contextBuilderIndexedItems.source, contextBuilderIndexedItems.itemId],
+        target: [contextBuilderIndexedItems.userId, contextBuilderIndexedItems.source, contextBuilderIndexedItems.itemId],
         set: { runId, data: extraction },
       });
     } catch (err) {

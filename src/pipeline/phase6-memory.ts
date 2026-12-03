@@ -66,7 +66,7 @@ export async function runPhase6(
     questionGateFired,
     webSearchesRun,
   }).onConflictDoUpdate({
-    target: dailyReports.reportDate,
+    target: [dailyReports.userId, dailyReports.reportDate],
     set: {
       fullReport,
       reportJson,

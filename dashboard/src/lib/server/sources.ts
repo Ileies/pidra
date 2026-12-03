@@ -24,7 +24,7 @@ export async function setSourceActive(sourceName: string, isActive: boolean, rea
   await sql()`
     INSERT INTO source_quality (source_name, is_active, disabled_at, disabled_reason)
     VALUES (${sourceName}, ${isActive}, ${disabledAt}::date, ${disabledReason})
-    ON CONFLICT (source_name) DO UPDATE SET
+    ON CONFLICT (user_id, source_name) DO UPDATE SET
       is_active = EXCLUDED.is_active,
       disabled_at = EXCLUDED.disabled_at,
       disabled_reason = EXCLUDED.disabled_reason

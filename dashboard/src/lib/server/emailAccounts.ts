@@ -13,6 +13,14 @@ import { encryptSecret } from "./crypto";
 
 export class EmailAccountError extends Error {}
 
+/** `email_accounts_owner_key` makes (host, login) unique per owner; report it as a form error, not a 500. */
+function duplicateMailbox(err: unknown): never {
+  if (typeof err === "object" && err !== null && "code" in err && err.code === "23505") {
+    throw new EmailAccountError("That mailbox (host and login) is already connected.");
+  }
+  throw err;
+}
+
 export interface EmailAccountRow {
   id: string;
   label: string;
@@ -96,7 +104,7 @@ export async function createEmailAccount(input: EmailAccountInput): Promise<{ id
       (${n.label}, ${n.host}, ${n.user}, ${encryptSecret(password)}, ${n.folder}, ${n.isNewsAccount},
        ${n.customInstructions}, ${sql().json(n.aliases)}, ${sql().json(n.ignore)},
        ${n.smtpHost}, ${n.smtpPort}, ${n.smtpSecure})
-    RETURNING id`;
+    RETURNING id`.catch(duplicateMailbox);
   return { id: row.id as string };
 }
 
@@ -113,7 +121,7 @@ export async function updateEmailAccount(id: string, input: EmailAccountInput): 
       updated_at = now()
       ${password ? sql()`, password = ${encryptSecret(password)}` : sql()``}
     WHERE id = ${id}
-    RETURNING id`;
+    RETURNING id`.catch(duplicateMailbox);
   if (!row) throw new EmailAccountError(`Email account ${id} not found`);
 }
 

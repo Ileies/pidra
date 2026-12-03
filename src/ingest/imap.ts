@@ -91,7 +91,7 @@ export async function ingestImapAccount(account: EmailAccount, runDate: string, 
           .insert(sourceQuality)
           .values({ sourceName: newsletterSource, unsubscribeUrl, unsubscribeCheckedAt: new Date().toISOString() })
           .onConflictDoUpdate({
-            target: sourceQuality.sourceName,
+            target: [sourceQuality.userId, sourceQuality.sourceName],
             set: { unsubscribeUrl, unsubscribeCheckedAt: new Date().toISOString() },
           });
       }
@@ -108,7 +108,7 @@ export async function ingestImapAccount(account: EmailAccount, runDate: string, 
     dropped += drops.length;
     if (drops.length > 0) await db.insert(ingestDrops).values(drops);
     if (items.length > 0) {
-      const inserted = await db.insert(rawItems).values(items).onConflictDoNothing({ target: rawItems.messageId }).returning({ id: rawItems.id });
+      const inserted = await db.insert(rawItems).values(items).onConflictDoNothing({ target: [rawItems.userId, rawItems.messageId] }).returning({ id: rawItems.id });
       stored += inserted.length;
     }
   }

@@ -12,7 +12,7 @@ import { runPhase3 } from "./phase3-context";
 import { runQuestionGate } from "./phase4-questiongate";
 import { newsItemsOf, runNewsSection, runSection1, runSection2 } from "./phase5-synthesis";
 import { runPhase6 } from "./phase6-memory";
-import { sweepStaleRuns } from "./stale-runs";
+import { BLOCKING_RUN_HOURS, sweepStaleRuns } from "./stale-runs";
 import { withRetry, tolerant, StepError } from "./withRetry";
 import type { StepAttemptError } from "./withRetry";
 import { sendPushNotifications, sendFailureNotification, sendNewQuestionsNotification } from "../push";
@@ -73,12 +73,15 @@ export async function runPipeline(runDate?: string): Promise<string> {
   const start = Date.now();
 
   // Housekeeping must never keep the briefing from running.
-  await sweepStaleRuns().catch((err) => console.error("[Pipeline] Could not sweep abandoned runs:", err));
+  await sweepStaleRuns(new Date(), BLOCKING_RUN_HOURS).catch((err) => console.error("[Pipeline] Could not sweep abandoned runs:", err));
 
+  // `pipeline_runs_one_running` admits one running row per day: a concurrent run loses cleanly.
   const [run] = await db
     .insert(pipelineRuns)
     .values({ runDate: date, status: "running" })
+    .onConflictDoNothing()
     .returning({ id: pipelineRuns.id });
+  if (!run) throw new Error(`A pipeline run for ${date} is already in progress`);
 
   // The root span of `pipeline_run_steps`: every step below nests under it, which is what
   // `/runs/[id]` draws.

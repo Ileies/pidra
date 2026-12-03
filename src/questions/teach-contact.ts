@@ -48,7 +48,7 @@ export async function teachContact(identifier: string, answer: string, firstSeen
     .insert(contacts)
     .values({ identifier, relationship, firstSeen })
     .onConflictDoUpdate({
-      target: contacts.identifier,
+      target: [contacts.userId, contacts.identifier],
       set: { relationship, updatedAt: sql`now()` },
       setWhere: sql`${contacts.locked} IS NOT TRUE`,
     });

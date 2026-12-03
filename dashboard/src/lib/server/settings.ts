@@ -45,7 +45,7 @@ export async function saveLanguages(input: { uiLanguage?: unknown; contentLangua
   await sql()`
     INSERT INTO user_settings (id, ui_language, content_language, updated_at)
     VALUES (1, ${uiLanguage}, ${contentLanguage}, now())
-    ON CONFLICT (id) DO UPDATE
+    ON CONFLICT (user_id) DO UPDATE
       SET ui_language = EXCLUDED.ui_language,
           content_language = EXCLUDED.content_language,
           updated_at = now()

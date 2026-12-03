@@ -59,7 +59,7 @@ export async function writeSourceDailyScores(runDate: string, refsUsable: boolea
       .insert(sourceDailyScores)
       .values({ sourceName, runDate, itemsReceived, itemsIncluded, avgRelevance, avgEffectiveRelevance, includeRate, compositeScore })
       .onConflictDoUpdate({
-        target: [sourceDailyScores.sourceName, sourceDailyScores.runDate],
+        target: [sourceDailyScores.userId, sourceDailyScores.sourceName, sourceDailyScores.runDate],
         set: { itemsReceived, itemsIncluded, avgRelevance, avgEffectiveRelevance, includeRate, compositeScore },
       });
 
@@ -77,6 +77,6 @@ export async function writeSourceDailyScores(runDate: string, refsUsable: boolea
     await db
       .insert(sourceQuality)
       .values({ sourceName, compositeScore30d })
-      .onConflictDoUpdate({ target: sourceQuality.sourceName, set: { compositeScore30d, updatedAt: drizzleSql`now()` } });
+      .onConflictDoUpdate({ target: [sourceQuality.userId, sourceQuality.sourceName], set: { compositeScore30d, updatedAt: drizzleSql`now()` } });
   }
 }

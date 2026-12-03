@@ -35,48 +35,51 @@ const fixture = await createTenantAppRole(database, {
 process.env.DATABASE_URL = fixture.url;
 setPrivateEnv();
 
-const auth = await import("../dashboard/src/lib/server/tenantAuth");
+const auth = await import("../dashboard/src/lib/server/auth");
 const { hashToken } = await import("../dashboard/src/lib/server/session-token");
 
 test("passkey lists and counters stay in the original account and relying party", async () => {
   await database.sql.unsafe("INSERT INTO auth_credentials (user_id, credential_id,rp_id,public_key,counter) "
     + "VALUES ($1,'key-a','fixture.example','a',2), ($1,'other-a','different.example','aa',20), ($2,'key-b','fixture.example','b',3)",
     [tenantA,tenantB]);
-  const a = await auth.listTenantCredentials(tenantA, "fixture.example");
-  const b = await auth.listTenantCredentials(tenantB, "fixture.example");
+  const a = await auth.listCredentials(tenantA, "fixture.example");
+  const b = await auth.listCredentials(tenantB, "fixture.example");
   expect(a.map((x) => x.credentialId)).toEqual(["key-a"]);
   expect(b.map((x) => x.credentialId)).toEqual(["key-b"]);
-  expect(await auth.touchTenantCredential(tenantB, a[0].id, "fixture.example", 100)).toBe(false);
-  expect(await auth.touchTenantCredential(tenantA, a[0].id, "fixture.example", 7)).toBe(true);
-  expect(await auth.touchTenantCredential(tenantA, a[0].id, "fixture.example", 6)).toBe(true);
-  expect((await auth.listTenantCredentials(tenantA, "fixture.example"))[0].counter).toBe(7);
+  expect(await auth.hasCredentials(tenantB, "different.example")).toBe(false);
+  expect(await auth.findLoginCredential(tenantB, "key-a", "fixture.example")).toBeNull();
+  const login = (await auth.findLoginCredential(tenantA, "key-a", "fixture.example"))!;
+  expect(await auth.advanceLoginCounter(tenantB, login, "fixture.example", 100)).toBe(false);
+  expect(await auth.advanceLoginCounter(tenantA, login, "fixture.example", 7)).toBe(true);
+  expect(await auth.advanceLoginCounter(tenantA, login, "fixture.example", 6)).toBe(false);
+  expect((await auth.listCredentials(tenantA, "fixture.example"))[0].counter).toBe(7);
 });
 
 test("one PIN per account; writing or checking never selects another account's PIN", async () => {
-  await Promise.all([auth.setTenantPin(tenantA, "135789"), auth.setTenantPin(tenantB, "248602")]);
-  await auth.setTenantPin(tenantA, "787891");
-  expect(await auth.verifyTenantPin(tenantA, "787891")).toBe(true);
-  expect(await auth.verifyTenantPin(tenantA, "248602")).toBe(false);
-  expect(await auth.verifyTenantPin(tenantB, "248602")).toBe(true);
-  expect(await auth.verifyTenantPin(tenantB, "135789")).toBe(false);
-  await expect(auth.setTenantPin(tenantA, "not-a-pin")).rejects.toThrow("PIN must be 6-10 digits");
+  await Promise.all([auth.setPin(tenantA, "135789"), auth.setPin(tenantB, "248602")]);
+  await auth.setPin(tenantA, "787891");
+  expect(await auth.verifyPin(tenantA, "787891")).toBe(true);
+  expect(await auth.verifyPin(tenantA, "248602")).toBe(false);
+  expect(await auth.verifyPin(tenantB, "248602")).toBe(true);
+  expect(await auth.verifyPin(tenantB, "135789")).toBe(false);
+  await expect(auth.setPin(tenantA, "not-a-pin")).rejects.toThrow("PIN must be 6-10 digits");
 });
 
 test("sessions remain hashed, expire, and cannot be revoked across accounts", async () => {
-  const a = await auth.createTenantSession(tenantA, "fixture alpha");
-  const b = await auth.createTenantSession(tenantB, null);
+  const a = await auth.createSession(tenantA, "fixture alpha");
+  const b = await auth.createSession(tenantB, null);
   const aDigest = await hashToken(a);
   const bDigest = await hashToken(b);
   expect(a.length).toBe(43);
-  expect((await auth.listTenantSessions(tenantA)).map((r) => r.id)).toEqual([aDigest]);
-  expect((await auth.listTenantSessions(tenantB)).map((r) => r.id)).toEqual([bDigest]);
-  expect(await auth.revokeTenantSession(tenantB, aDigest)).toBe(false);
-  expect(await auth.revokeTenantSession(tenantA, a)).toBe(false);
-  expect(await auth.revokeTenantSession(tenantA, aDigest)).toBe(true);
+  expect((await auth.listSessions(tenantA)).map((r) => r.id)).toEqual([aDigest]);
+  expect((await auth.listSessions(tenantB)).map((r) => r.id)).toEqual([bDigest]);
+  expect(await auth.revokeSessionById(tenantB, aDigest)).toBe(false);
+  expect(await auth.revokeSessionById(tenantA, a)).toBe(false);
+  expect(await auth.revokeSessionById(tenantA, aDigest)).toBe(true);
   await database.sql.unsafe("UPDATE auth_sessions SET expires_at=now() - interval '1 minute' WHERE id=$1", [bDigest]);
-  expect(await auth.listTenantSessions(tenantB)).toEqual([]);
-  await expect(auth.createTenantSession(suspended, null)).rejects.toThrow("Session could not be created");
-  await expect(auth.createTenantSession(unverified, null)).rejects.toThrow("Session could not be created");
+  expect(await auth.listSessions(tenantB)).toEqual([]);
+  await expect(auth.createSession(suspended, null)).rejects.toThrow("Session could not be created");
+  await expect(auth.createSession(unverified, null)).rejects.toThrow("Session could not be created");
 });
 
 test("HTTP snapshot rechecks the supplied account tag against trusted identity", async () => {

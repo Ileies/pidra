@@ -7,13 +7,14 @@ import {
   clearIpFailures,
   rpConfig,
   takeChallenge,
-  findCredentialByCredentialId,
-  touchCredential,
+  findLoginCredential,
+  advanceLoginCounter,
   issuePkv,
   PKV_COOKIE,
   setAuthCookie,
 } from "#lib/server/auth.js";
 import { readJson } from "#lib/server/form.js";
+import { ownerUserId } from "$pipeline/db/owner";
 
 /** Login step 2: the passkey assertion. Success only starts the PIN step - no session yet. */
 export const POST: RequestHandler = async (event) => {
@@ -30,7 +31,9 @@ export const POST: RequestHandler = async (event) => {
   if (!challenge || !body.response) return Response.json({ error: "Challenge expired. Try again." }, { status: 400 });
 
   const { rpID, origin } = rpConfig();
-  const credential = await findCredentialByCredentialId(body.response.id, rpID);
+  // Single-owner phase: the passkey is looked up inside the owner's credentials only.
+  const user = ownerUserId();
+  const credential = await findLoginCredential(user, body.response.id, rpID);
   if (!credential) {
     recordIpFailure(ip);
     return Response.json({ error: "Unrecognised passkey." }, { status: 401 });
@@ -49,12 +52,11 @@ export const POST: RequestHandler = async (event) => {
     },
   }).catch(() => null);
 
-  if (!verified?.verified) {
+  if (!verified?.verified || !(await advanceLoginCounter(user, credential, rpID, verified.authenticationInfo.newCounter))) {
     recordIpFailure(ip);
     return Response.json({ error: "Passkey verification failed." }, { status: 401 });
   }
 
-  await touchCredential(credential.id, verified.authenticationInfo.newCounter);
   clearIpFailures(ip);
   setAuthCookie(cookies, PKV_COOKIE, issuePkv(credential.id), 300);
   return Response.json({ ok: true });

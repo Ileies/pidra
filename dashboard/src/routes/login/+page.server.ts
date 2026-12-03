@@ -1,6 +1,7 @@
 import type { PageServerLoad } from "./$types";
 import { redirect } from "@sveltejs/kit";
 import { hasCredentials, rpConfig } from "#lib/server/auth.js";
+import { ownerUserId } from "$pipeline/db/owner";
 
 /**
  * Mirror image of `/setup`'s redirect: no credentials yet sends the reader to bootstrap a passkey.
@@ -12,5 +13,6 @@ import { hasCredentials, rpConfig } from "#lib/server/auth.js";
  */
 export const load: PageServerLoad = async ({ locals }) => {
   if (locals?.fixtureTenantLogin) return {fixtureSignIn:true,fixtureBeta:!!locals.fixtureBetaAccounts};
-  if (!(await hasCredentials(rpConfig().rpID))) redirect(303, "/setup");
+  // No session yet: single-owner phase, so only the owner's credentials decide.
+  if (!(await hasCredentials(ownerUserId(), rpConfig().rpID))) redirect(303, "/setup");
 };

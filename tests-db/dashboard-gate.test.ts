@@ -3,10 +3,13 @@
 // itself is a stub `resolve`.
 import { beforeEach, describe, expect, test } from "bun:test";
 import { makeEvent, setAppEnv, setPrivateEnv } from "./fixtures/dashboard";
-import { useTestDatabase } from "./fixtures/database";
+import { BRIDGE_OWNER_ID, useAppLogin, useTestDatabase } from "./fixtures/database";
+import { requireTenantId } from "../src/db/tenant-id";
 
 const database = await useTestDatabase();
+await useAppLogin(database);
 setPrivateEnv();
+const owner = requireTenantId(BRIDGE_OWNER_ID);
 const { handle } = await import("../dashboard/src/hooks.server");
 const { createSession, SESSION_COOKIE } = await import("../dashboard/src/lib/server/auth");
 
@@ -57,16 +60,16 @@ describe("who gets through", () => {
   });
 
   test("a live session cookie passes and is handed to the page as locals.session", async () => {
-    const token = await createSession("ua");
+    const token = await createSession(owner, "ua");
     const { res, seen } = await run("/notes", { cookies: { [SESSION_COOKIE]: token } });
     expect(res.status).toBe(200);
     expect(seen.resolved).toBe(1);
-    expect(seen.session).toMatchObject({ id: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(seen.session).toMatchObject({ id: expect.stringMatching(/^[0-9a-f]{64}$/), user: owner });
   });
 
   test("a cookie that is wrong, expired or revoked is no session at all", async () => {
-    const expired = await createSession(null);
-    const revoked = await createSession(null);
+    const expired = await createSession(owner, null);
+    const revoked = await createSession(owner, null);
     await database.sql`update auth_sessions set expires_at = now() - interval '1 minute' where id = (select id from auth_sessions order by created_at limit 1)`;
     await database.sql`delete from auth_sessions where id = (select id from auth_sessions order by created_at desc limit 1)`;
     for (const value of ["guess", expired, revoked, "", "undefined"]) {
@@ -83,7 +86,7 @@ describe("who gets through", () => {
   });
 
   test("while prerendering nothing is gated and no session is looked up", async () => {
-    const token = await createSession(null);
+    const token = await createSession(owner, null);
     setAppEnv({ building: true });
     const withCookie = await run("/notes", { cookies: { [SESSION_COOKIE]: token } });
     expect(withCookie.res.status).toBe(200);
@@ -103,7 +106,7 @@ describe("what every answer carries", () => {
   };
 
   test("the security headers and the pidra stamp are on a page, a redirect and a 401 alike", async () => {
-    const token = await createSession(null);
+    const token = await createSession(owner, null);
     const answers = [
       (await run("/notes", { cookies: { [SESSION_COOKIE]: token } })).res,
       (await run("/notes")).res,
@@ -137,7 +140,7 @@ describe("what every answer carries", () => {
   });
 
   test("the shell marker is set on the HTML of a mirrored route only, never on a data request or a non-HTML answer", async () => {
-    const token = await createSession(null);
+    const token = await createSession(owner, null);
     const cookies = { [SESSION_COOKIE]: token };
     const shell = async (init: Parameters<typeof makeEvent>[0], response?: () => Response) =>
       (await run(init.path ?? "/", { cookies, ...init }, response)).res.headers.get("x-pidra-shell");

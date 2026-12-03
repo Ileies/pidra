@@ -3,7 +3,8 @@
 // signature check is stubbed; every state decision around it is the dashboard's own.
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { makeEvent, setPrivateEnv } from "./fixtures/dashboard";
-import { useTestDatabase } from "./fixtures/database";
+import { addAccount, BRIDGE_OWNER_ID, useAppLogin, useTestDatabase } from "./fixtures/database";
+import { requireTenantId } from "../src/db/tenant-id";
 
 const verifier = {
   authenticate: async (_args: any): Promise<any> => ({ verified: true, authenticationInfo: { newCounter: 9 } }),
@@ -19,6 +20,8 @@ mock.module(webauthnPath, () => ({
 }));
 
 const database = await useTestDatabase();
+await useAppLogin(database);
+const owner = requireTenantId(BRIDGE_OWNER_ID);
 setPrivateEnv();
 const auth = await import("../dashboard/src/lib/server/auth");
 const route = async (name: string) => (await import(`../dashboard/src/routes/api/auth/${name}/+server`)).POST;
@@ -41,7 +44,7 @@ const freshIp = () => `198.51.100.${++ipCounter}`;
 const sessionCount = async () => (await database.sql`select count(*)::int as n from auth_sessions`)[0]!.n as number;
 const json = async (res: Response) => ({ status: res.status, body: await res.json() });
 const thrown = async (fn: () => unknown) => { try { await fn(); } catch (err) { return err as any; } return null; };
-const addCredential = (credentialId = "cred-a", rpId = "example.test") => auth.addCredential({ credentialId, rpId, publicKey: "cHVibGlj", counter: 3, deviceLabel: "Phone" });
+const addCredential = (credentialId = "cred-a", rpId = "example.test") => auth.addCredential(owner, { credentialId, rpId, publicKey: "cHVibGlj", counter: 3, deviceLabel: "Phone" });
 
 beforeEach(async () => {
   verifyCalls.length = 0;
@@ -55,7 +58,7 @@ describe("POST /api/auth/pin/verify", () => {
     pinVerify(makeEvent({ json: pin === undefined ? undefined : { pin }, cookies: nonce ? { [auth.PKV_COOKIE]: nonce } : {}, ip, ...extra }));
 
   test("is refused without a live passkey step, and nothing is created", async () => {
-    await auth.setPin("123456");
+    await auth.setPin(owner, "123456");
     for (const nonce of [undefined, "made-up"]) {
       expect(await json(await attempt("123456", nonce, freshIp()))).toEqual({ status: 401, body: { error: "Passkey step expired. Start over." } });
     }
@@ -63,7 +66,7 @@ describe("POST /api/auth/pin/verify", () => {
   });
 
   test("the right PIN after the passkey opens a session: hashed row, httpOnly cookie, readable UI cookie, nonce spent", async () => {
-    await auth.setPin("123456");
+    await auth.setPin(owner, "123456");
     const nonce = auth.issuePkv("cred-1");
     const event = makeEvent({ json: { pin: "123456" }, cookies: { [auth.PKV_COOKIE]: nonce }, ip: freshIp(), headers: { "user-agent": "TestBrowser/1" } });
     expect(await json(await pinVerify(event))).toEqual({ status: 200, body: { ok: true } });
@@ -81,7 +84,7 @@ describe("POST /api/auth/pin/verify", () => {
   });
 
   test("a wrong or missing PIN is a 401 that makes no session", async () => {
-    await auth.setPin("123456");
+    await auth.setPin(owner, "123456");
     const nonce = auth.issuePkv("cred-1");
     for (const pin of ["654321", "", undefined, null, 12345, {}, "123456 "]) {
       expect(await json(await attempt(pin, auth.issuePkv("cred-1"), freshIp()))).toEqual({ status: 401, body: { error: "Incorrect PIN." } });
@@ -92,7 +95,7 @@ describe("POST /api/auth/pin/verify", () => {
   });
 
   test("five wrong PINs burn the passkey step, so even the right PIN then fails", async () => {
-    await auth.setPin("123456");
+    await auth.setPin(owner, "123456");
     const nonce = auth.issuePkv("cred-1");
     const ip = freshIp();
     for (let i = 0; i < 5; i++) expect((await attempt("000000", nonce, ip)).status).toBe(401);
@@ -101,7 +104,7 @@ describe("POST /api/auth/pin/verify", () => {
   });
 
   test("parallel requests on one passkey step are serialized: one in-flight PIN check, at most one session", async () => {
-    await auth.setPin("123456");
+    await auth.setPin(owner, "123456");
     const nonce = auth.issuePkv("cred-1");
     const results = await Promise.all([1, 2, 3, 4].map(() => attempt("123456", nonce, freshIp())));
     expect(results.filter((res) => res.status === 200)).toHaveLength(1);
@@ -109,7 +112,7 @@ describe("POST /api/auth/pin/verify", () => {
   });
 
   test("ten failures from one address lock it out for everything, the right PIN included; other addresses are unaffected", async () => {
-    await auth.setPin("123456");
+    await auth.setPin(owner, "123456");
     const ip = freshIp();
     for (let i = 0; i < 10; i++) await attempt("000000", auth.issuePkv("cred-1"), ip);
 
@@ -120,7 +123,7 @@ describe("POST /api/auth/pin/verify", () => {
   });
 
   test("a successful login wipes the address's failure count", async () => {
-    await auth.setPin("123456");
+    await auth.setPin(owner, "123456");
     const ip = freshIp();
     for (let i = 0; i < 9; i++) await attempt("000000", auth.issuePkv("cred-1"), ip);
     expect((await attempt("123456", auth.issuePkv("cred-1"), ip)).status).toBe(200);
@@ -148,7 +151,7 @@ describe("the passkey step", () => {
     const event = makeEvent({ ip, json: { nonce: challenge("expected-challenge"), response: assertion() } });
     expect(await json(await webauthnVerify(event))).toEqual({ status: 200, body: { ok: true } });
 
-    const stored = (await auth.findCredentialByCredentialId("cred-a", "example.test"))!;
+    const stored = (await auth.findLoginCredential(owner, "cred-a", "example.test"))!;
     expect(stored.counter).toBe(9);
     const [pkv] = event.cookies.sets;
     expect(pkv).toMatchObject({ name: auth.PKV_COOKIE, options: { httpOnly: true, secure: true, maxAge: 300 } });
@@ -178,6 +181,22 @@ describe("the passkey step", () => {
     expect((await verify({ nonce: "nonce-1", response: assertion() })).status).toBe(400);
   });
 
+  test("a second account's passkey and PIN never log in: the pre-login steps look only inside the owner's rows", async () => {
+    const second = requireTenantId(crypto.randomUUID());
+    await addAccount(database, second, "second@example.test");
+    await auth.addCredential(second, { credentialId: "cred-second", rpId: "example.test", publicKey: "cHVibGlj", counter: 3 });
+    await auth.setPin(second, "123456");
+
+    const ip = freshIp();
+    expect((await verify({ nonce: challenge(), response: assertion("cred-second") }, ip)).status).toBe(401);
+    expect(verifyCalls).toHaveLength(0);
+
+    const step = auth.issuePkv("cred-second");
+    const pin = await pinVerify(makeEvent({ json: { pin: "123456" }, cookies: { [auth.PKV_COOKIE]: step }, ip }));
+    expect(pin.status).toBe(401);
+    expect(await sessionCount()).toBe(0);
+  });
+
   test("an unknown credential, one of another relying party, a failed check and a throwing check are all 401s that count against the address", async () => {
     await addCredential("cred-a");
     await addCredential("cred-other", "localhost");
@@ -193,7 +212,7 @@ describe("the passkey step", () => {
       const res = await verify({ nonce: challenge(), response: assertion(id) }, ip);
       expect(res.status, id).toBe(401);
     }
-    expect((await auth.findCredentialByCredentialId("cred-a", "example.test"))!.counter).toBe(3);
+    expect((await auth.findLoginCredential(owner, "cred-a", "example.test"))!.counter).toBe(3);
     for (let i = 0; i < 6; i++) auth.recordIpFailure(ip);
     expect(auth.ipLocked(ip)).toBe(true);
     expect(verifyCalls).toHaveLength(2);
@@ -207,8 +226,8 @@ describe("managing passkeys and the PIN", () => {
     expect((await registerChallenge(event())).status).toBe(401);
     expect((await registerVerify(event({ json: { nonce: challenge(), response: {} } }))).status).toBe(401);
     expect((await pinSet(event({ json: { pin: "123456" } }))).status).toBe(401);
-    expect(await auth.hasPin()).toBe(false);
-    expect(await auth.hasCredentials("example.test")).toBe(false);
+    expect(await auth.hasPin(owner)).toBe(false);
+    expect(await auth.hasCredentials(owner, "example.test")).toBe(false);
     expect(verifyCalls).toEqual([]);
 
     function challenge() { auth.storeChallenge("reg-nonce", "c"); return "reg-nonce"; }
@@ -217,10 +236,10 @@ describe("managing passkeys and the PIN", () => {
   test("a session or the live bootstrap cookie may set the PIN; a bad PIN is a 400 with the reason", async () => {
     const bootstrap = { [auth.BOOTSTRAP_COOKIE]: auth.issueBootstrap() };
     expect(await json(await pinSet(event({ json: { pin: "12ab" }, cookies: bootstrap })))).toEqual({ status: 400, body: { error: "PIN must be 6-10 digits." } });
-    expect(await auth.hasPin()).toBe(false);
+    expect(await auth.hasPin(owner)).toBe(false);
     expect((await pinSet(event({ json: { pin: "123456" }, cookies: bootstrap }))).status).toBe(200);
     expect((await pinSet(event({ json: { pin: "654321" }, session: { id: "s" } }))).status).toBe(200);
-    expect(await auth.verifyPin("654321")).toBe(true);
+    expect(await auth.verifyPin(owner, "654321")).toBe(true);
     expect((await pinSet(event({ json: {}, session: { id: "s" } }))).status).toBe(400);
   });
 
@@ -236,7 +255,7 @@ describe("managing passkeys and the PIN", () => {
     const res = await registerVerify(event({ session: { id: "s" }, json: { nonce: "reg-1", response: { id: "x" }, deviceLabel: "L".repeat(120) } }));
     expect(res.status).toBe(200);
     expect(verifyCalls[0]!.args).toMatchObject({ expectedChallenge: "reg-challenge", expectedOrigin: "https://example.test", expectedRPID: "example.test" });
-    const [row] = await auth.listCredentials("example.test");
+    const [row] = await auth.listCredentials(owner, "example.test");
     expect(row).toMatchObject({ credentialId: "new-cred", publicKey: Buffer.from([1, 2, 3, 250]).toString("base64url"), counter: 0, transports: ["internal"], rpId: "example.test" });
     expect(row!.deviceLabel).toBe("L".repeat(80));
   });
@@ -246,19 +265,20 @@ describe("managing passkeys and the PIN", () => {
     auth.storeChallenge("reg-2", "c");
     verifier.register = async () => ({ verified: false });
     expect(await json(await registerVerify(event({ session: { id: "s" }, json: { nonce: "reg-2", response: { id: "x" } } })))).toEqual({ status: 400, body: { error: "Registration failed." } });
-    expect(await auth.hasCredentials("example.test")).toBe(false);
+    expect(await auth.hasCredentials(owner, "example.test")).toBe(false);
   });
 });
 
 describe("POST /api/auth/logout", () => {
   test("revokes this session only and clears both cookies, also when there is nothing to revoke", async () => {
-    const mine = await auth.createSession(null);
-    const other = await auth.createSession(null);
-    const event = makeEvent({ cookies: { [auth.SESSION_COOKIE]: mine } });
+    const mine = await auth.createSession(owner, null);
+    const another = await auth.createSession(owner, null);
+    // The gate has already resolved the cookie to its session by the time the route runs.
+    const event = makeEvent({ cookies: { [auth.SESSION_COOKIE]: mine }, session: await auth.validateSession(mine) });
     expect(await json(await logout(event))).toEqual({ status: 200, body: { ok: true } });
     expect(event.cookies.deletes.sort()).toEqual([auth.SESSION_COOKIE, auth.SESSION_UI_COOKIE].sort());
     expect(await auth.validateSession(mine)).toBeNull();
-    expect(await auth.validateSession(other)).not.toBeNull();
+    expect(await auth.validateSession(another)).not.toBeNull();
 
     const bare = makeEvent();
     expect((await logout(bare)).status).toBe(200);
@@ -300,7 +320,7 @@ describe("the /login and /setup pages", () => {
     expect(data).toMatchObject({ credentials: [], pinSet: false, sessions: [], bootstrapping: true });
     const [cookie] = event.cookies.sets;
     expect(cookie).toMatchObject({ name: auth.BOOTSTRAP_COOKIE, options: { httpOnly: true, secure: true, maxAge: 600 } });
-    expect(auth.authManagerDenied({ locals: { session: null }, cookies: event.cookies as any })).toBeNull();
+    expect(auth.authManagerUser({ locals: { session: null }, cookies: event.cookies as any })).toBe(owner);
   });
 
   test("once a passkey exists the token is dead and a visitor without a session goes to the login", async () => {
@@ -313,8 +333,8 @@ describe("the /login and /setup pages", () => {
 
   test("a logged-in owner sees credentials, PIN state and sessions, without a bootstrap cookie", async () => {
     await addCredential();
-    await auth.setPin("123456");
-    await auth.createSession("ua");
+    await auth.setPin(owner, "123456");
+    await auth.createSession(owner, "ua");
     const event = makeEvent({ method: "GET", path: "/setup", session: { id: "s" } });
     const data = (await setup.load(event as any)) as any;
     expect(data).toMatchObject({ pinSet: true, bootstrapping: false });
@@ -333,11 +353,11 @@ describe("the /login and /setup pages", () => {
     expect((await act("revokeSession", "x", null)).status).toBe(401);
 
     await addCredential();
-    const [only] = await auth.listCredentials("example.test");
+    const [only] = await auth.listCredentials(owner, "example.test");
     expect((await act("deleteCredential", only!.id, { id: "s" })).status).toBe(400);
 
-    const token = await auth.createSession(null);
-    const session = (await auth.listSessions())[0]!;
+    const token = await auth.createSession(owner, null);
+    const session = (await auth.listSessions(owner))[0]!;
     expect(await act("revokeSession", session.id, { id: "s" })).toMatchObject({ ok: true });
     expect(await auth.validateSession(token)).toBeNull();
   });

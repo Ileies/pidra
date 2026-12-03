@@ -1,7 +1,9 @@
 // The two seed writers (contacts, Keep rule notes) that phases/finalize.ts runs independently
 // after synthesis. Both are idempotent upserts safe to re-run (--seed-only): they never overwrite
 // locked/corrected contacts. Rules: docs/context-builder.md.
-import { db, contacts } from "../../src/db";
+import { contacts } from "../../src/db/schema";
+import { withPipelineUser } from "../../src/db/tenant";
+import type { TenantId } from "../../src/db/tenant-id";
 import { sql as drizzleSql } from "drizzle-orm";
 import { seedHarvestedNotes } from "../../src/notes/store";
 import { stripControlChars } from "../../src/util/text";
@@ -26,16 +28,17 @@ const EMAIL_SHAPED = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
  * Upserts high/medium-importance contacts by identifier (email). On conflict only name and priority
  * refresh, and never on a `locked` (user-corrected) row; corpus metrics are insert-only.
  */
-export async function seedContacts(contactProfiles: ContactProfile[]): Promise<void> {
+export async function seedContacts(user: TenantId, contactProfiles: ContactProfile[]): Promise<void> {
   const highOrMedium = contactProfiles.filter(
     (c) => c.importance !== "low" && EMAIL_SHAPED.test(c.email),
   );
   if (highOrMedium.length === 0) return;
 
   for (const batch of chunk(highOrMedium, BATCH_SIZE)) {
-    await db
+    await withPipelineUser(user, (tx) => tx
       .insert(contacts)
       .values(batch.map((profile) => ({
+        userId: user,
         identifier: profile.email,
         name: stripControlChars(profile.name),
         priority: profile.importance,
@@ -54,13 +57,13 @@ export async function seedContacts(contactProfiles: ContactProfile[]): Promise<v
           // live pipeline's running email count.
         },
         // Rows corrected via `revise_context` are locked; a re-seed must never undo a correction.
-        setWhere: drizzleSql`${contacts.locked} IS NOT TRUE`,
-      });
+        setWhere: drizzleSql`${contacts.locked} IS NOT TRUE AND ${contacts.userId} = ${user}`,
+      }));
   }
 }
 
 /** Keep rules become `personal` notes, keyed by Keep note id; `seedHarvestedNotes` owns the re-run rules. */
-export async function seedRuleNotes(noteExtractions: NoteExtraction[]): Promise<void> {
+export async function seedRuleNotes(user: TenantId, noteExtractions: NoteExtraction[]): Promise<void> {
   const rules = noteExtractions.filter((n) => n.type === "rule" && n.importance !== "low");
   if (rules.length === 0) return;
 

@@ -3,9 +3,12 @@
 import type { loadConfig } from "../config";
 import type { CheckpointState } from "../checkpoint";
 import { logError } from "../errors";
+import type { TenantId } from "../../src/db/tenant-id";
 
 /** What every phase of one run shares. */
 export interface RunCtx {
+  /** The account whose mail, notes and harvest this run reads and writes. */
+  user: TenantId;
   mode: CheckpointState["mode"];
   /** The live checkpoint; phases update their own slice of it. */
   state: CheckpointState;

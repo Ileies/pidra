@@ -1,7 +1,9 @@
 // DB access for context_builder_runs (run lifecycle: running -> completed|failed) and
 // context_builder_indexed_items (per-item skip set plus the stored extraction JSON in `data`).
 // Used by run.ts and the phases; a row left "running" is what makes the next plain run a resume.
-import { db } from "../src/db";
+// Every function names the account whose harvest it reads or writes.
+import { withPipelineUser } from "../src/db/tenant";
+import type { TenantId } from "../src/db/tenant-id";
 import { contextBuilderRuns, contextBuilderIndexedItems } from "../src/db/schema";
 import { eq, and, count, desc } from "drizzle-orm";
 import { pickSections } from "../src/pipeline/long-term-context";
@@ -23,66 +25,75 @@ export function missingSections(doc: string): string[] {
 }
 
 /** "update" once any completed run exists (or forced), else "full". `forceFull` wins. */
-export async function detectMode(forceFull: boolean, forceUpdate: boolean): Promise<"full" | "update"> {
+export async function detectMode(user: TenantId, forceFull: boolean, forceUpdate: boolean): Promise<"full" | "update"> {
   if (forceFull) return "full";
 
-  const [lastRun] = await db
+  const [lastRun] = await withPipelineUser(user, (tx) => tx
     .select()
     .from(contextBuilderRuns)
-    .where(eq(contextBuilderRuns.status, "completed"))
+    .where(and(eq(contextBuilderRuns.userId, user), eq(contextBuilderRuns.status, "completed")))
     .orderBy(desc(contextBuilderRuns.startedAt))
-    .limit(1);
+    .limit(1));
 
   return (lastRun || forceUpdate) ? "update" : "full";
 }
 
 /** Item IDs already indexed for `source` ("email" | "keep") across all runs: the update-mode skip set. */
-export async function getSkipSet(source: string): Promise<Set<string>> {
-  const rows = await db
+export async function getSkipSet(user: TenantId, source: string): Promise<Set<string>> {
+  const rows = await withPipelineUser(user, (tx) => tx
     .select({ itemId: contextBuilderIndexedItems.itemId })
     .from(contextBuilderIndexedItems)
-    .where(eq(contextBuilderIndexedItems.source, source));
+    .where(and(eq(contextBuilderIndexedItems.userId, user), eq(contextBuilderIndexedItems.source, source))));
   return new Set(rows.map((r) => r.itemId));
 }
 
 // A run that died mid-way (crash, OOM-kill, watchdog trip) leaves its row status="running"
 // forever. This finds the newest one so run.ts can continue it (the resume mode).
-export async function getResumableRun(): Promise<{ id: string; mode: "full" | "update" } | null> {
-  const [row] = await db
+export async function getResumableRun(user: TenantId): Promise<{ id: string; mode: "full" | "update" } | null> {
+  const [row] = await withPipelineUser(user, (tx) => tx
     .select({ id: contextBuilderRuns.id, mode: contextBuilderRuns.mode })
     .from(contextBuilderRuns)
-    .where(eq(contextBuilderRuns.status, "running"))
-    .orderBy(desc(contextBuilderRuns.startedAt))
-    .limit(1);
+    .where(and(eq(contextBuilderRuns.userId, user), eq(contextBuilderRuns.status, "running")))
+    .orderBy(desc(contextBuilderRuns.startedAt), desc(contextBuilderRuns.id))
+    .limit(1));
   if (!row) return null;
   return { id: row.id, mode: row.mode === "update" ? "update" : "full" };
 }
 
-export async function markStaleRunningAsFailed(): Promise<void> {
-  const stale = await db.select({ id: contextBuilderRuns.id }).from(contextBuilderRuns).where(eq(contextBuilderRuns.status, "running"));
-  for (const s of stale) await markRunFailed(s.id);
-}
-
-export async function markRunFailed(id: string): Promise<void> {
-  await db.update(contextBuilderRuns)
+export async function markStaleRunningAsFailed(user: TenantId): Promise<void> {
+  await withPipelineUser(user, (tx) => tx.update(contextBuilderRuns)
     .set({ status: "failed", completedAt: new Date().toISOString() })
-    .where(eq(contextBuilderRuns.id, id));
+    .where(and(eq(contextBuilderRuns.userId, user), eq(contextBuilderRuns.status, "running"))));
 }
 
-export async function createRun(mode: "full" | "update"): Promise<string> {
-  const [runRow] = await db
+export async function markRunFailed(user: TenantId, id: string): Promise<void> {
+  await withPipelineUser(user, (tx) => tx.update(contextBuilderRuns)
+    .set({ status: "failed", completedAt: new Date().toISOString() })
+    .where(and(eq(contextBuilderRuns.userId, user), eq(contextBuilderRuns.id, id))));
+}
+
+export async function createRun(user: TenantId, mode: "full" | "update"): Promise<string> {
+  const [runRow] = await withPipelineUser(user, (tx) => tx
     .insert(contextBuilderRuns)
-    .values({ mode, status: "running" })
-    .returning({ id: contextBuilderRuns.id });
+    .values({ userId: user, mode, status: "running" })
+    .returning({ id: contextBuilderRuns.id }));
   return runRow.id;
 }
 
-/** Marks the run completed. `document` null means synthesis produced nothing usable, so loaders skip this row. */
+/**
+ * Marks the run completed; false when it is not `running` for `user` (foreign, missing or already
+ * finished), so a completed record is never rewritten. `document` null means synthesis produced
+ * nothing usable, so loaders skip this row; a document that breaks the heading contract throws.
+ */
 export async function finalizeRun(
+  user: TenantId,
   id: string,
   fields: { itemsIndexed: number; outputPath: string | null; document: ContextDocument | null },
-): Promise<void> {
-  await db
+): Promise<boolean> {
+  if (fields.document && missingSections(fields.document.fullContext).length > 0) {
+    throw new Error("Context document is missing required headings");
+  }
+  const rows = await withPipelineUser(user, (tx) => tx
     .update(contextBuilderRuns)
     .set({
       status: "completed",
@@ -91,16 +102,22 @@ export async function finalizeRun(
       outputPath: fields.outputPath,
       document: fields.document,
     })
-    .where(eq(contextBuilderRuns.id, id));
+    .where(and(eq(contextBuilderRuns.userId, user), eq(contextBuilderRuns.id, id), eq(contextBuilderRuns.status, "running")))
+    .returning({ id: contextBuilderRuns.id }));
+  return rows.length === 1;
 }
 
 // Resume: extractions already stored under this run's id (rows with non-null `data`), so the
 // fetch/extract phases skip those items instead of paying for them twice.
-export async function getPriorResults<T>(dbRunId: string, source: string): Promise<{ skipIds: Set<string>; results: T[] }> {
-  const rows = await db
+export async function getPriorResults<T>(user: TenantId, dbRunId: string, source: string): Promise<{ skipIds: Set<string>; results: T[] }> {
+  const rows = await withPipelineUser(user, (tx) => tx
     .select({ itemId: contextBuilderIndexedItems.itemId, data: contextBuilderIndexedItems.data })
     .from(contextBuilderIndexedItems)
-    .where(and(eq(contextBuilderIndexedItems.runId, dbRunId), eq(contextBuilderIndexedItems.source, source)));
+    .where(and(
+      eq(contextBuilderIndexedItems.userId, user),
+      eq(contextBuilderIndexedItems.runId, dbRunId),
+      eq(contextBuilderIndexedItems.source, source),
+    )));
 
   const skipIds = new Set<string>();
   const results: T[] = [];
@@ -114,10 +131,11 @@ export async function getPriorResults<T>(dbRunId: string, source: string): Promi
 }
 
 /** Every stored email and Keep extraction across all runs; feeds --from-index and --seed-only. */
-export async function loadStoredExtractions(): Promise<{ emails: EmailExtraction[]; notes: NoteExtraction[] }> {
-  const rows = await db
+export async function loadStoredExtractions(user: TenantId): Promise<{ emails: EmailExtraction[]; notes: NoteExtraction[] }> {
+  const rows = await withPipelineUser(user, (tx) => tx
     .select({ source: contextBuilderIndexedItems.source, data: contextBuilderIndexedItems.data })
-    .from(contextBuilderIndexedItems);
+    .from(contextBuilderIndexedItems)
+    .where(eq(contextBuilderIndexedItems.userId, user)));
 
   const emails: EmailExtraction[] = [];
   const notes: NoteExtraction[] = [];
@@ -141,16 +159,16 @@ const PREVIOUS_RUN_CANDIDATES = 5;
  * So walk back until a run yields a document that parses, which is the same choice the daily
  * pipeline makes. Nothing usable in the window means a full rebuild, which is expensive but right.
  */
-export async function loadPreviousDocument(): Promise<{ context: string; itemsIndexed: number }> {
-  const runs = await db
+export async function loadPreviousDocument(user: TenantId): Promise<{ context: string; itemsIndexed: number }> {
+  const runs = await withPipelineUser(user, (tx) => tx
     .select({
       document: contextBuilderRuns.document,
       itemsIndexed: contextBuilderRuns.itemsIndexed,
     })
     .from(contextBuilderRuns)
-    .where(eq(contextBuilderRuns.status, "completed"))
+    .where(and(eq(contextBuilderRuns.userId, user), eq(contextBuilderRuns.status, "completed")))
     .orderBy(desc(contextBuilderRuns.startedAt))
-    .limit(PREVIOUS_RUN_CANDIDATES);
+    .limit(PREVIOUS_RUN_CANDIDATES));
 
   for (const run of runs) {
     // The document column is the harvest itself, written by whichever machine ran the build.
@@ -163,7 +181,8 @@ export async function loadPreviousDocument(): Promise<{ context: string; itemsIn
   return { context: "", itemsIndexed: 0 };
 }
 
-export async function getTotalIndexedCount(): Promise<number> {
-  const [row] = await db.select({ n: count() }).from(contextBuilderIndexedItems);
+export async function getTotalIndexedCount(user: TenantId): Promise<number> {
+  const [row] = await withPipelineUser(user, (tx) => tx.select({ n: count() }).from(contextBuilderIndexedItems)
+    .where(eq(contextBuilderIndexedItems.userId, user)));
   return Number(row?.n ?? 0);
 }

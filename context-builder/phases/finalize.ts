@@ -9,6 +9,7 @@ import type { EmailExtraction } from "../pipeline/extract-email";
 import type { NoteExtraction } from "../pipeline/extract-note";
 import type { SynthesisResult } from "../pipeline/synthesize";
 import { seedContacts, seedRuleNotes } from "../output/db-writer";
+import type { TenantId } from "../../src/db/tenant-id";
 import { writeOutputFiles, type ContextDocument } from "../output/builder";
 import type { RunCtx } from "./context";
 import type { Fetched } from "./fetch";
@@ -17,12 +18,13 @@ import type { Fetched } from "./fetch";
  * Seeds each target independently: a failure writing one must not silently skip the other.
  */
 export async function runDbSeeding(
+  user: TenantId,
   contactProfiles: ReturnType<typeof batchContacts>,
   noteExtractions: NoteExtraction[],
 ): Promise<void> {
   for (const [label, seed] of [
-    ["db-seed:contacts", () => seedContacts(contactProfiles)],
-    ["db-seed:rule-notes", () => seedRuleNotes(noteExtractions)],
+    ["db-seed:contacts", () => seedContacts(user, contactProfiles)],
+    ["db-seed:rule-notes", () => seedRuleNotes(user, noteExtractions)],
   ] as const) {
     try {
       await seed();
@@ -39,7 +41,7 @@ export async function finalizePhase(
   extracted: { emailExtractions: EmailExtraction[]; noteExtractions: NoteExtraction[] },
   synthesis: { parts: Omit<SynthesisResult, "fullContext">; fullContext: string },
 ): Promise<{ totalIndexed: number; mdPath: string }> {
-  const { state, config, dbRunId, today } = ctx;
+  const { user, state, config, dbRunId, today } = ctx;
   const { emailExtractions, noteExtractions } = extracted;
 
   let jsonPath = "";
@@ -54,7 +56,7 @@ export async function finalizePhase(
     await logError("phase:output", err);
   }
 
-  await runDbSeeding(batchContacts(emailExtractions), noteExtractions);
+  await runDbSeeding(user, batchContacts(emailExtractions), noteExtractions);
   state.phases.dbSeed.done = true;
   updateProgress(state);
 
@@ -64,7 +66,7 @@ export async function finalizePhase(
     // The document column is how every downstream reader finds the harvest, so a failed synthesis
     // (empty fullContext) records null rather than an unreadable document.
     const usable = synthesis.fullContext ? document : null;
-    await finalizeRun(dbRunId, {
+    await finalizeRun(user, dbRunId, {
       itemsIndexed: totalIndexed,
       outputPath: usable && jsonPath ? jsonPath : null,
       document: usable,

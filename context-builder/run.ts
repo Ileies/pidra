@@ -3,6 +3,8 @@
 // runContextBuilder for the monthly systemd job. Reads and writes context_builder_runs and
 // context_builder_indexed_items. Mode table and recovery: docs/context-builder.md.
 import { utcDay } from "../src/util/time";
+import { ownerUserId } from "../src/db/owner";
+import type { TenantId } from "../src/db/tenant-id";
 import { loadConfig } from "./config";
 import { saveCheckpoint, makeInitialCheckpoint } from "./checkpoint";
 import { loadErrors, getErrors } from "./errors";
@@ -50,22 +52,23 @@ export interface ContextBuilderOptions {
 }
 
 /** `--seed-only`: no fetching, no model calls, just the target tables from what is already indexed. */
-async function seedOnlyRun(): Promise<void> {
-  const { emails, notes } = await loadStoredExtractions();
+async function seedOnlyRun(user: TenantId): Promise<void> {
+  const { emails, notes } = await loadStoredExtractions(user);
   console.log(`\n=== Context Builder - seed-only ===\n`);
   console.log(`Re-seeding from ${emails.length} stored email and ${notes.length} stored note extractions.\n`);
   // errors.json persists across runs, so count only what this invocation added.
   const errorsBefore = getErrors().length;
-  await runDbSeeding(batchContacts(emails), notes);
+  await runDbSeeding(user, batchContacts(emails), notes);
   const added = getErrors().length - errorsBefore;
   console.log(added > 0 ? `Seeding finished with ${added} new error(s) - see errors.json` : "Seeding complete.");
 }
 
-export async function runContextBuilder(options: ContextBuilderOptions = {}): Promise<void> {
+/** Harvests `user`'s own mail, Keep and Tasks into that account's context; the job entry passes the owner. */
+export async function runContextBuilder(user: TenantId, options: ContextBuilderOptions = {}): Promise<void> {
   const { forceFull = false, forceUpdate = false, dryRun = false, seedOnly = false, fromIndex = false } = options;
 
   await loadErrors();
-  if (seedOnly) return seedOnlyRun();
+  if (seedOnly) return seedOnlyRun(user);
 
   const memoryWatchdog = startMemoryWatchdog();
   const config = await loadConfig();
@@ -76,20 +79,20 @@ export async function runContextBuilder(options: ContextBuilderOptions = {}): Pr
   // --full/--update explicitly ask for a fresh start - don't silently resume into them.
   // Any stale "running" row left behind in that case is dead, so mark it failed for hygiene.
   // A dry run must leave every bit of run state alone, so it never adopts a resumable run.
-  const resumable = forceFull || forceUpdate || dryRun || fromIndex ? null : await getResumableRun();
+  const resumable = forceFull || forceUpdate || dryRun || fromIndex ? null : await getResumableRun(user);
   if (!resumable && (forceFull || forceUpdate) && !dryRun) {
-    await markStaleRunningAsFailed();
+    await markStaleRunningAsFailed(user);
   }
 
   // --from-index rebuilds the document from scratch out of the stored extractions, so it wants
   // full synthesis rather than a delta patch against the previous output.
-  const mode = fromIndex ? "full" : resumable ? resumable.mode : await detectMode(forceFull, forceUpdate);
+  const mode = fromIndex ? "full" : resumable ? resumable.mode : await detectMode(user, forceFull, forceUpdate);
 
   console.log(`\n=== Context Builder - ${mode} mode${dryRun ? " (dry run)" : ""}${resumable ? " (resuming)" : ""} ===\n`);
 
   let dbRunId: string | undefined = resumable?.id;
-  if (!dryRun && !dbRunId) dbRunId = await createRun(mode);
-  setWatchdogRunId(dbRunId);
+  if (!dryRun && !dbRunId) dbRunId = await createRun(user, mode);
+  setWatchdogRunId(user, dbRunId);
 
   let priorEmails: EmailExtraction[] = [];
   let priorNotes: NoteExtraction[] = [];
@@ -97,13 +100,13 @@ export async function runContextBuilder(options: ContextBuilderOptions = {}): Pr
   let keepSkip = new Set<string>();
 
   if (fromIndex) {
-    const stored = await loadStoredExtractions();
+    const stored = await loadStoredExtractions(user);
     priorEmails = stored.emails;
     priorNotes = stored.notes;
     console.log(`[run] --from-index: reusing ${stored.emails.length} email and ${stored.notes.length} note extractions; no fetch, no extraction calls\n`);
   } else if (resumable && dbRunId) {
-    const emailPrior = await getPriorResults<EmailExtraction>(dbRunId, "email");
-    const notePrior = await getPriorResults<NoteExtraction>(dbRunId, "keep");
+    const emailPrior = await getPriorResults<EmailExtraction>(user, dbRunId, "email");
+    const notePrior = await getPriorResults<NoteExtraction>(user, dbRunId, "keep");
     priorEmails = emailPrior.results;
     priorNotes = notePrior.results;
     emailSkip = emailPrior.skipIds;
@@ -125,7 +128,7 @@ export async function runContextBuilder(options: ContextBuilderOptions = {}): Pr
     void saveCheckpoint(state);
   }, 2000);
 
-  const ctx: RunCtx = { mode, state, config, dbRunId, today, fromIndex };
+  const ctx: RunCtx = { user, mode, state, config, dbRunId, today, fromIndex };
 
   const fetched = await fetchPhase(ctx, { emailSkip, keepSkip, priorEmailCount: priorEmails.length, priorNoteCount: priorNotes.length });
 
@@ -142,7 +145,7 @@ export async function runContextBuilder(options: ContextBuilderOptions = {}): Pr
 
   // A delta this large is better served by a full rebuild (update mode only).
   if (mode === "update") {
-    const totalIndexed = await getTotalIndexedCount();
+    const totalIndexed = await getTotalIndexedCount(user);
     if (totalIndexed > 0) {
       const delta = fetched.emailItems.length + fetched.keepNewCount;
       const ratio = delta / totalIndexed;
@@ -182,7 +185,7 @@ export async function runContextBuilder(options: ContextBuilderOptions = {}): Pr
 // to be invoked with.
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  runContextBuilder({
+  runContextBuilder(ownerUserId(), {
     forceFull: args.includes("--full"),
     forceUpdate: args.includes("--update"),
     dryRun: args.includes("--dry-run"),

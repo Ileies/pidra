@@ -6,7 +6,6 @@
  */
 
 import { renderMarkdown } from "#lib/markdown.js";
-import { sql } from "#lib/server/postgres.js";
 import { entriesOf, type ReportJson, type Urgency } from "#lib/report/types.js";
 
 /** One entry of the report, ready to render: sanitised HTML plus the refs behind it. */
@@ -53,15 +52,6 @@ export function collectRefIds(reportJson: ReportJson | null, fullReport: string 
     return [...new Set(entriesOf(reportJson).flatMap((entry) => entry.refIds))];
   }
   return fullReport ? extractRefsIds(fullReport) : [];
-}
-
-/** Which candidate ids resolve to a real extraction row, in one query for however many were
- *  collected - the snapshot endpoint validates refs across every mirrored report date at once
- *  rather than one round trip per date. */
-export async function resolveValidIds(candidateIds: string[]): Promise<Set<string>> {
-  if (candidateIds.length === 0) return new Set();
-  const rows = await sql()`SELECT id::text FROM extractions WHERE id::text = ANY(${candidateIds})`;
-  return new Set(rows.map((row) => row.id as string));
 }
 
 /** Renders a report's markdown/JSON into sanitised HTML plus the refs behind it. A ref that points

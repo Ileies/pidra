@@ -1,9 +1,11 @@
 import { sql } from "#lib/server/postgres.js";
 import { parseJsonb } from "#lib/jsonb.js";
 import { MIRROR_DAYS, type SnapshotStores } from "#lib/server/snapshotCache.js";
-import { collectRefIds, renderReport, resolveValidIds } from "#lib/server/reports.js";
-import { loadExtractions } from "#lib/server/extractions.js";
-import { loadHarvestDocument } from "#lib/server/contextHarvest.js";
+import { collectRefIds, renderReport } from "#lib/server/reports.js";
+import { loadTenantExtractions } from "#lib/server/tenantExtractions.js";
+import { loadTenantHarvestDocument } from "#lib/server/contextHarvest.js";
+import { resolveTenantReportRefs } from "#lib/server/tenantReportRefs.js";
+import { ownerUserId } from "$pipeline/db/owner";
 import { reportNotificationKey } from "#lib/server/notifications.js";
 import { ingestFailures, withoutDetail, type StepAttempt } from "#lib/pipeline.js";
 import { entriesOf, type ActionPreview, type ActionStatus, type QuickAction, type ReportJson } from "#lib/report/types.js";
@@ -88,7 +90,7 @@ async function buildReports(): Promise<{ reports: MirroredReport[]; extractionId
   });
 
   const candidateIds = [...new Set(parsed.flatMap((p) => collectRefIds(p.reportJson, p.fullReport)))];
-  const validIds = await resolveValidIds(candidateIds);
+  const validIds = await resolveTenantReportRefs(ownerUserId(), candidateIds);
 
   const reports: MirroredReport[] = parsed.map(({ row, date, fullReport, reportJson }) => {
     const { structured, reportHtml } = renderReport({ fullReport, reportJson, date, validIds });
@@ -227,14 +229,14 @@ export async function assemble(): Promise<SnapshotStores> {
     buildNotes(),
     buildCorrections(),
     buildContextCounts(),
-    loadHarvestDocument(),
+    loadTenantHarvestDocument(ownerUserId()),
     buildContacts(),
     buildTopics(),
   ]);
 
   await attachRatings(reports);
 
-  const extractions = extractionIds.length > 0 ? await loadExtractions(extractionIds, { withRawContent: false }) : [];
+  const extractions = extractionIds.length > 0 ? await loadTenantExtractions(ownerUserId(), extractionIds) : [];
 
   const contextDoc = {
     id: "current",

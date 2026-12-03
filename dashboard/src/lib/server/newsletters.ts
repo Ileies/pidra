@@ -1,5 +1,6 @@
 import { isIP } from "node:net";
-import { sql } from "#lib/server/postgres.js";
+import { userQuery } from "#lib/server/postgres.js";
+import type { TenantId } from "$pipeline/db/tenant-id";
 
 // Writer for `rss_feeds` and `newsletter_sender_rules` (`/settings/newsletters[/rules]`, online-only);
 // the pipeline reads both on its next run.
@@ -54,54 +55,53 @@ function senderRule(kind: string, value: string, source: string) {
   return { kind, pattern, name };
 }
 
-export async function listFeeds(): Promise<FeedRow[]> {
-  return sql()<FeedRow[]>`SELECT source_name AS "sourceName", url, last_error AS "lastError",
+export async function listFeeds(user: TenantId): Promise<FeedRow[]> {
+  return userQuery(user)<FeedRow>`SELECT source_name AS "sourceName", url, last_error AS "lastError",
     last_error_at AS "lastErrorAt", last_success_at AS "lastSuccessAt"
-    FROM rss_feeds ORDER BY source_name`;
+    FROM public.rss_feeds WHERE user_id = ${user} ORDER BY source_name`;
 }
 
-export async function listSenderRules(): Promise<SenderRuleRow[]> {
-  return sql()<SenderRuleRow[]>`SELECT id::text, match_kind AS "matchKind", pattern,
-    source_name AS "sourceName" FROM newsletter_sender_rules
+export async function listSenderRules(user: TenantId): Promise<SenderRuleRow[]> {
+  return userQuery(user)<SenderRuleRow>`SELECT id::text, match_kind AS "matchKind", pattern,
+    source_name AS "sourceName" FROM public.newsletter_sender_rules WHERE user_id = ${user}
     ORDER BY match_kind, pattern`;
 }
 
-export async function createFeed(name: string, url: string): Promise<FeedRow> {
-  const db = sql();
-  const rows = await db<FeedRow[]>`INSERT INTO rss_feeds (source_name, url)
-    VALUES (${sourceName(name)}, ${feedUrl(url)}) ON CONFLICT DO NOTHING
+export async function createFeed(user: TenantId, name: string, url: string): Promise<FeedRow> {
+  const rows = await userQuery(user)<FeedRow>`INSERT INTO public.rss_feeds (user_id, source_name, url)
+    VALUES (${user}, ${sourceName(name)}, ${feedUrl(url)}) ON CONFLICT (user_id, source_name) DO NOTHING
     RETURNING source_name AS "sourceName", url, last_error AS "lastError",
     last_error_at AS "lastErrorAt", last_success_at AS "lastSuccessAt"`;
   if (!rows.length) throw new NewsletterSettingsError("That source already has an RSS feed.");
   return rows[0];
 }
 
-export async function updateFeed(oldName: string, name: string, url: string): Promise<void> {
-  const db = sql();
-  const rows = await db`UPDATE rss_feeds SET source_name = ${sourceName(name)}, url = ${feedUrl(url)},
+export async function updateFeed(user: TenantId, oldName: string, name: string, url: string): Promise<void> {
+  const rows = await userQuery(user)`UPDATE public.rss_feeds SET source_name = ${sourceName(name)}, url = ${feedUrl(url)},
     last_error = NULL, last_error_at = NULL, last_success_at = NULL
-    WHERE source_name = ${oldName} RETURNING source_name`;
+    WHERE user_id = ${user} AND source_name = ${oldName} RETURNING source_name`;
   if (!rows.length) throw new NewsletterSettingsError("Feed no longer exists. Reload the page.");
 }
 
-export async function deleteFeed(name: string): Promise<void> {
-  await sql()`DELETE FROM rss_feeds WHERE source_name = ${name}`;
+export async function deleteFeed(user: TenantId, name: string): Promise<void> {
+  await userQuery(user)`DELETE FROM public.rss_feeds WHERE user_id = ${user} AND source_name = ${name}`;
 }
 
-export async function createSenderRule(kind: string, pattern: string, name: string): Promise<void> {
+export async function createSenderRule(user: TenantId, kind: string, pattern: string, name: string): Promise<void> {
   const rule = senderRule(kind, pattern, name);
-  const rows = await sql()`INSERT INTO newsletter_sender_rules (match_kind, pattern, source_name)
-    VALUES (${rule.kind}, ${rule.pattern}, ${rule.name}) ON CONFLICT DO NOTHING RETURNING id`;
+  const rows = await userQuery(user)`INSERT INTO public.newsletter_sender_rules (user_id, match_kind, pattern, source_name)
+    VALUES (${user}, ${rule.kind}, ${rule.pattern}, ${rule.name})
+    ON CONFLICT (user_id, match_kind, pattern) DO NOTHING RETURNING id`;
   if (!rows.length) throw new NewsletterSettingsError("That sender rule already exists.");
 }
 
-export async function updateSenderRule(id: string, kind: string, pattern: string, name: string): Promise<void> {
+export async function updateSenderRule(user: TenantId, id: string, kind: string, pattern: string, name: string): Promise<void> {
   const rule = senderRule(kind, pattern, name);
-  const rows = await sql()`UPDATE newsletter_sender_rules SET match_kind = ${rule.kind},
-    pattern = ${rule.pattern}, source_name = ${rule.name} WHERE id = ${id} RETURNING id`;
+  const rows = await userQuery(user)`UPDATE public.newsletter_sender_rules SET match_kind = ${rule.kind},
+    pattern = ${rule.pattern}, source_name = ${rule.name} WHERE user_id = ${user} AND id = ${id} RETURNING id`;
   if (!rows.length) throw new NewsletterSettingsError("Sender rule no longer exists. Reload the page.");
 }
 
-export async function deleteSenderRule(id: string): Promise<void> {
-  await sql()`DELETE FROM newsletter_sender_rules WHERE id = ${id}`;
+export async function deleteSenderRule(user: TenantId, id: string): Promise<void> {
+  await userQuery(user)`DELETE FROM public.newsletter_sender_rules WHERE user_id = ${user} AND id = ${id}`;
 }

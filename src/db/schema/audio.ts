@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { check, foreignKey, index, integer, numeric, pgTable, text, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { dateStr, pk, timestamptz } from "./columns";
-import { ownerId } from "./tenancy";
+import { scopedOwnerId } from "./tenancy";
 
 export type AudioGenerationStatus = "running" | "published" | "stale" | "failed" | "cache_hit";
 export type AudioProviderAttemptStatus = "started" | "succeeded" | "failed";
@@ -9,7 +9,7 @@ export type AudioProviderAttemptStatus = "started" | "succeeded" | "failed";
 /** Durable ownership claim and publishing outcome for one chapter generation; the cache is separate. */
 export const audioGenerationJobs = pgTable("audio_generation_jobs", {
   id: pk(),
-  userId: ownerId().notNull(),
+  userId: scopedOwnerId(),
   reportDate: dateStr("report_date").notNull(),
   chapterKey: text("chapter_key").notNull(),
   variant: text("variant").notNull(),
@@ -34,7 +34,7 @@ export const audioGenerationJobs = pgTable("audio_generation_jobs", {
 /** One independently persisted speech provider attempt without provider content or keys. */
 export const audioProviderAttempts = pgTable("audio_provider_attempts", {
   id: pk(),
-  userId: ownerId().notNull(),
+  userId: scopedOwnerId(),
   jobId: uuid("job_id").notNull(),
   chars: integer("chars").notNull(),
   status: text("status").$type<AudioProviderAttemptStatus>().notNull(),

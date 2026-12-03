@@ -3,7 +3,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { requireTenantId, type TenantId } from "../src/db/tenant-id";
 import { setPrivateEnv } from "./fixtures/dashboard";
-import { useTestDatabase } from "./fixtures/database";
+import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
 
 const { sql: admin, url } = await useTestDatabase();
 const a = requireTenantId(crypto.randomUUID());
@@ -14,7 +14,7 @@ const old = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const role = `test_refs_${crypto.randomUUID().replaceAll("-", "")}`;
 await admin`INSERT INTO users (id, email) VALUES (${a}, 'alpha@example.test'), (${b}, 'beta@example.test')`;
 await admin`INSERT INTO extractions (id, user_id, run_date) VALUES
-  (${ownA}, ${a}, '2026-01-03'), (${ownB}, ${b}, '2026-01-03'), (${old}, NULL, '2026-01-03')`;
+  (${ownA}, ${a}, '2026-01-03'), (${ownB}, ${b}, '2026-01-03'), (${old}, ${BRIDGE_OWNER_ID}, '2026-01-03')`;
 await admin.unsafe(`
   CREATE ROLE ${role} LOGIN NOSUPERUSER NOBYPASSRLS;
   GRANT SELECT (id,user_id) ON public.extractions TO ${role};

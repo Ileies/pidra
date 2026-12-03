@@ -20,13 +20,13 @@ export const authCredentials = pgTable("auth_credentials", {
   lastUsedAt: timestamptz("last_used_at"),
 }, (t) => [index("auth_credentials_user_id_idx").on(t.userId)]);
 
-/** The PIN, checked after a passkey assertion succeeded: a single mutable row, replaced in place. */
+/** The PIN, checked after a passkey assertion succeeded: one mutable row per account (`user_id` is the key), replaced in place. */
 export const authPin = pgTable("auth_pin", {
   userId: ownerId(),
-  id: pk(),
+  id: uuid("id").notNull().default(sql`gen_random_uuid()`),
   pinHash: text("pin_hash").notNull(),
   updatedAt: updatedAt(),
-}, (t) => [index("auth_pin_user_id_idx").on(t.userId)]);
+}, (t) => [index("auth_pin_user_id_idx").on(t.userId), primaryKey({ name: "auth_pin_pkey", columns: [t.userId] })]);
 
 /** A logged-in session. `id` is the SHA-256 hash of the raw token the cookie carries. */
 export const authSessions = pgTable("auth_sessions", {

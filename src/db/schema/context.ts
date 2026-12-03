@@ -1,11 +1,11 @@
-import { boolean, check, index, integer, pgTable, real, text, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, pgTable, primaryKey, real, text, unique, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { createdAt, dateStr, jsonb, pk, timestamptz, updatedAt } from "./columns";
 import { ownerId } from "./tenancy";
 
 export const sourceQuality = pgTable("source_quality", {
   userId: ownerId(),
-  sourceName: text("source_name").primaryKey(),
+  sourceName: text("source_name").notNull(),
   trustScore: real("trust_score").default(1.0),
   includeRate30d: real("include_rate_30d"),
   avgRevealedRelevance: real("avg_revealed_relevance"),
@@ -21,7 +21,7 @@ export const sourceQuality = pgTable("source_quality", {
   unsubscribeUrl: text("unsubscribe_url"),
   unsubscribeCheckedAt: timestamptz("unsubscribe_checked_at"),
   updatedAt: updatedAt(),
-}, (t) => [index("source_quality_user_id_idx").on(t.userId)]);
+}, (t) => [index("source_quality_user_id_idx").on(t.userId), primaryKey({ name: "source_quality_pkey", columns: [t.userId, t.sourceName] })]);
 
 export const sourceDailyScores = pgTable("source_daily_scores", {
   userId: ownerId(),
@@ -35,12 +35,12 @@ export const sourceDailyScores = pgTable("source_daily_scores", {
   includeRate: real("include_rate"), // 0-1
   compositeScore: real("composite_score"), // 0-10
   createdAt: createdAt(),
-}, (t) => [index("source_daily_scores_user_id_idx").on(t.userId), unique("source_daily_scores_source_date").on(t.sourceName, t.runDate)]);
+}, (t) => [index("source_daily_scores_user_id_idx").on(t.userId), unique("source_daily_scores_owner_key").on(t.userId, t.sourceName, t.runDate)]);
 
 export const contacts = pgTable("contacts", {
   userId: ownerId(),
   id: pk(),
-  identifier: text("identifier").unique().notNull(),
+  identifier: text("identifier").notNull(),
   name: text("name"),
   relationship: text("relationship"),
   priority: text("priority").default("normal"), // critical | high | normal | low
@@ -57,6 +57,7 @@ export const contacts = pgTable("contacts", {
   actionCount: integer("action_count").default(0),
 }, (t) => [
   index("contacts_user_id_idx").on(t.userId),
+  unique("contacts_owner_key").on(t.userId, t.identifier),
   // `contacts` is an email sender directory (CLAUDE.md), so an address-less row must be impossible at the DB level too.
   check("contacts_identifier_email_like", sql`${t.identifier} LIKE '%@%.%'`),
 ]);
@@ -85,17 +86,21 @@ export const contextBuilderRuns = pgTable("context_builder_runs", {
     fullContext: string;
   }>(),
   errorLog: jsonb("error_log").$type<{ source: string; error: string; ts: string }[]>(),
-}, (t) => [index("context_builder_runs_user_id_idx").on(t.userId)]);
+}, (t) => [index("context_builder_runs_user_id_idx").on(t.userId), unique("context_builder_runs_owner_id_uq").on(t.userId, t.id)]);
 
 export const contextBuilderIndexedItems = pgTable("context_builder_indexed_items", {
   userId: ownerId(),
   id: pk(),
-  runId: uuid("run_id").references(() => contextBuilderRuns.id),
+  runId: uuid("run_id"),
   source: text("source").notNull(), // email | keep | tasks | github
   itemId: text("item_id").notNull(), // message-id, note id, task id, repo name
   data: jsonb("data"), // the extraction result for this item - lets a resumed run reuse it instead of re-extracting
   indexedAt: timestamptz("indexed_at").default(sql`now()`),
-}, (t) => [index("context_builder_indexed_items_user_id_idx").on(t.userId), unique("cb_indexed_source_item").on(t.source, t.itemId)]);
+}, (t) => [
+  index("context_builder_indexed_items_user_id_idx").on(t.userId),
+  unique("context_builder_indexed_items_owner_key").on(t.userId, t.source, t.itemId),
+  foreignKey({ name: "context_builder_indexed_items_run_id_owner_fk", columns: [t.userId, t.runId], foreignColumns: [contextBuilderRuns.userId, contextBuilderRuns.id] }),
+]);
 
 /** The append-only correction layer over the harvested context: rows are never deleted or edited except to flip `status`. Only `src/context/corrections.ts` writes it. */
 export const contextCorrections = pgTable("context_corrections", {

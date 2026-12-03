@@ -1,4 +1,4 @@
-import { index, integer, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { foreignKey, index, integer, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { createdAt, dateStr, jsonb, pk, timestamptz, updatedAt } from "./columns";
 import { ownerId } from "./tenancy";
@@ -53,7 +53,7 @@ export const questions = pgTable("questions", {
   answerConversationId: uuid("answer_conversation_id"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [index("questions_user_id_idx").on(t.userId)]);
+}, (t) => [index("questions_user_id_idx").on(t.userId), unique("questions_owner_id_uq").on(t.userId, t.id)]);
 
 /**
  * Append-only outcome log for `questions`: one row per thing that happened to one, with its reason,
@@ -63,13 +63,14 @@ export const questions = pgTable("questions", {
 export const questionEvents = pgTable("question_events", {
   userId: ownerId(),
   id: pk(),
-  questionId: uuid("question_id")
-    .notNull()
-    .references(() => questions.id, { onDelete: "cascade" }),
+  questionId: uuid("question_id").notNull(),
   // asked | reasked | rewritten | answered | dismissed | reopened | merged | resolved | dropped
   event: text("event").notNull(),
   reason: text("reason"),
   /** Extra context an event needs, e.g. `{"merged_into": "<id>"}` on a merge. Never another table's data. */
   detail: jsonb("detail"),
   createdAt: createdAt(),
-}, (t) => [index("question_events_user_id_idx").on(t.userId)]);
+}, (t) => [
+  index("question_events_user_id_idx").on(t.userId),
+  foreignKey({ name: "question_events_question_id_owner_fk", columns: [t.userId, t.questionId], foreignColumns: [questions.userId, questions.id] }).onDelete("cascade"),
+]);

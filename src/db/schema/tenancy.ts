@@ -1,4 +1,4 @@
-// Phase 1 expand: a NULL owner marks a legacy row awaiting backfill, never shared content.
+// Identity table and the owner-column helpers; the schema matches the database after migrations 0001-0013.
 import { sql } from "drizzle-orm";
 import { check, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { pk, timestamptz } from "./columns";
@@ -18,6 +18,11 @@ export const users = pgTable("users", {
   check("users_status_check", sql`${t.status} IN ('active', 'suspended', 'deleting', 'demo')`),
 ]);
 
-/** Legacy inserts may omit this during expand. Scoped readers must match a verified, non-null ID. */
-export const ownerId = () => uuid("user_id").references(() => users.id);
+/**
+ * Owner column of a table that predates the tenancy cutover: NOT NULL and defaulted from the session's
+ * `app.user_id`, so legacy writers need no `userId` (the owner bridge). Scoped stores still pass it explicitly.
+ */
+export const ownerId = () => scopedOwnerId().default(sql`CAST(nullif(current_setting('app.user_id', true), '') AS uuid)`);
 
+/** Owner column of a table created after the cutover: NOT NULL, never defaulted. */
+export const scopedOwnerId = () => uuid("user_id").references(() => users.id).notNull();

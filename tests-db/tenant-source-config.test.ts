@@ -1,7 +1,7 @@
-// Source selection uses the authenticated account, never legacy or another account's configuration.
+// Source selection uses the authenticated account, never the migrated owner's or another account's configuration.
 import { expect, test } from "bun:test";
 import { requireTenantId, type TenantId } from "../src/db/tenant-id";
-import { useTestDatabase } from "./fixtures/database";
+import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
 import { createTenantAppRole } from "./fixtures/tenant-app-role";
 
 const fixture = await useTestDatabase();
@@ -18,23 +18,23 @@ const [mailA] = await sql<{ id: string }[]>`INSERT INTO email_accounts
   RETURNING id`;
 await sql`INSERT INTO email_accounts (user_id, label, host, account_user, password) VALUES
   (${accountB}, 'foreign', 'imap.other.example.test', 'other@example.test', 'Synthetic B'),
-  (NULL, 'unassigned', 'imap.legacy.example.test', 'legacy@example.test', 'Synthetic legacy')`;
+  (${BRIDGE_OWNER_ID}, 'owner-legacy', 'imap.legacy.example.test', 'legacy@example.test', 'Synthetic legacy')`;
 await sql`INSERT INTO newsletter_sender_rules (user_id, match_kind, pattern, source_name) VALUES
   (${accountA}, 'domain', 'mine.example.test', 'my-domain'),
   (${accountA}, 'address', 'mine@example.test', 'my-address'),
   (${accountB}, 'domain', 'other.example.test', 'foreign'),
-  (NULL, 'address', 'legacy@example.test', 'unassigned')`;
+  (${BRIDGE_OWNER_ID}, 'address', 'legacy@example.test', 'owner-legacy')`;
 await sql`INSERT INTO rss_feeds (user_id, source_name, url) VALUES
   (${accountA}, 'my-feed', 'https://mine.example.test/rss'),
   (${accountB}, 'other-feed', 'https://other.example.test/rss'),
-  (NULL, 'unassigned-feed', 'https://legacy.example.test/rss')`;
+  (${BRIDGE_OWNER_ID}, 'owner-legacy-feed', 'https://legacy.example.test/rss')`;
 
 process.env.DATABASE_URL = app.url;
 const { loadTenantEmailAccounts } = await import("../src/config/email-accounts");
 const { loadTenantNewsletterConfig } = await import("../src/config/newsletter-sources");
 const { loadTenantRssFeeds } = await import("../src/config/rss-feeds");
 
-test("bound tenant reads exclude other users and unassigned legacy settings even during expand", async () => {
+test("bound tenant reads exclude other users and the migrated owner's settings", async () => {
   // The fixture grants SELECT to a non-privileged app role without enabling RLS; predicates are tested independently.
   const [ours, theirs, empty] = await Promise.all([accountA, accountB, newAccount].map(async (user) => {
     const [newsletter, feeds, mail] = await Promise.all([

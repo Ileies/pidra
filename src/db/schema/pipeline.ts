@@ -1,4 +1,4 @@
-import { boolean, check, doublePrecision, index, integer, pgTable, primaryKey, real, text, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, doublePrecision, foreignKey, index, integer, pgTable, primaryKey, real, text, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import type { GateDetail } from "../../pipeline/gate";
 import type { ReportJson } from "../../pipeline/report-json";
@@ -14,11 +14,15 @@ export const rawItems = pgTable("raw_items", {
   sourceType: text("source_type").notNull(), // newsletter | personal_email | sms | calendar | todo | web_news
   sourceName: text("source_name"),
   accountId: text("account_id"), // which email account this came from (e.g. "news", "uni", "work", "private")
-  messageId: text("message_id").unique(),
+  messageId: text("message_id"),
   rawContent: text("raw_content"),
   receivedAt: timestamptz("received_at"),
   createdAt: createdAt(),
-}, (t) => [index("raw_items_user_id_idx").on(t.userId)]);
+}, (t) => [
+  index("raw_items_user_id_idx").on(t.userId),
+  unique("raw_items_owner_key").on(t.userId, t.messageId),
+  unique("raw_items_owner_id_uq").on(t.userId, t.id),
+]);
 
 /** The fields the pipeline reads off an extraction's JSON; the rest is whatever the extraction prompt (or a news desk) produced, read through a cast. */
 export interface ExtractedJson {
@@ -40,7 +44,7 @@ export interface ExtractedJson {
 export const extractions = pgTable("extractions", {
   userId: ownerId(),
   id: pk(),
-  rawItemId: uuid("raw_item_id").references(() => rawItems.id),
+  rawItemId: uuid("raw_item_id"),
   runDate: dateStr("run_date").notNull(),
   extractedJson: jsonb("extracted_json").$type<ExtractedJson | null>(),
   relevanceScore: integer("relevance_score"), // 1-5
@@ -61,7 +65,11 @@ export const extractions = pgTable("extractions", {
   /** Stable, one-based order among gate-passed newsletter claims. */
   synthesisOrder: integer("synthesis_order"),
   createdAt: createdAt(),
-}, (t) => [index("extractions_user_id_idx").on(t.userId)]);
+}, (t) => [
+  index("extractions_user_id_idx").on(t.userId),
+  unique("extractions_owner_id_uq").on(t.userId, t.id),
+  foreignKey({ name: "extractions_raw_item_id_owner_fk", columns: [t.userId, t.rawItemId], foreignColumns: [rawItems.userId, rawItems.id] }),
+]);
 
 /** Mails the IMAP ingest threw away before they became a `raw_items` row, so triage can say why one never arrived. Already-ingested mails are not logged. */
 export const ingestDrops = pgTable("ingest_drops", {
@@ -97,7 +105,7 @@ export const activeTopics = pgTable("active_topics", {
 export const dailyReports = pgTable("daily_reports", {
   userId: ownerId(),
   id: pk(),
-  reportDate: dateStr("report_date").unique().notNull(),
+  reportDate: dateStr("report_date").notNull(),
   /** The model's markdown, the source of truth: the archive stays readable if the parser behind `reportJson` is wrong. */
   fullReport: text("full_report"),
   /** Structured form of `fullReport` (pipeline/report-json.ts). Null when the parse found no section headings; the dashboard then renders the markdown. */
@@ -112,7 +120,7 @@ export const dailyReports = pgTable("daily_reports", {
   webSearchesRun: integer("web_searches_run"),
   questionGateFired: boolean("question_gate_fired").default(false),
   createdAt: createdAt(),
-}, (t) => [index("daily_reports_user_id_idx").on(t.userId)]);
+}, (t) => [index("daily_reports_user_id_idx").on(t.userId), unique("daily_reports_owner_key").on(t.userId, t.reportDate)]);
 
 /** One MP3 per spoken chapter. `chapterKey` hashes the spoken text, `variant` is `<model>:<voice>`. Only `src/audio/store.ts` writes it. */
 export const reportAudio = pgTable("report_audio", {
@@ -124,7 +132,10 @@ export const reportAudio = pgTable("report_audio", {
   durationMs: integer("duration_ms").notNull(),
   chars: integer("chars").notNull(),
   createdAt: createdAt(),
-}, (t) => [index("report_audio_user_id_idx").on(t.userId), primaryKey({ columns: [t.reportDate, t.chapterKey, t.variant] })]);
+}, (t) => [
+  index("report_audio_user_id_idx").on(t.userId),
+  primaryKey({ name: "report_audio_pkey", columns: [t.userId, t.reportDate, t.chapterKey, t.variant] }),
+]);
 
 /** Atomic, shared limit for every Brave API request, including retries and assistant searches. */
 export const braveDailyUsage = pgTable("brave_daily_usage", {
@@ -151,19 +162,26 @@ export const reportActions = pgTable("report_actions", {
   status: text("status").notNull().default("proposed"),
   /** Why it was discarded, or what the skill said when it ran or failed. */
   statusDetail: text("status_detail"),
-  skillExecutionId: uuid("skill_execution_id").references(() => skillExecutions.id, { onDelete: "set null" }),
+  skillExecutionId: uuid("skill_execution_id"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [index("report_actions_user_id_idx").on(t.userId)]);
+}, (t) => [
+  index("report_actions_user_id_idx").on(t.userId),
+  foreignKey({ name: "report_actions_skill_execution_id_owner_fk", columns: [t.userId, t.skillExecutionId], foreignColumns: [skillExecutions.userId, skillExecutions.id] })
+    .onDelete("set null"),
+]);
 
 export const feedbackEvents = pgTable("feedback_events", {
   userId: ownerId(),
   id: pk(),
-  extractionId: uuid("extraction_id").references(() => extractions.id),
+  extractionId: uuid("extraction_id"),
   eventType: text("event_type"), // downstream_action | explicit_plus | explicit_minus | weekly_review
   signalValue: integer("signal_value"),
   createdAt: createdAt(),
-}, (t) => [index("feedback_events_user_id_idx").on(t.userId)]);
+}, (t) => [
+  index("feedback_events_user_id_idx").on(t.userId),
+  foreignKey({ name: "feedback_events_extraction_id_owner_fk", columns: [t.userId, t.extractionId], foreignColumns: [extractions.userId, extractions.id] }),
+]);
 
 export const pushSubscriptions = pgTable("push_subscriptions", {
   userId: ownerId(),
@@ -194,13 +212,17 @@ export const pipelineRuns = pgTable("pipeline_runs", {
   durationMs: integer("duration_ms"),
   /** Estimated USD spent speaking this run's report, added to by `src/audio/store.ts` as chapters are first played. Always on the newest run of the date. */
   audioCostUsd: doublePrecision("audio_cost_usd").notNull().default(0),
-}, (t) => [index("pipeline_runs_user_id_idx").on(t.userId), unique("pipeline_runs_owner_id_uq").on(t.userId, t.id)]);
+}, (t) => [
+  index("pipeline_runs_user_id_idx").on(t.userId),
+  unique("pipeline_runs_owner_id_uq").on(t.userId, t.id),
+  uniqueIndex("pipeline_runs_one_running").on(t.userId, t.runDate).where(sql`${t.status} = 'running'`),
+]);
 
 /** One row per measured stretch of a run (`src/util/trace.ts`). Spans nest through `parent_id`; counters are self values, the dashboard sums descendants. */
 export const pipelineRunSteps = pgTable("pipeline_run_steps", {
   userId: ownerId(),
   id: uuid("id").primaryKey(),
-  runId: uuid("run_id").notNull().references(() => pipelineRuns.id, { onDelete: "cascade" }),
+  runId: uuid("run_id").notNull(),
   parentId: uuid("parent_id"),
   step: text("step").notNull(),
   attempt: integer("attempt").notNull().default(1),
@@ -214,7 +236,10 @@ export const pipelineRunSteps = pgTable("pipeline_run_steps", {
   searchCalls: integer("search_calls").notNull().default(0),
   flexRetries: integer("flex_retries").notNull().default(0),
   detail: jsonb("detail").$type<Record<string, unknown>>(),
-}, (t) => [index("pipeline_run_steps_user_id_idx").on(t.userId)]);
+}, (t) => [
+  index("pipeline_run_steps_user_id_idx").on(t.userId),
+  foreignKey({ name: "pipeline_run_steps_run_id_owner_fk", columns: [t.userId, t.runId], foreignColumns: [pipelineRuns.userId, pipelineRuns.id] }).onDelete("cascade"),
+]);
 
 /**
  * Evaluation ledger for Jev decisions (src/ai/jev-ledger.ts). One row per run, task, subject, model
@@ -223,7 +248,7 @@ export const pipelineRunSteps = pgTable("pipeline_run_steps", {
 export const jevDecisions = pgTable("jev_decisions", {
   userId: ownerId(),
   id: pk(),
-  runId: uuid("run_id").notNull().references(() => pipelineRuns.id, { onDelete: "cascade" }),
+  runId: uuid("run_id").notNull(),
   task: text("task").notNull(), // JevTask in src/ai/jev.ts
   /** extractions.id or the news story's stable key; the caller picks one per task. */
   subjectKey: text("subject_key").notNull(),
@@ -244,6 +269,7 @@ export const jevDecisions = pgTable("jev_decisions", {
   createdAt: createdAt(),
 }, (t) => [
   index("jev_decisions_user_id_idx").on(t.userId),
+  foreignKey({ name: "jev_decisions_run_id_owner_fk", columns: [t.userId, t.runId], foreignColumns: [pipelineRuns.userId, pipelineRuns.id] }).onDelete("cascade"),
   unique("jev_decisions_identity").on(t.runId, t.task, t.subjectKey, t.model, t.rubricVersion),
   check("jev_decisions_mode", sql`${t.mode} in ('shadow', 'active')`),
   check("jev_decisions_status", sql`${t.status} in ('ok', 'error')`),
@@ -257,7 +283,7 @@ export const jevDecisions = pgTable("jev_decisions", {
 export const runCandidates = pgTable("run_candidates", {
   userId: ownerId(),
   id: pk(),
-  runId: uuid("run_id").notNull().references(() => pipelineRuns.id, { onDelete: "cascade" }),
+  runId: uuid("run_id").notNull(),
   extractionId: uuid("extraction_id").notNull(),
   rawItemId: uuid("raw_item_id"),
   sourceType: text("source_type").notNull(), // newsletter | web_news
@@ -279,12 +305,16 @@ export const runCandidates = pgTable("run_candidates", {
   createdAt: createdAt(),
 }, (t) => [
   index("run_candidates_user_id_idx").on(t.userId),
+  foreignKey({ name: "run_candidates_run_id_owner_fk", columns: [t.userId, t.runId], foreignColumns: [pipelineRuns.userId, pipelineRuns.id] }).onDelete("cascade"),
   unique("run_candidates_identity").on(t.runId, t.extractionId),
 ]);
 
 /** Acknowledgements for dashboard notifications; the notifications themselves are projections of the source tables. */
 export const notificationReads = pgTable("notification_reads", {
   userId: ownerId(),
-  notificationKey: text("notification_key").primaryKey(),
+  notificationKey: text("notification_key").notNull(),
   readAt: timestamptz("read_at").default(sql`now()`),
-}, (t) => [index("notification_reads_user_id_idx").on(t.userId)]);
+}, (t) => [
+  index("notification_reads_user_id_idx").on(t.userId),
+  primaryKey({ name: "notification_reads_pkey", columns: [t.userId, t.notificationKey] }),
+]);

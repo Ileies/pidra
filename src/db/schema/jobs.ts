@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { check, index, pgTable, text, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { dateStr, pk, timestamptz } from "./columns";
-import { ownerId } from "./tenancy";
+import { scopedOwnerId } from "./tenancy";
 
 export type JobKind = "private_briefing";
 export type JobStatus = "queued" | "running" | "completed" | "failed" | "blocked";
@@ -10,7 +10,7 @@ export type JobFailure = "briefing_failed" | "already_running" | "no_longer_runn
 /** One durable automatic briefing slot per reader and local day. No payload or provider error text. */
 export const jobs = pgTable("jobs", {
   id: pk(),
-  userId: ownerId().notNull(),
+  userId: scopedOwnerId(),
   kind: text("kind").$type<JobKind>().notNull().default("private_briefing"),
   runDate: dateStr("run_date").notNull(),
   runAfter: timestamptz("run_after").notNull(),

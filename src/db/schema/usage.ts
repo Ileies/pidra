@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { check, foreignKey, index, integer, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { dateStr, pk, timestamptz } from "./columns";
 import { pipelineRuns } from "./pipeline";
-import { ownerId } from "./tenancy";
+import { scopedOwnerId } from "./tenancy";
 
 export type RunProvider = "openai" | "brave";
 export type RunProviderOperation = "extraction" | "synthesis" | "conversation" | "web" | "news" | "context";
@@ -11,7 +11,7 @@ export type RunProviderAttemptStatus = "started" | "succeeded" | "failed";
 /** One provider attempt in an authenticated run. Usage metadata only; no source data or price. */
 export const runProviderAttempts = pgTable("run_provider_attempts", {
   id: pk(),
-  userId: ownerId().notNull(),
+  userId: scopedOwnerId(),
   runId: uuid("run_id").notNull(),
   provider: text("provider").$type<RunProvider>().notNull(),
   operation: text("operation").$type<RunProviderOperation>().notNull(),

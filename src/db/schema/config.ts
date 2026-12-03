@@ -1,7 +1,7 @@
-import { boolean, check, foreignKey, index, integer, pgTable, primaryKey, text, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, pgTable, primaryKey, text, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { createdAt, dateStr, jsonb, pk, timestamptz, updatedAt } from "./columns";
-import { ownerId } from "./tenancy";
+import { ownerId, scopedOwnerId } from "./tenancy";
 
 /** Legacy overrides are owner-private. New accounts' neutral defaults do not come from these rows. */
 export const promptVersions = pgTable("prompt_versions", {
@@ -14,21 +14,25 @@ export const promptVersions = pgTable("prompt_versions", {
   changeSummary: text("change_summary"),
   approvedAt: timestamptz("approved_at"),
   createdAt: createdAt(),
-}, (t) => [index("prompt_versions_user_id_idx").on(t.userId)]);
+}, (t) => [
+  index("prompt_versions_user_id_idx").on(t.userId),
+  unique("prompt_versions_owner_section_version_uq").on(t.userId, t.section, t.version),
+  uniqueIndex("prompt_versions_one_active").on(t.userId, t.section).where(sql`${t.active} IS TRUE`),
+]);
 
 /** Skills are code-defined; this only tracks which ones the owner turned off on /skills. No row means enabled. */
 export const disabledSkills = pgTable("disabled_skills", {
   userId: ownerId(),
-  skillName: text("skill_name").primaryKey(),
+  skillName: text("skill_name").notNull(),
   disabledAt: timestamptz("disabled_at").default(sql`now()`),
-}, (t) => [index("disabled_skills_user_id_idx").on(t.userId)]);
+}, (t) => [index("disabled_skills_user_id_idx").on(t.userId), primaryKey({ name: "disabled_skills_pkey", columns: [t.userId, t.skillName] })]);
 
 /** The counterpart for skills that are off by default (`default_enabled: false`): a row means switched on. */
 export const enabledSkills = pgTable("enabled_skills", {
   userId: ownerId(),
-  skillName: text("skill_name").primaryKey(),
+  skillName: text("skill_name").notNull(),
   enabledAt: timestamptz("enabled_at").default(sql`now()`),
-}, (t) => [index("enabled_skills_user_id_idx").on(t.userId)]);
+}, (t) => [index("enabled_skills_user_id_idx").on(t.userId), primaryKey({ name: "enabled_skills_pkey", columns: [t.userId, t.skillName] })]);
 
 export const skillExecutions = pgTable("skill_executions", {
   userId: ownerId(),
@@ -40,18 +44,18 @@ export const skillExecutions = pgTable("skill_executions", {
   result: text("result"),
   triggeredBy: text("triggered_by"), // report_section | question_gate | manual
   createdAt: createdAt(),
-}, (t) => [index("skill_executions_user_id_idx").on(t.userId)]);
+}, (t) => [index("skill_executions_user_id_idx").on(t.userId), unique("skill_executions_owner_id_uq").on(t.userId, t.id)]);
 
-/** The owner's preferences: one row, `id = 1`. A missing row means the defaults. Languages are two-letter codes, never free text. */
+/** One preferences row per account, keyed by `user_id`; the legacy `id` column stays at 1. A missing row means the defaults. Languages are two-letter codes, never free text. */
 export const userSettings = pgTable("user_settings", {
   userId: ownerId(),
-  id: integer("id").primaryKey().default(1),
+  id: integer("id").notNull().default(1),
   uiLanguage: text("ui_language").notNull().default("en"),
   contentLanguage: text("content_language").notNull().default("en"),
   updatedAt: updatedAt(),
 }, (t) => [
   index("user_settings_user_id_idx").on(t.userId),
-  check("user_settings_singleton", sql`${t.id} = 1`),
+  primaryKey({ name: "user_settings_pkey", columns: [t.userId] }),
   check("user_settings_ui_language_code", sql`${t.uiLanguage} ~ '^[a-z]{2}$'`),
   check("user_settings_content_language_code", sql`${t.contentLanguage} ~ '^[a-z]{2}$'`),
 ]);
@@ -79,11 +83,12 @@ export const emailAccounts = pgTable("email_accounts", {
 }, (t) => [
   index("email_accounts_user_id_idx").on(t.userId),
   unique("email_accounts_owner_id_uq").on(t.userId, t.id),
+  unique("email_accounts_owner_key").on(t.userId, t.host, t.user),
 ]);
 
 /** Timestamp of the last successful snapshot of an exact owned mailbox, not a pipeline timestamp. */
 export const imapMailboxCheckpoints = pgTable("imap_mailbox_checkpoints", {
-  userId: ownerId().notNull(),
+  userId: scopedOwnerId(),
   mailboxId: uuid("mailbox_id").notNull(),
   lastSucceededAt: timestamptz("last_succeeded_at").notNull(),
 }, (t) => [
@@ -103,13 +108,13 @@ export const newsletterSenderRules = pgTable("newsletter_sender_rules", {
   matchKind: text("match_kind").notNull(), // domain | address
   pattern: text("pattern").notNull(),
   sourceName: text("source_name").notNull(), // empty for generic Substack sender names
-}, (t) => [index("newsletter_sender_rules_user_id_idx").on(t.userId), unique("newsletter_sender_rules_match_unique").on(t.matchKind, t.pattern)]);
+}, (t) => [index("newsletter_sender_rules_user_id_idx").on(t.userId), unique("newsletter_sender_rules_owner_key").on(t.userId, t.matchKind, t.pattern)]);
 
 export const rssFeeds = pgTable("rss_feeds", {
   userId: ownerId(),
-  sourceName: text("source_name").primaryKey(),
+  sourceName: text("source_name").notNull(),
   url: text("url").notNull(),
   lastError: text("last_error"),
   lastErrorAt: timestamptz("last_error_at"),
   lastSuccessAt: timestamptz("last_success_at"),
-}, (t) => [index("rss_feeds_user_id_idx").on(t.userId)]);
+}, (t) => [index("rss_feeds_user_id_idx").on(t.userId), primaryKey({ name: "rss_feeds_pkey", columns: [t.userId, t.sourceName] })]);

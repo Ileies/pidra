@@ -7,13 +7,21 @@ import { afterAll } from "bun:test";
 import { SQL } from "bun";
 import { assertThrowawayUrl, TEMPLATE } from "../../scripts/lib/test-postgres";
 
+/** The owner the migrated single-owner layout assumes: legacy code inserts rows without a `user_id`. */
+export const BRIDGE_OWNER_ID = "00000000-0000-4000-8000-0000000000b0";
+
 export interface TestDatabase {
   name: string;
   url: string;
   sql: SQL;
 }
 
-export async function useTestDatabase(): Promise<TestDatabase> {
+/**
+ * `owner: true` (the default) creates the owner account and sets `app.user_id` on the database, so
+ * every new connection defaults `user_id` to it like the production role setting does. A test that
+ * needs a session with no identity at all (fail-closed checks) passes `owner: false`.
+ */
+export async function useTestDatabase(options: { owner?: boolean } = {}): Promise<TestDatabase> {
   const adminUrl = process.env.PIDRA_TEST_DATABASE_URL;
   if (!adminUrl) throw new Error("PIDRA_TEST_DATABASE_URL is not set: run these tests with `bun run test:db`, not `bun test`");
   assertThrowawayUrl(adminUrl);
@@ -22,6 +30,7 @@ export async function useTestDatabase(): Promise<TestDatabase> {
   // Small pools: every test file is its own process and `src/db` brings a pool of ten as well.
   const admin = new SQL(adminUrl, { max: 1 });
   await admin.unsafe(`create database ${name} template ${TEMPLATE}`);
+  if (options.owner !== false) await admin.unsafe(`alter database ${name} set app.user_id = '${BRIDGE_OWNER_ID}'`);
 
   const url = new URL(adminUrl);
   url.pathname = `/${name}`;
@@ -29,6 +38,9 @@ export async function useTestDatabase(): Promise<TestDatabase> {
   // Overwritten, never read: Bun loads `.env`, whose DATABASE_URL is the production database.
   process.env.DATABASE_URL = url.href;
   const sql = new SQL(url.href, { max: 2 });
+  if (options.owner !== false) {
+    await sql`insert into users (id, email, email_verified_at, role) values (${BRIDGE_OWNER_ID}, 'owner@bridge.example.test', now(), 'admin')`;
+  }
 
   afterAll(async () => {
     await sql.close();

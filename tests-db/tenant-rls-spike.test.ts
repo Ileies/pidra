@@ -10,7 +10,7 @@ import { useTestDatabase } from "./fixtures/database";
 // Use the dashboard workspace's pinned driver, not a second copy in the pipeline's dependencies.
 const postgres: typeof import("../dashboard/node_modules/postgres") =
   (await import(Bun.resolveSync("postgres", resolve(import.meta.dir, "../dashboard")))).default;
-const { sql: admin, url } = await useTestDatabase();
+const { sql: admin, url } = await useTestDatabase({ owner: false });
 const a = "00000000-0000-4000-8000-000000000001";
 const b = "00000000-0000-4000-8000-000000000002";
 const appRole = `rls_spike_${crypto.randomUUID().replaceAll("-", "")}`;

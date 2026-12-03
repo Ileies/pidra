@@ -8,7 +8,7 @@ import { requireTenantId, type TenantId } from "../src/db/tenant-id";
 
 const postgres: typeof import("../dashboard/node_modules/postgres") =
   (await import(Bun.resolveSync("postgres", resolve(import.meta.dir, "../dashboard")))).default;
-const { url, sql: admin } = await useTestDatabase();
+const { url, sql: admin } = await useTestDatabase({ owner: false });
 const a = requireTenantId("00000000-0000-4000-8000-000000000001");
 const b = requireTenantId("00000000-0000-4000-8000-000000000002");
 const role = `test_scope_${crypto.randomUUID().replaceAll("-", "")}`;

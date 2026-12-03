@@ -10,7 +10,7 @@ import { describeTargets, normaliseSteps, normaliseTargets, sameJson } from "./t
 export { NoteError };
 
 /**
- * The only writer of `notes` and `note_revisions` (the mutable layer, see docs/architecture-rules.md).
+ * Legacy write entry point for notes. The tenant writer shares its normalization and history contract.
  * Callers: dashboard note routes (src/server/routes/notes.ts), note skills in skills/, the pipeline
  * (Phase 6 `<!--SYSTEM-->` notes), the Context Builder (`seedHarvestedNotes`).
  * Invariant: every mutation appends the pre-change state to `note_revisions` and a delete only sets
@@ -66,7 +66,7 @@ export interface ListOptions extends TargetingFilters {
 export const NOTE_SORTS = ["newest", "oldest", "edited"] as const;
 export const NOTE_AUTHORS = ["user", "chat", "system", "harvest"] as const;
 
-function assertUuid(id: string, label = "note_id"): string {
+export function assertNoteUuid(id: string, label = "note_id"): string {
   const value = (id ?? "").trim();
   if (!isUuid(value)) throw new NoteError(`${label} must be a UUID`);
   return value;
@@ -92,7 +92,7 @@ function normaliseExpiry(value: string | null): string | null {
 }
 
 /** The pre-change targeting for a `note_revisions` row. */
-const previousTargeting = (note: Note) => ({
+export const previousTargeting = (note: Note) => ({
   previousSteps: note.steps,
   previousAppliesTo: note.appliesTo,
   previousActiveFrom: note.activeFrom,
@@ -138,8 +138,28 @@ export async function listNotes(opts: ListOptions = {}): Promise<Note[]> {
 }
 
 export async function getNote(id: string): Promise<Note | null> {
-  const [row] = await db.select().from(notes).where(eq(notes.id, assertUuid(id))).limit(1);
+  const [row] = await db.select().from(notes).where(eq(notes.id, assertNoteUuid(id))).limit(1);
   return row ?? null;
+}
+
+/** Validated insert values shared with the account-scoped writer; the caller adds the owner. */
+export function newNoteFields(input: NoteWrite & { content: string; id?: string }, actor: Actor) {
+  const content = (input.content ?? "").trim();
+  if (!content) throw new NoteError("content is required");
+  const id = input.id === undefined ? undefined : assertNoteUuid(input.id, "id");
+
+  return {
+    ...(id === undefined ? {} : { id }),
+    content,
+    scope: normaliseScope(input.scope ?? "global"),
+    expiresAt: input.expiresAt === undefined ? null : normaliseExpiry(input.expiresAt),
+    steps: normaliseSteps(input.steps ?? []),
+    appliesTo: normaliseTargets(input.appliesTo ?? null),
+    activeFrom: input.activeFrom ? assertDate(input.activeFrom.trim(), "active_from") : null,
+    ...(input.sourceQuestionIds?.length ? { sourceQuestionIds: input.sourceQuestionIds } : {}),
+    // Provenance of the *creation*, never rewritten: an edit only sets `updated_by`.
+    createdBy: actor.by,
+  };
 }
 
 /**
@@ -148,30 +168,11 @@ export async function getNote(id: string): Promise<Note | null> {
  * first attempt's row is returned either way.
  */
 export async function createNote(input: NoteWrite & { content: string; id?: string }, actor: Actor): Promise<Note> {
-  const content = (input.content ?? "").trim();
-  if (!content) throw new NoteError("content is required");
-  const id = input.id === undefined ? undefined : assertUuid(input.id, "id");
-
-  const [row] = await db
-    .insert(notes)
-    .values({
-      ...(id === undefined ? {} : { id }),
-      content,
-      scope: normaliseScope(input.scope ?? "global"),
-      expiresAt: input.expiresAt === undefined ? null : normaliseExpiry(input.expiresAt),
-      steps: normaliseSteps(input.steps ?? []),
-      appliesTo: normaliseTargets(input.appliesTo ?? null),
-      activeFrom: input.activeFrom ? assertDate(input.activeFrom.trim(), "active_from") : null,
-      ...(input.sourceQuestionIds?.length ? { sourceQuestionIds: input.sourceQuestionIds } : {}),
-      // Provenance of the *creation*, and never rewritten afterwards. A later edit only sets
-      // `updated_by`, so a Phase 6 note the user fixed still reads as pipeline-written.
-      createdBy: actor.by,
-    })
-    .onConflictDoNothing()
-    .returning();
+  const values = newNoteFields(input, actor);
+  const [row] = await db.insert(notes).values(values).onConflictDoNothing().returning();
 
   if (row) return row;
-  const existing = id === undefined ? null : await getNote(id);
+  const existing = values.id === undefined ? null : await getNote(values.id);
   if (existing) return existing;
   throw new NoteError("failed to create note");
 }
@@ -222,7 +223,7 @@ export async function seedHarvestedNotes(items: { key: string; content: string }
 
 /** Whether the row moved since `baseUpdatedAt` (what an offline edit was based on); false if the row is gone. Not atomic with the later write, fine for a single user. */
 export async function wasUpdatedSince(id: string, baseUpdatedAt: string | null): Promise<boolean> {
-  const note = await getNote(assertUuid(id));
+  const note = await getNote(assertNoteUuid(id));
   if (!note) return false;
   return (note.updatedAt ?? null) !== (baseUpdatedAt ?? null);
 }
@@ -238,7 +239,7 @@ async function mutateNote(
   actor: Actor,
   decide: (current: Note) => { [K in keyof Note]?: Note[K] | SQL } | null,
 ): Promise<Note> {
-  const noteId = assertUuid(id);
+  const noteId = assertNoteUuid(id);
 
   return db.transaction(async (tx) => {
     const [current] = await tx.select().from(notes).where(eq(notes.id, noteId)).limit(1);
@@ -268,12 +269,11 @@ async function mutateNote(
 }
 
 /**
- * In-place edit with the previous state appended to the history. An edit that changes nothing is
- * a no-op rather than an empty revision, so a model re-issuing the same call does not litter it.
+ * Validates `patch` now and returns the decider that `mutateNote` (or the account-scoped writer)
+ * applies to the locked row. An edit that changes nothing yields null, a no-op rather than an empty
+ * revision, so a model re-issuing the same call does not litter the history.
  */
-export async function updateNote(id: string, patch: NoteWrite, actor: Actor): Promise<Note> {
-  const noteId = assertUuid(id);
-
+export function prepareNoteEdit(noteId: string, patch: NoteWrite) {
   const nextContent = patch.content === undefined ? undefined : patch.content.trim();
   if (nextContent !== undefined && !nextContent) throw new NoteError("content cannot be emptied");
   const nextScope = patch.scope === undefined ? undefined : normaliseScope(patch.scope);
@@ -290,7 +290,7 @@ export async function updateNote(id: string, patch: NoteWrite, actor: Actor): Pr
     throw new NoteError("nothing to update: pass content, scope, expires_at, steps, applies_to or active_from");
   }
 
-  return mutateNote(noteId, "update", actor, (current) => {
+  return (current: Note) => {
     if (current.deletedAt) throw new NoteError(`note ${noteId} is deleted - restore it first`);
 
     const unchanged =
@@ -310,7 +310,13 @@ export async function updateNote(id: string, patch: NoteWrite, actor: Actor): Pr
       ...(touchesTargets ? { appliesTo: nextTargets ?? null } : {}),
       ...(touchesActiveFrom ? { activeFrom: nextActiveFrom } : {}),
     };
-  });
+  };
+}
+
+/** In-place edit with the previous state appended to the history; see `prepareNoteEdit`. */
+export async function updateNote(id: string, patch: NoteWrite, actor: Actor): Promise<Note> {
+  const noteId = assertNoteUuid(id);
+  return mutateNote(noteId, "update", actor, prepareNoteEdit(noteId, patch));
 }
 
 /**
@@ -343,7 +349,7 @@ export async function noteHistory(id: string): Promise<NoteRevision[]> {
   return db
     .select()
     .from(noteRevisions)
-    .where(eq(noteRevisions.noteId, assertUuid(id)))
+    .where(eq(noteRevisions.noteId, assertNoteUuid(id)))
     .orderBy(desc(noteRevisions.createdAt));
 }
 
@@ -352,7 +358,7 @@ export async function noteHistory(id: string): Promise<NoteRevision[]> {
  * in the history too and can be rolled back in turn - the history only ever grows.
  */
 export async function revertToRevision(revisionId: string, actor: Actor): Promise<Note> {
-  const id = assertUuid(revisionId, "revision_id");
+  const id = assertNoteUuid(revisionId, "revision_id");
 
   const [revision] = await db.select().from(noteRevisions).where(eq(noteRevisions.id, id)).limit(1);
   if (!revision) throw new NoteError(`revision ${id} not found`);

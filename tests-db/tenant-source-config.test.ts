@@ -1,0 +1,91 @@
+// Source selection uses the authenticated account, never legacy or another account's configuration.
+import { expect, test } from "bun:test";
+import { requireTenantId, type TenantId } from "../src/db/tenant-id";
+import { useTestDatabase } from "./fixtures/database";
+import { createTenantAppRole } from "./fixtures/tenant-app-role";
+
+const fixture = await useTestDatabase();
+const { sql } = fixture;
+const app = await createTenantAppRole(fixture, {
+  email_accounts: ["SELECT"], newsletter_sender_rules: ["SELECT"], rss_feeds: ["SELECT"],
+});
+const [accountA, accountB, newAccount] = Array.from({ length: 3 }, () => requireTenantId(crypto.randomUUID()));
+await sql`INSERT INTO users (id, email) VALUES
+  (${accountA}, 'first@example.test'), (${accountB}, 'second@example.test'), (${newAccount}, 'new@example.test')`;
+const [mailA] = await sql<{ id: string }[]>`INSERT INTO email_accounts
+    (user_id, label, host, account_user, password, is_news_account, smtp_host, smtp_port, smtp_secure)
+  VALUES (${accountA}, 'mine', 'imap.mine.example.test', 'mine@example.test', 'Synthetic A', true, 'smtp.mine.example.test', 465, false)
+  RETURNING id`;
+await sql`INSERT INTO email_accounts (user_id, label, host, account_user, password) VALUES
+  (${accountB}, 'foreign', 'imap.other.example.test', 'other@example.test', 'Synthetic B'),
+  (NULL, 'unassigned', 'imap.legacy.example.test', 'legacy@example.test', 'Synthetic legacy')`;
+await sql`INSERT INTO newsletter_sender_rules (user_id, match_kind, pattern, source_name) VALUES
+  (${accountA}, 'domain', 'mine.example.test', 'my-domain'),
+  (${accountA}, 'address', 'mine@example.test', 'my-address'),
+  (${accountB}, 'domain', 'other.example.test', 'foreign'),
+  (NULL, 'address', 'legacy@example.test', 'unassigned')`;
+await sql`INSERT INTO rss_feeds (user_id, source_name, url) VALUES
+  (${accountA}, 'my-feed', 'https://mine.example.test/rss'),
+  (${accountB}, 'other-feed', 'https://other.example.test/rss'),
+  (NULL, 'unassigned-feed', 'https://legacy.example.test/rss')`;
+
+process.env.DATABASE_URL = app.url;
+const { loadTenantEmailAccounts } = await import("../src/config/email-accounts");
+const { loadTenantNewsletterConfig } = await import("../src/config/newsletter-sources");
+const { loadTenantRssFeeds } = await import("../src/config/rss-feeds");
+
+test("bound tenant reads exclude other users and unassigned legacy settings even during expand", async () => {
+  // The fixture grants SELECT to a non-privileged app role without enabling RLS; predicates are tested independently.
+  const [ours, theirs, empty] = await Promise.all([accountA, accountB, newAccount].map(async (user) => {
+    const [newsletter, feeds, mail] = await Promise.all([
+      loadTenantNewsletterConfig(user), loadTenantRssFeeds(user), loadTenantEmailAccounts(user, (x) => "fixture:" + x),
+    ]);
+    return { newsletter, feeds, mail: mail.map(({ label, password }) => ({ label, password })) };
+  }));
+  expect(ours).toEqual({
+    newsletter: { domains: { "mine.example.test": "my-domain" }, addresses: { "mine@example.test": "my-address" } },
+    feeds: [{ sourceName: "my-feed", url: "https://mine.example.test/rss" }],
+    mail: [{ label: "mine", password: "fixture:Synthetic A" }],
+  });
+  expect(theirs).toEqual({
+    newsletter: { domains: { "other.example.test": "foreign" }, addresses: {} },
+    feeds: [{ sourceName: "other-feed", url: "https://other.example.test/rss" }],
+    mail: [{ label: "foreign", password: "fixture:Synthetic B" }],
+  });
+  expect(empty).toEqual({ newsletter: { domains: {}, addresses: {} }, feeds: [], mail: [] });
+});
+
+test("injected email reader runs after commit and knows only the requested account and row", async () => {
+  const accounts = await loadTenantEmailAccounts(accountA, async (ciphertext, context) => {
+    expect(ciphertext).toBe("Synthetic A");
+    expect(context).toEqual({ userId: accountA, accountId: mailA.id });
+    const [activity] = await sql<{ held: number }[]>`
+      SELECT count(*)::int AS held FROM pg_stat_activity WHERE usename = ${app.role} AND xact_start IS NOT NULL`;
+    expect(activity.held).toBe(0);
+    return "synthetic callback result";
+  });
+  expect(accounts).toHaveLength(1);
+  expect(accounts[0]).toMatchObject({
+    password: "synthetic callback result", isNewsAccount: true, smtp_host: "smtp.mine.example.test",
+    smtp_port: 465, smtp_secure: false, folder: "INBOX",
+  });
+});
+
+test("no tenant cache and an invalid identity cannot fall back to the old single-owner scope", async () => {
+  const first = await loadTenantNewsletterConfig(accountA);
+  first.domains["mine.example.test"] = "local change";
+  expect((await loadTenantNewsletterConfig(accountA)).domains["mine.example.test"]).toBe("my-domain");
+
+  await sql`UPDATE rss_feeds SET url = 'https://mine.example.test/new' WHERE user_id = ${accountA}`;
+  expect((await loadTenantRssFeeds(accountA))[0]?.url).toBe("https://mine.example.test/new");
+  expect((await loadTenantRssFeeds(accountB))[0]?.url).toBe("https://other.example.test/rss");
+
+  await sql`UPDATE email_accounts SET password = 'Synthetic updated' WHERE user_id = ${accountA}`;
+  expect((await loadTenantEmailAccounts(accountA, (value) => value))[0]?.password).toBe("Synthetic updated");
+
+  const invalid = "legacy" as TenantId;
+  await expect(loadTenantNewsletterConfig(invalid)).rejects.toThrow("A valid account identity is required");
+  await expect(loadTenantRssFeeds(invalid)).rejects.toThrow("A valid account identity is required");
+  await expect(loadTenantEmailAccounts(invalid, () => { throw new Error("must not call"); }))
+    .rejects.toThrow("A valid account identity is required");
+});

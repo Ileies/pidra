@@ -1,4 +1,6 @@
-import { asc } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
+import { withPipelineUser, type TenantTransaction } from "../db/tenant";
+import type { TenantId } from "../db/tenant-id";
 import { db, emailAccounts } from "../db";
 import { decryptSecret } from "./crypto";
 
@@ -23,20 +25,18 @@ export function smtpHost(account: EmailAccount): string {
   return account.host.replace(/^imap\./, "smtp.");
 }
 
-let _accounts: EmailAccount[] | null = null;
+function readAccountRows(db: Pick<TenantTransaction, "select">, owner: TenantId | "legacy") {
+  return db.select().from(emailAccounts)
+    .where(owner === "legacy" ? undefined : eq(emailAccounts.userId, owner))
+    .orderBy(asc(emailAccounts.createdAt));
+}
 
-/** Reads `email_accounts`, decrypting each password. Memoized for the life of the process, same
- *  as the old JSON loader - the pipeline and the Context Builder are both one-shot runs. */
-export async function loadEmailAccounts(): Promise<EmailAccount[]> {
-  if (_accounts) return _accounts;
-
-  const rows = await db.select().from(emailAccounts).orderBy(asc(emailAccounts.createdAt));
-
-  _accounts = rows.map((row) => ({
+function toAccount(row: typeof emailAccounts.$inferSelect, password: string): EmailAccount {
+  return {
     label: row.label,
     host: row.host,
     user: row.user,
-    password: decryptSecret(row.password),
+    password,
     folder: row.folder,
     isNewsAccount: row.isNewsAccount,
     customInstructions: row.customInstructions,
@@ -45,6 +45,28 @@ export async function loadEmailAccounts(): Promise<EmailAccount[]> {
     smtp_host: row.smtpHost ?? undefined,
     smtp_port: row.smtpPort ?? undefined,
     smtp_secure: row.smtpSecure ?? undefined,
-  }));
+  };
+}
+
+let _accounts: EmailAccount[] | null = null;
+
+/** Reads `email_accounts`, decrypting each password. Memoized for the life of the process, same
+ *  as the old JSON loader - the pipeline and the Context Builder are both one-shot runs. */
+export async function loadEmailAccounts(): Promise<EmailAccount[]> {
+  if (_accounts) return _accounts;
+
+  const rows = await readAccountRows(db, "legacy");
+  _accounts = rows.map((row) => toAccount(row, decryptSecret(row.password)));
   return _accounts;
+}
+
+/** Locally supplied reader; no default or inheritance of the single-owner encryption key. */
+export type TenantEmailSecretReader = (
+  ciphertext: string, context: { userId: TenantId; accountId: string },
+) => string | Promise<string>;
+
+/** The scoped transaction ends before calling the reader. Nothing is cached between runs/users. */
+export async function loadTenantEmailAccounts(user: TenantId, readSecret: TenantEmailSecretReader): Promise<EmailAccount[]> {
+  const rows = await withPipelineUser(user, (tx) => readAccountRows(tx, user));
+  return Promise.all(rows.map(async (row) => toAccount(row, await readSecret(row.password, { userId: user, accountId: row.id }))));
 }

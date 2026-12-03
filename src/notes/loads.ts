@@ -5,6 +5,8 @@
  */
 import { inArray, sql } from "drizzle-orm";
 import { db, noteLoads } from "../db";
+import { type TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
 import { addDays, utcDay } from "../util/time";
 import { DORMANT_DAYS } from "./narrowness";
 import type { NoteStep } from "./select";
@@ -26,6 +28,19 @@ export async function recordLoads(step: NoteStep, runDate: string, notes: { id: 
       .onConflictDoNothing();
   } catch (err) {
     console.warn("[notes] could not record note loads:", err);
+  }
+}
+
+/** Mirrors load tracing without reading or keeping tenant data in the journal. */
+export async function recordTenantLoads(user: TenantId, step: NoteStep, runDate: string, notes: { id: string }[]): Promise<void> {
+  if (!notes.length) return;
+  try {
+    await withPipelineUser(user, (tx) => tx.insert(noteLoads)
+      .values(notes.map((n) => ({ userId: user, noteId: n.id, step, runDate })))
+      .onConflictDoNothing());
+  } catch {
+    // Recording is best-effort. Driver errors can contain private parameters: never print them.
+    console.warn("[notes] could not record scoped note loads");
   }
 }
 

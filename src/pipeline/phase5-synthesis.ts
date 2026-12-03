@@ -5,7 +5,6 @@
 // section outputs must keep the heading shape `report-json.ts` parses.
 import { activePrompt, type PromptSection } from "../ai/active-prompts";
 import { synthesize, type CallOptions } from "../ai/openai";
-import { formatForPrompt } from "../context/corrections";
 import type { ContextPayload } from "./phase3-context";
 import type { ExtractionWithSource } from "./gate-items";
 import type { QuestionAnswer } from "./phase4-questiongate";
@@ -15,18 +14,11 @@ import { db, extractions } from "../db";
 import { inArray } from "drizzle-orm";
 import { selectNotes } from "../notes/select";
 import { SECTION1_CAPACITY } from "./section1-handoff";
-import { forModel } from "../util/extracted";
 import { recentlyTold } from "./told";
-import { judgeSection1Repeats, type Section1Verdict } from "./section1-repeats";
+import { judgeSection1Repeats } from "./section1-repeats";
 import type { ReportedStory } from "../news/validate";
 import { squash } from "../util/text";
-
-// Null rather than an empty array, matching how every other optional block in the payload
-// signals "nothing here" - the prompts already say to proceed unchanged when a field is null.
-function corrections(ctx: ContextPayload) {
-  const active = ctx.longTermContext.corrections;
-  return active.length > 0 ? formatForPrompt(active) : null;
-}
+import { BRIEFING_SECTION_OPTS, buildSection1Payload, buildSection2Payload } from "./section-payloads";
 
 export interface SynthesisResult {
   section1: string;
@@ -63,107 +55,6 @@ function todaysNews(ctx: ContextPayload, runDate: string): ReportedStory[] {
     return { date: runDate, headline: story.headline, urls: [], summary: squash(story.key_claim, 240) };
   });
 }
-
-function buildSection1Payload(
-  ctx: ContextPayload,
-  runDate: string,
-  items: ExtractionWithSource[],
-  told: ReportedStory[],
-  verdict: Section1Verdict | null,
-): string {
-  const slot1 = ctx.webSearchResults.find((r) => r.slot === 1);
-
-  return JSON.stringify({
-    report_date: runDate,
-    volume_signal: ctx.volumeSignal,
-    high_relevance_count: ctx.highRelevanceCount,
-    active_topics: ctx.activeTopics.map((t) => ({
-      id: t.id,
-      headline: t.headline,
-      domain: t.domain,
-      summary: t.runningSummary,
-      update_count: t.updateCount,
-    })),
-    revivable_topics: ctx.revivableTopics.map((t) => ({
-      id: t.id,
-      headline: t.headline,
-      domain: t.domain,
-      summary: t.runningSummary,
-      status: t.status,
-    })),
-    todays_items: items.map((i) => {
-      const update = verdict?.updates.get(i.extraction.id);
-      const group = verdict?.groups.get(i.extraction.id);
-      return {
-        id: i.extraction.id,
-        source: i.sourceName,
-        // Items sharing it were split out of one newsletter article.
-        article: i.extraction.rawItemId,
-        effective_relevance: i.extraction.effectiveRelevance,
-        novelty: i.extraction.novelty,
-        ...(update ? { already_told_as: update } : {}),
-        ...(group ? { same_story_group: group } : {}),
-        ...forModel(i.extraction.extractedJson),
-      };
-    }),
-    notes_intel: ctx.notesIntel.map((n) => n.content),
-    // What the News section of the same briefing already tells the reader. Without it Section 1
-    // restates a headline the reader read a screen earlier, as analysis nobody asked for.
-    news_headlines: ctx.newsItems.length > 0
-      ? ctx.newsItems.map((i) => (i.extraction.extractedJson as NewsExtraction).headline)
-      : null,
-    // Earlier days' news stories and briefing items, so a newsletter repeating last week's deal is
-    // skipped or reduced to what is new. `news_headlines` above is today's News section only.
-    already_told: told.length > 0
-      ? told.map(({ date, headline, summary }) => ({ date, headline, ...(summary ? { summary } : {}) }))
-      : null,
-    // Interests and technical profile from the Context Builder document: what the user cares
-    // about, for judging which of today's items actually matter to them.
-    long_term_context: ctx.longTermContext.intelSections || null,
-    // The user's own corrections to the profile above. Authoritative where they conflict with
-    // it - the harvested text is never rewritten, so the two are shown side by side.
-    context_corrections: corrections(ctx),
-    web_search: {
-      slot1_topic_deepdive: slot1 ? { query: slot1.query, topic_id: slot1.topicId, results: slot1.results } : null,
-    },
-  });
-}
-
-function buildSection2Payload(
-  ctx: ContextPayload,
-  runDate: string,
-  questionAnswers: QuestionAnswer[] = [],
-): string {
-  const slot3 = ctx.webSearchResults.find((r) => r.slot === 3);
-
-  return JSON.stringify({
-    report_date: runDate,
-    personal_items: ctx.personalItems.map((i) => ({
-      id: i.extraction.id,
-      source_type: i.sourceType,
-      source: i.sourceName,
-      ...(i.extraction.extractedJson as object),
-    })),
-    question_answers: questionAnswers.length > 0 ? questionAnswers : null,
-    calendar_next_7_days: ctx.calendarItems,
-    active_todos: ctx.todoItems,
-    known_contacts: ctx.knownContacts.map((c) => ({
-      identifier: c.identifier,
-      name: c.name,
-      relationship: c.relationship,
-      priority: c.priority,
-    })),
-    notes_personal: ctx.notesPersonal.map((n) => n.content),
-    // Context Builder output: identity, commitments and standing context give the triage the
-    // background it needs to know who a sender is and whether an item matters.
-    long_term_context: ctx.longTermContext.personalSections || null,
-    context_corrections: corrections(ctx),
-    web_search_mentions: slot3 ? { target: slot3.target, query: slot3.query, results: slot3.results } : null,
-  });
-}
-
-// Let reasoning finish before writing the report; the prompts bound the visible section lengths.
-const BRIEFING_SECTION_OPTS: CallOptions = { reasoningEffort: "high", maxOutputTokens: 0 };
 
 // The prompt is resolved here rather than imported, so activating a version on /prompts takes
 // effect on the next run without a deploy. `activePrompt` falls back to the code constant.

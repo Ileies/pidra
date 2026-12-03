@@ -2,8 +2,10 @@
 // `# N.` heading for the daily prompts. Used by phase3, news/run.ts, questions/reconcile.ts and
 // context/lookup.ts; `pickSections` is also imported by context-builder/.
 import { db, contextBuilderRuns } from "../db";
-import { eq, desc } from "drizzle-orm";
-import { listActiveCorrections, type ActiveCorrection } from "../context/corrections";
+import { and, eq, desc } from "drizzle-orm";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
+import { listActiveCorrections, listTenantActiveCorrections, type ActiveCorrection } from "../context/corrections";
 
 export interface LongTermContext {
   /**
@@ -28,6 +30,11 @@ export interface LongTermContext {
 
 /** How far back to look for a document that parses, before giving up and running without one. */
 const CANDIDATE_RUNS = 5;
+const CONTEXT_CANDIDATE = {
+  document: contextBuilderRuns.document,
+  completedAt: contextBuilderRuns.completedAt,
+};
+type HarvestedRun = Pick<typeof contextBuilderRuns.$inferSelect, "document" | "completedAt">;
 
 // Which top-level sections of the context document go to which synthesis call. The document is
 // written by the Context Builder with headings "# 1. Identity & Relationships" ... "# 5." (an
@@ -81,15 +88,27 @@ export async function loadLongTermContext(): Promise<LongTermContext> {
   // the latest row blindly meant the 2026-09-11 update silently displaced the 2026-09-10 harvest
   // and the briefing synthesised on nothing. So a candidate has to actually yield sections to win.
   const runs = await db
-    .select({
-      document: contextBuilderRuns.document,
-      completedAt: contextBuilderRuns.completedAt,
-    })
+    .select(CONTEXT_CANDIDATE)
     .from(contextBuilderRuns)
     .where(eq(contextBuilderRuns.status, "completed"))
     .orderBy(desc(contextBuilderRuns.startedAt))
     .limit(CANDIDATE_RUNS);
 
+  return resolveHarvestedContext(runs, corrections);
+}
+
+/** Uses exactly the same document-heading contract, with no account-less fallback or process cache. */
+export async function loadTenantLongTermContext(user: TenantId): Promise<LongTermContext> {
+  const [runs, corrections] = await Promise.all([
+    withPipelineUser(user, (tx) => tx.select(CONTEXT_CANDIDATE).from(contextBuilderRuns)
+      .where(and(eq(contextBuilderRuns.userId, user), eq(contextBuilderRuns.status, "completed")))
+      .orderBy(desc(contextBuilderRuns.startedAt)).limit(CANDIDATE_RUNS)),
+    listTenantActiveCorrections(user),
+  ]);
+  return resolveHarvestedContext(runs, corrections);
+}
+
+function resolveHarvestedContext(runs: HarvestedRun[], corrections: ActiveCorrection[]): LongTermContext {
   if (runs.length === 0) {
     return { ...EMPTY, corrections, problem: "no completed Context Builder run" };
   }
@@ -133,8 +152,16 @@ export async function loadLongTermContext(): Promise<LongTermContext> {
 
 /** One load shared by everything in a run; a failed load is not cached, so a retry reads again. */
 export function shareLongTermContext(): () => Promise<LongTermContext> {
+  return shareOneRun(loadLongTermContext);
+}
+
+export function shareTenantLongTermContext(user: TenantId): () => Promise<LongTermContext> {
+  return shareOneRun(() => loadTenantLongTermContext(user));
+}
+
+function shareOneRun(load: () => Promise<LongTermContext>): () => Promise<LongTermContext> {
   let cached: Promise<LongTermContext> | null = null;
-  return () => cached ??= loadLongTermContext().catch((err) => {
+  return () => cached ??= load().catch((err) => {
     cached = null;
     throw err;
   });

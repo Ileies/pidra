@@ -2,23 +2,15 @@ import { errMessage } from "../util/text";
 import { google, type calendar_v3 } from "googleapis";
 import { googleAuth } from "./google-client";
 import { db, rawItems, rawItemExists } from "../db";
-import { timeZoneOrUtc, DAY_MS } from "../util/time";
+import { timeZoneOrUtc } from "../util/time";
+import { primaryCalendarWindow, toCalendarEvent, type CalendarEvent } from "./calendar-events";
 
 /**
  * Google Calendar and Tasks: ingest (Phase 1, as `raw_items` snapshots) plus the API helpers the
  * calendar/todo skills in skills/ and the quick actions share. Auth comes from ./google-client.
- * `start`/`end` are ISO instants, or a bare `YYYY-MM-DD` when `is_all_day`.
+ * `CalendarEvent` lives in ./calendar-events and is re-exported so existing importers keep working.
  */
-export interface CalendarEvent {
-  id: string;
-  title: string;
-  start: string;
-  end: string;
-  location: string | null;
-  description: string | null;
-  attendees: string[];
-  is_all_day: boolean;
-}
+export type { CalendarEvent } from "./calendar-events";
 
 export interface TodoItem {
   id: string;
@@ -98,19 +90,6 @@ export async function resolveTaskList(requested?: string | null): Promise<string
   return "@default";
 }
 
-function toCalendarEvent(event: calendar_v3.Schema$Event & { id: string }): CalendarEvent {
-  return {
-    id: event.id,
-    title: event.summary ?? "(no title)",
-    start: event.start?.dateTime ?? event.start?.date ?? "",
-    end: event.end?.dateTime ?? event.end?.date ?? "",
-    location: event.location ?? null,
-    description: event.description ?? null,
-    attendees: (event.attendees ?? []).map((a) => a.email!).filter(Boolean),
-    is_all_day: !event.start?.dateTime,
-  };
-}
-
 /**
  * The primary calendar's events overlapping `[timeMin, timeMax)`, for a caller that needs a window
  * other than the ingest's seven days (the quick actions check a proposed event's own day).
@@ -158,17 +137,7 @@ async function upsertSnapshot(
 export async function ingestGoogleCalendar(runDate: string): Promise<number> {
   const calendar = getCalendarClient();
 
-  const now = new Date();
-  const sevenDaysLater = new Date(now.getTime() + 7 * DAY_MS);
-
-  const response = await calendar.events.list({
-    calendarId: "primary",
-    timeMin: now.toISOString(),
-    timeMax: sevenDaysLater.toISOString(),
-    singleEvents: true,
-    orderBy: "startTime",
-    maxResults: 50,
-  });
+  const response = await calendar.events.list(primaryCalendarWindow(new Date()));
 
   const events = response.data.items ?? [];
   let stored = 0;

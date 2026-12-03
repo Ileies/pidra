@@ -1,69 +1,14 @@
 // Phase 3 glue around `gate.ts`: `gateExtractions` computes a verdict per extraction (trust and
 // corroboration inputs), `persistGate` writes the gate_* and synthesis_* columns of `extractions`.
 // Called by `phase3-context.ts`.
-import { db, type extractions } from "../db";
+import { db } from "../db";
 import { sql } from "drizzle-orm";
-import { decideGate, type GateDecision } from "./gate";
-import { NEWS_SOURCE_TYPE } from "../news/config";
+import type { ExtractionWithSource } from "./gate-selection";
 import { handoffForOrder } from "./section1-handoff";
 
+export { gateExtractions, type ExtractionWithSource, type TodaysExtraction } from "./gate-selection";
+
 const PERSIST_CHUNK = 500;
-
-export interface ExtractionWithSource {
-  extraction: typeof extractions.$inferSelect;
-  sourceName: string | null;
-  sourceType: string;
-  /** Why this item was or was not handed to synthesis. Persisted before this phase returns. */
-  gate: GateDecision;
-}
-
-/** One extraction of the run with what the gate needs to know about the item it came from. */
-export interface TodaysExtraction {
-  extraction: typeof extractions.$inferSelect;
-  sourceName: string | null;
-  sourceType: string | null;
-}
-
-/**
- * Runs the gate on every extraction of the run, with the source's trust score and the
- * corroboration (how many distinct raw items name the same entities) behind each verdict.
- */
-export function gateExtractions(rows: TodaysExtraction[], qualityMap: Map<string, number>): ExtractionWithSource[] {
-  // A news desk story is not a newsletter's corroboration. The desks return dozens of stories
-  // naming the same few countries and leaders, so counting them would lift the bonus on almost
-  // every newsletter item that mentions one - a change to the newsletter bar nobody decided.
-  const entityToItems = new Map<string, string[]>();
-  for (const { extraction, sourceType } of rows) {
-    if (sourceType === NEWS_SOURCE_TYPE) continue;
-    for (const entity of extraction.extractedJson?.entities ?? []) {
-      const key = entity.toLowerCase();
-      if (!entityToItems.has(key)) entityToItems.set(key, []);
-      entityToItems.get(key)!.push(extraction.id);
-    }
-  }
-  const rawItemOf = new Map(rows.map(({ extraction }) => [extraction.id, extraction.rawItemId]));
-
-  return rows.map(({ extraction, sourceName, sourceType: rawType }) => {
-    const entityNames = extraction.extractedJson?.entities ?? [];
-    const relatedItemIds = new Set(entityNames.flatMap((e) => entityToItems.get(e.toLowerCase()) ?? []));
-    const sourceCount = relatedItemIds.size > 0 ? new Set([...relatedItemIds].map((id) => rawItemOf.get(id))).size : 1;
-
-    const sourceType = rawType ?? "unknown";
-    const news = sourceType === NEWS_SOURCE_TYPE;
-    const gate = decideGate({
-      sourceType,
-      aiFailed: extraction.aiFailed ?? false,
-      extractedJson: (extraction.extractedJson as Record<string, unknown> | null) ?? null,
-      relevanceScore: extraction.relevanceScore,
-      // A desk's significance is compared as it stands: a desk has no trust score, and its
-      // stories are neither corroborated nor corroborating (see above).
-      trustScore: news ? 1 : qualityMap.get(sourceName ?? "") ?? 1.0,
-      sourceCount: news ? 1 : sourceCount,
-    });
-
-    return { extraction: { ...extraction, effectiveRelevance: gate.effectiveRelevance }, sourceName, sourceType, gate };
-  });
-}
 
 /**
  * Writes the gate's verdict back onto every extraction of the run, so `/[date]/triage` can say

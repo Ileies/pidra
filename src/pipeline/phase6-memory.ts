@@ -7,6 +7,7 @@ import { db, dailyReports, extractions } from "../db";
 import { eq, inArray } from "drizzle-orm";
 import type { SynthesisResult } from "./phase5-synthesis";
 import { parseReport } from "./report-json";
+import { assembleBriefingMarkdown, briefingSummary } from "./report-markdown";
 import { resolveReportRefs } from "./phase6/refs";
 import { parseSystemBlock, applySection1SystemBlock, applySection2SystemBlock, type Section1System, type Section2System } from "./phase6/system-block";
 import { writeSourceDailyScores } from "./phase6/source-scoring";
@@ -23,10 +24,7 @@ export async function runPhase6(
 ): Promise<string> {
   console.log("[Phase 6] Writing memory and report");
 
-  // Personal first, then the News section, then the newsletter briefing: what needs acting on,
-  // then what happened, then the depth. A day without news simply has one section fewer.
-  const sections = [synthesis.section2, synthesis.news, synthesis.section1].filter((s) => s.trim() !== "");
-  const rawReport = `# Morning Briefing - ${runDate}\n\n---\n\n${sections.join("\n\n---\n\n")}`;
+  const rawReport = assembleBriefingMarkdown(runDate, synthesis);
   const { report: fullReport, includedIds } = await resolveReportRefs(rawReport, runDate);
 
   // `included_in_report` is the ground truth for source trust: which items actually reached
@@ -52,7 +50,7 @@ export async function runPhase6(
     console.warn("[Phase 6] Report did not parse into report_json - the dashboard will fall back to markdown");
   }
 
-  const shortSummary = synthesis.section1.split("\n").slice(0, 5).join(" ").slice(0, 500);
+  const shortSummary = briefingSummary(synthesis.section1);
 
   await db.insert(dailyReports).values({
     reportDate: runDate,

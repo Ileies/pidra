@@ -224,10 +224,6 @@ async function executePipeline(date: string, run: { id: string }, start: number)
 
 // Run directly: bun run src/pipeline/run.ts
 if (import.meta.main) {
-  runPipeline()
-    .then((report) => {
-      console.log("\n--- REPORT PREVIEW (first 500 chars) ---");
-      console.log(report.slice(0, 500));
-    })
-    .catch(console.error);
+  // Never send briefing text to stdout or the service journal. The database owns the archive.
+  runPipeline().catch(console.error);
 }

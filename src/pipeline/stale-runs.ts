@@ -11,10 +11,19 @@ export const STALE_RUN_HOURS = 6;
 
 /** Closes every run left `running` for more than `STALE_RUN_HOURS`. Returns how many were closed. */
 export async function sweepStaleRuns(now: Date = new Date()): Promise<number> {
-  const cutoff = new Date(now.getTime() - STALE_RUN_HOURS * 3_600_000).toISOString();
-  const closed = await db
-    .update(pipelineRuns)
-    .set({
+  const { cutoff, values } = abandonedRun(now);
+  const closed = await db.update(pipelineRuns).set(values)
+    .where(and(eq(pipelineRuns.status, "running"), lt(pipelineRuns.startedAt, cutoff)))
+    .returning({ id: pipelineRuns.id });
+  if (closed.length > 0) console.warn(`[Pipeline] Closed ${closed.length} abandoned run(s) left running`);
+  return closed.length;
+}
+
+/** The same stale policy for both tenancy modes. The caller must add the owner predicate. */
+export function abandonedRun(now: Date) {
+  return {
+    cutoff: new Date(now.getTime() - STALE_RUN_HOURS * 3_600_000).toISOString(),
+    values: {
       status: "failed",
       failedStep: "abandoned",
       stepErrors: [{
@@ -25,9 +34,6 @@ export async function sweepStaleRuns(now: Date = new Date()): Promise<number> {
       }],
       completedAt: now.toISOString(),
       durationMs: sql`extract(epoch from (${now.toISOString()}::timestamptz - ${pipelineRuns.startedAt})) * 1000`,
-    })
-    .where(and(eq(pipelineRuns.status, "running"), lt(pipelineRuns.startedAt, cutoff)))
-    .returning({ id: pipelineRuns.id });
-  if (closed.length > 0) console.warn(`[Pipeline] Closed ${closed.length} abandoned run(s) left running`);
-  return closed.length;
+    },
+  };
 }

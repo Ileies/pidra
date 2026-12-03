@@ -1,6 +1,8 @@
 import { HttpError } from "../util/errors";
 import { db, contextCorrections, contacts } from "../db";
 import { and, desc, eq, sql } from "drizzle-orm";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
 
 /**
  * The only writer of `context_corrections`: the correction layer over the harvested long-term context
@@ -121,35 +123,30 @@ const insertCorrection = async (values: typeof contextCorrections.$inferInsert):
   return row.id;
 };
 
+const correctionColumns = {
+  id: contextCorrections.id,
+  targetKind: contextCorrections.targetKind,
+  targetKey: contextCorrections.targetKey,
+  operation: contextCorrections.operation,
+  statement: contextCorrections.statement,
+  supersedesText: contextCorrections.supersedesText,
+  createdAt: contextCorrections.createdAt,
+};
+
 export async function listActiveCorrections(): Promise<ActiveCorrection[]> {
-  return db
-    .select({
-      id: contextCorrections.id,
-      targetKind: contextCorrections.targetKind,
-      targetKey: contextCorrections.targetKey,
-      operation: contextCorrections.operation,
-      statement: contextCorrections.statement,
-      supersedesText: contextCorrections.supersedesText,
-      createdAt: contextCorrections.createdAt,
-    })
-    .from(contextCorrections)
+  return db.select(correctionColumns).from(contextCorrections)
     .where(eq(contextCorrections.status, "active"))
     .orderBy(desc(contextCorrections.createdAt));
 }
 
-/**
- * The shape handed to the daily synthesis prompts. The superseded text travels with the
- * correction on purpose: the model needs to see the wrong statement to recognise which part of
- * `long_term_context` it is being told to disregard.
- */
-export function formatForPrompt(corrections: ActiveCorrection[]) {
-  return corrections.map((c) => ({
-    about: `${c.targetKind}:${c.targetKey}`,
-    operation: c.operation,
-    correct: c.statement,
-    incorrect: c.supersedesText || null,
-  }));
+/** The correction layer is private even when two users edit the same document section or contact. */
+export async function listTenantActiveCorrections(user: TenantId): Promise<ActiveCorrection[]> {
+  return withPipelineUser(user, (tx) => tx.select(correctionColumns).from(contextCorrections)
+    .where(and(eq(contextCorrections.userId, user), eq(contextCorrections.status, "active")))
+    .orderBy(desc(contextCorrections.createdAt)));
 }
+
+export { formatForPrompt } from "./correction-prompt";
 
 export async function recordCorrection(input: CorrectionInput): Promise<{ id: string; applied: string }> {
   const statement = input.statement.trim();

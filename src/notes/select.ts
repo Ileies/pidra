@@ -9,42 +9,16 @@
  */
 import { and, asc, eq, gte, inArray, isNull, lte, notLike, or, sql, type SQL } from "drizzle-orm";
 import { db, notes } from "../db";
-import { recordLoads } from "./loads";
+import { recordLoads, recordTenantLoads } from "./loads";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
 import { isTargeted } from "./narrowness";
 import { NOTE_STEPS, PROPOSAL_PREFIX, STEP_SCOPES, type NoteStep, type NoteTargets } from "./steps";
 import type { Note } from "./store";
 
-/** What one stage input offers for `applies_to` matching. Items without a sender (calendar, tasks) leave `sender` out, so a `senders` target never matches them. */
-export interface NoteItem {
-  sender?: string | null;
-  text?: string | null;
-  entities?: string[];
-}
+import { notesForItem, matchesItem, type NoteItem } from "./match";
 
-const KEYS = ["senders", "entities", "keywords"] as const;
-
-const clean = (list: string[] | undefined) => (list ?? []).map((s) => s.trim().toLowerCase()).filter(Boolean);
-
-export { isTargeted, NOTE_STEPS, PROPOSAL_PREFIX, type NoteStep, type NoteTargets };
-
-/** An untargeted note matches every item. A targeted one needs every key it sets to match; without an item it never matches. */
-export function matchesItem(targets: NoteTargets | null | undefined, item?: NoteItem): boolean {
-  if (!isTargeted(targets)) return true;
-  if (!item) return false;
-
-  const sender = (item.sender ?? "").toLowerCase();
-  const text = (item.text ?? "").toLowerCase();
-  const entities = (item.entities ?? []).map((e) => e.toLowerCase());
-
-  const senders = clean(targets?.senders);
-  const wantedEntities = clean(targets?.entities);
-  const keywords = clean(targets?.keywords);
-  return (
-    (senders.length === 0 || senders.some((s) => sender.includes(s))) &&
-    (wantedEntities.length === 0 || wantedEntities.some((e) => text.includes(e) || entities.some((x) => x.includes(e)))) &&
-    (keywords.length === 0 || keywords.some((k) => text.includes(k)))
-  );
-}
+export { isTargeted, matchesItem, notesForItem, NOTE_STEPS, PROPOSAL_PREFIX, type NoteStep, type NoteTargets, type NoteItem };
 
 /** SQL condition: `step` can read the note, by scope, `steps` and the proposal exclusion. Says nothing about dates, deletion or targets. */
 export function reachesStep(step: NoteStep): SQL {
@@ -55,23 +29,31 @@ export function reachesStep(step: NoteStep): SQL {
   )!;
 }
 
-/** The notes of `step` that are live on `runDate`, targeted ones included, oldest first (`id` breaks ties). For a stage that filters per item itself, which then calls `recordLoads` with the notes it used; others call `selectNotes`. */
-export async function selectStepNotes(step: NoteStep, runDate: string): Promise<Note[]> {
-  return db
-    .select()
-    .from(notes)
-    .where(and(
-      reachesStep(step),
-      isNull(notes.deletedAt),
-      or(isNull(notes.activeFrom), lte(notes.activeFrom, runDate)),
-      or(isNull(notes.expiresAt), gte(notes.expiresAt, runDate)),
-    ))
-    .orderBy(asc(notes.createdAt), asc(notes.id));
+function liveForStep(step: NoteStep, date: string) {
+  return and(
+    reachesStep(step),
+    isNull(notes.deletedAt),
+    or(isNull(notes.activeFrom), lte(notes.activeFrom, date)),
+    or(isNull(notes.expiresAt), gte(notes.expiresAt, date)),
+  );
 }
 
-/** `rows` narrowed to the ones that apply to `item`; with no item, targeted notes drop out. */
-export function notesForItem(rows: Note[], item?: NoteItem): Note[] {
-  return rows.filter((n) => matchesItem(n.appliesTo, item));
+/** The notes of a stage that are live on this date, oldest first (id breaks ties). */
+export async function selectStepNotes(step: NoteStep, runDate: string): Promise<Note[]> {
+  return db.select().from(notes).where(liveForStep(step, runDate)).orderBy(asc(notes.createdAt), asc(notes.id));
+}
+
+/** The same reaching/expiry rules, but strictly owned by the account passed by the trusted caller. */
+export async function selectTenantStepNotes(user: TenantId, step: NoteStep, runDate: string): Promise<Note[]> {
+  return withPipelineUser(user, (tx) => tx.select().from(notes)
+    .where(and(eq(notes.userId, user), liveForStep(step, runDate)))
+    .orderBy(asc(notes.createdAt), asc(notes.id)));
+}
+
+export async function selectTenantNotes(user: TenantId, step: NoteStep, runDate: string, item?: NoteItem): Promise<Note[]> {
+  const matching = notesForItem(await selectTenantStepNotes(user, step, runDate), item);
+  await recordTenantLoads(user, step, runDate, matching);
+  return matching;
 }
 
 /** How many matched targeted notes a stage that sees many items at once takes, oldest first. */

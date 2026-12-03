@@ -2,6 +2,10 @@ import { isDateKey } from "$pipeline/util/ids";
 import type { PageLoad } from "./$types";
 import { error } from "@sveltejs/kit";
 import { utcDay } from "#lib/format.js";
+import { localProfileMode } from "#lib/offline/profile-mode.js";
+import { profileLocalView, profileRows } from "#lib/offline/profile-runtime.js";
+import type { ActiveProfile } from "#lib/offline/profile-db.js";
+import type { MirroredReport } from "#lib/mirror/types.js";
 import { mirrorEmpty, report, reportDates } from "#lib/offline/repo.js";
 
 /**
@@ -16,7 +20,20 @@ export const load: PageLoad = async ({ params, depends }) => {
   const { date } = params;
   if (!isDateKey(date)) error(404, "Not found");
 
-  const [data, dates, empty] = await Promise.all([report(depends, date), reportDates(depends), mirrorEmpty()]);
+  let profile: ActiveProfile | null = null;
+  let data: MirroredReport | null;
+  let dates: string[];
+  let empty: boolean;
+  if (localProfileMode) {
+    const view = await profileLocalView(depends, "reports");
+    profile = view.profile;
+    const rows = await profileRows<MirroredReport>("reports", profile);
+    data = rows.find((row) => row.id === date) ?? null;
+    dates = rows.map((row) => row.id).sort().reverse();
+    empty = !view.ready;
+  } else {
+    [data, dates, empty] = await Promise.all([report(depends, date), reportDates(depends), mirrorEmpty()]);
+  }
   const today = utcDay();
 
   const sorted = dates.includes(date) ? dates : [...dates, date].sort((a, b) => b.localeCompare(a));
@@ -25,6 +42,7 @@ export const load: PageLoad = async ({ params, depends }) => {
   return {
     date,
     today,
+    profile,
     /** Whether today's briefing is in the mirror, so an older day can offer it when it arrives. */
     hasToday: dates.includes(today),
     report: data?.report ?? null,

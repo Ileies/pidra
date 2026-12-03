@@ -15,9 +15,10 @@
     date: string;
     /** Set on /[date]/triage, which is itself the list this would otherwise point at. */
     compact?: boolean;
+    hideLinks?: boolean;
   }
 
-  let { failures, date, compact = false }: Props = $props();
+  let { failures, date, compact = false, hideLinks = false }: Props = $props();
 
   const KIND_TEXT: Record<IngestFailureKind, string> = {
     timeout: "never answered",
@@ -71,11 +72,13 @@
       {/if}
     </p>
 
-    <p class="flex flex-wrap gap-x-3 gap-y-1">
-      {#if !compact}
-        <a href="/{date}/triage" class="underline">What did arrive</a>
-      {/if}
-      <a href="/runs" class="underline">Every attempt</a>
-    </p>
+    {#if !hideLinks}
+      <p class="flex flex-wrap gap-x-3 gap-y-1">
+        {#if !compact}
+          <a href="/{date}/triage" class="underline">What did arrive</a>
+        {/if}
+        <a href="/runs" class="underline">Every attempt</a>
+      </p>
+    {/if}
   </Card>
 {/if}

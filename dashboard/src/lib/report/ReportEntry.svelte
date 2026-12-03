@@ -25,14 +25,21 @@
     actions?: QuickAction[];
     /** `p:group:entry`, `n:group:entry`, `i:group:entry` or `a:entry`: the id the audio chapters (`src/audio/chapters.ts`) use for this entry. */
     entryId?: string;
+    /** No legacy outbox, audio, or quick actions on the locally scoped profile path. */
+    readOnly?: boolean;
+    loadExtractions?: (ids: string[]) => Promise<MirroredExtraction[]>;
   }
 
-  let { entry, date, ratings, onRate, accent, actions = [], entryId }: Props = $props();
+  let { entry, date, ratings, onRate, accent, actions = [], entryId, readOnly = false, loadExtractions }: Props = $props();
 
   let open = $state(false);
   /** Being read aloud right now. The player's position is an estimate, so this follows it loosely. */
-  const speaking = $derived(entryId != null && reportPlayer.open && reportPlayer.date === date && reportPlayer.activeEntry === entryId);
+  const speaking = $derived(!readOnly && entryId != null && reportPlayer.open && reportPlayer.date === date && reportPlayer.activeEntry === entryId);
   let items = $state<MirroredExtraction[] | null>(null);
+  let loadId = 0;
+  let openedKey = $state("");
+  const entryKey = $derived(`${date}:${entry.refIds.join(",")}`);
+  const showing = $derived(open && (!readOnly || openedKey === entryKey));
 
   const href = $derived(`/${date}/detail/${entry.refIds.join(",")}`);
   const missing = $derived(items ? entry.refIds.length - items.length : 0);
@@ -40,10 +47,20 @@
   const expandable = $derived(entry.refIds.length > 0);
 
   async function toggle() {
-    open = !open;
-    if (open) markEntryHintSeen();
+    open = !showing;
+    const call = ++loadId;
+    if (!open) return;
     // Read on every open rather than once: a rating given since, or a sync, is in the mirror.
-    if (open) items = await extractionsFor(null, entry.refIds);
+    if (!readOnly) {
+      markEntryHintSeen();
+      items = await extractionsFor(null, entry.refIds);
+      return;
+    }
+    const key = entryKey;
+    openedKey = key;
+    items = null;
+    const rows = await (loadExtractions?.(entry.refIds) ?? Promise.resolve([])).catch(() => []);
+    if (call === loadId && entryKey === key) items = rows;
   }
 
   /** A tap anywhere on the entry opens it, except where the tap meant something else: a link in
@@ -79,25 +96,26 @@
       ? `cursor-pointer outline-none [-webkit-tap-highlight-color:transparent] active:bg-surface-800 focus-visible:ring-2 focus-visible:ring-primary-500 ${speaking ? '' : 'hover:bg-surface-900'}`
       : ''}"
   >
-    <div class="report-body min-w-0 flex-1 text-sm {expandable ? 'entry-prose' : ''}" data-open={open ? '' : undefined}>
+    <div class="report-body min-w-0 flex-1 text-sm {expandable ? 'entry-prose' : ''}" data-open={showing ? '' : undefined}>
       {@html entry.html}
     </div>
 
     {#if expandable}
-      <span class="sr-only">{open ? "Details shown. Press Enter to hide." : "Press Enter for details."}</span>
+      <span class="sr-only">{showing ? "Details shown. Press Enter to hide." : "Press Enter for details."}</span>
     {/if}
   </div>
 
-  <QuickActions {actions} />
+  <QuickActions {actions} {readOnly} />
 
-  {#if open}
+  {#if showing}
     <div class="flex flex-col gap-2 pl-1">
       {#if missing > 0}
         <!-- Should not happen: the snapshot mirrors every extraction a mirrored report cites. If it
              does, say so rather than show fewer cards than the button promised. -->
         <p class="text-surface-400 text-xs">
-          {missing === 1 ? "One source is" : `${missing} sources are`} not in the offline copy yet; the next sync brings
-          {missing === 1 ? "it" : "them"}.
+          {missing === 1 ? "One source is" : `${missing} sources are`} not in the offline copy{readOnly
+            ? "."
+            : ` yet; the next sync brings ${missing === 1 ? "it" : "them"}.`}
         </p>
       {/if}
       {#each items ?? [] as item (item.id)}
@@ -109,11 +127,13 @@
         {:else}
           <span></span>
         {/if}
-        <RateButtons
-          extractionId={entry.refIds[0]}
-          rating={ratings[entry.refIds[0]] ?? null}
-          {onRate}
-        />
+        {#if !readOnly}
+          <RateButtons
+            extractionId={entry.refIds[0]}
+            rating={ratings[entry.refIds[0]] ?? null}
+            {onRate}
+          />
+        {/if}
       </div>
     </div>
   {/if}

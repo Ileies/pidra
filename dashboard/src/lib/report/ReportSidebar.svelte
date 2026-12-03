@@ -14,9 +14,10 @@
     sectionTargets: NavTarget[];
     domainTargets: NavTarget[];
     structured: boolean;
+    showTriage?: boolean;
   }
 
-  let { date, stats, openActions, sectionTargets, domainTargets, structured }: Props = $props();
+  let { date, stats, openActions, sectionTargets, domainTargets, structured, showTriage = true }: Props = $props();
 </script>
 
 <aside
@@ -33,9 +34,11 @@
         </div>
       {/each}
     </dl>
-    <a href="/{date}/triage" class="text-xs text-primary-400 no-underline hover:text-primary-300 mt-1">
-      What was left out? →
-    </a>
+    {#if showTriage}
+      <a href="/{date}/triage" class="text-xs text-primary-400 no-underline hover:text-primary-300 mt-1">
+        What was left out? →
+      </a>
+    {/if}
   </div>
 
   {#if openActions.length > 0}

@@ -25,18 +25,13 @@
   import { offline } from "#lib/offline/state.svelte.js";
   import { intentIsFor } from "#lib/offline/outbox.js";
   import FailedWrite from "#lib/offline/FailedWrite.svelte";
+  import ProfileNotes from "#lib/notes/ProfileNotes.svelte";
+  import { localProfileMode } from "#lib/offline/profile-mode.js";
   import type { PageData } from "./$types";
 
   let { data }: { data: PageData } = $props();
 
-  // /notes: masonry of note cards. Data is the offline mirror (`+page.ts`), writes go through
-  // `#lib/notes/api.js` (online, or queued as outbox intents while offline). Composes NotesToolbar
-  // (search/scope/sort/view chips), NoteCard, NoteEditor (single create/edit surface), NoteHistory
-  // (online-only modal), BulkBar; draft and selection state live in `useNoteDrafts` / `useNoteSelection`.
-  // Behaviour spec: docs/dashboard.md "/notes".
-
-  // --- filters: applied here, kept in the URL so a view is shareable and survives a reload ---
-
+  // Mirror + outbox drive the legacy UI (spec: docs/dashboard.md "/notes"); the local fixture renders `ProfileNotes` instead.
   // A written filter lives in `page.shallow`: `page.url` stays the loaded URL, and a mirror reload
   // hands it over again, which would read as the URL having changed and reset the filter.
   const shownUrl = () => page.shallow?.url ?? page.url;
@@ -86,7 +81,7 @@
   // A failed create has no row once a pull has put the mirror back to the server's state; it is
   // listed here instead, so it is still seen where it was made.
   const orphanedFailures = $derived(
-    offline.failed.filter((i) => i.kind.startsWith("note.") && !data.notes.some((note) => intentIsFor(i, "note", note.id))),
+    localProfileMode ? [] : offline.failed.filter((i) => i.kind.startsWith("note.") && !data.notes.some((note) => intentIsFor(i, "note", note.id))),
   );
   // One pass: the trash and active totals, the dormant ones, and per-scope counts for the view being looked at.
   const counts = $derived.by(() => {
@@ -110,6 +105,7 @@
   // What the assistant sees of this page. The focus list gives it real ids for the rows on
   // screen, so "the second note from the top" resolves instead of being guessed.
   $effect(() => {
+    if (localProfileMode) return;
     setPageContext({
       surface: "notes",
       route: "/notes",
@@ -160,6 +156,11 @@
   }
 </script>
 
+{#if localProfileMode}
+  {#key data.profile && `${data.profile.user}:${data.profile.epoch}`}
+    <ProfileNotes profile={data.profile} notes={data.notes} pending={data.profilePending} failures={data.profileFailed} />
+  {/key}
+{:else}
 {#snippet composerCard()}
   {#if editing.composing && filter.view !== "deleted"}
     <div class="rounded-lg border border-primary-700 bg-surface-900">
@@ -244,4 +245,5 @@
 
 {#if selection.count > 0}
   <BulkBar {selection} view={filter.view} />
+{/if}
 {/if}

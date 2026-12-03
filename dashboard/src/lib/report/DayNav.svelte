@@ -19,9 +19,10 @@
     prevDate: string | null;
     nextDate: string | null;
     latestDate: string | null;
+    loadArchive?: () => Promise<ArchiveDay[]>;
   }
 
-  let { date, today, prevDate, nextDate, latestDate }: Props = $props();
+  let { date, today, prevDate, nextDate, latestDate, loadArchive }: Props = $props();
 
   /** The jump to the newest report (`/`) shows only when the plain next-day arrow is not enough: 2+ days behind. */
   const showLatest = $derived(
@@ -34,7 +35,14 @@
   async function openPicker() {
     open = !open;
     // Read on every open: a sync since the last one may have brought a day.
-    if (open) days = await archive(null);
+    if (open) {
+      if (!loadArchive) {
+        days = await archive(null);
+      } else {
+        days = null;
+        days = await loadArchive().catch(() => []);
+      }
+    }
   }
 
   /** Left/Right arrows step days, unless typing or a modifier is held. */

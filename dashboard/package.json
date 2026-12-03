@@ -13,6 +13,7 @@
 		"check": "bun run scripts/check.ts",
 		"check:quick": "bun run scripts/check.ts --quick",
 		"test:offline": "bun run scripts/blackhole/run.ts",
+		"test:offline-profiles": "bun run scripts/blackhole/account-profiles.ts",
 		"test:components": "bun test --conditions=browser tests/"
 	},
 	"devDependencies": {

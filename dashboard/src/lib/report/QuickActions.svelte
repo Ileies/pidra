@@ -31,9 +31,11 @@
     actions: QuickAction[];
     /** Say what the mail asked, for actions no report entry explains. */
     showReason?: boolean;
+    /** Preview only; account-scoped action execution has not been enabled. */
+    readOnly?: boolean;
   }
 
-  let { actions, showReason = false }: Props = $props();
+  let { actions, showReason = false, readOnly = false }: Props = $props();
 
   type LocalStatus = ActionStatus | "dismissed";
 
@@ -152,6 +154,8 @@
               <Check class="h-3 w-3" />
               {meta.done}
             </span>
+          {:else if readOnly}
+            <span class="text-xs text-surface-400">Action unavailable in the local profile fixture.</span>
           {:else if action.status === "queued"}
             <a href="/skills" class="text-xs text-primary-400 no-underline hover:text-primary-300">Waiting for approval on /skills</a>
           {:else if action.status === "running" || busy[action.id]}

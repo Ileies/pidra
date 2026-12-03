@@ -22,7 +22,7 @@
 	import QuickActions from '#lib/report/QuickActions.svelte';
 	import ReportEntry from '#lib/report/ReportEntry.svelte';
 	import { reportPlayer } from '#lib/report/player.svelte.js';
-	import Play from '@lucide/svelte/icons/play';
+	import PlaybackButton from '#lib/report/PlaybackButton.svelte';
 	import SectionNav from '#lib/report/SectionNav.svelte';
 	import NoReportState from '#lib/report/NoReportState.svelte';
 	import ReportSidebar from '#lib/report/ReportSidebar.svelte';
@@ -35,14 +35,16 @@
 	import { fmtCost, fmtNum } from '#lib/format.js';
 	import { costUsd, PRICING_CONFIGURED, PRICING_HINT } from '#lib/pricing.js';
 	import { toastFormResult } from '#lib/toast.svelte.js';
-	import { offline } from '#lib/offline/state.svelte.js';
+	import { localProfileMode } from '#lib/offline/profile-mode.js';
+	import { markProfileBriefingRead, profileArchive, profileExcerpts } from '#lib/report/profile-reading.js';
 	import type { PageData, ActionData } from './$types';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 
-	$effect(() => toastFormResult(form));
+	const profileOptions = { readOnly: localProfileMode, loadExtractions: localProfileMode ? profileExcerpts : undefined };
+	$effect(() => { if (!localProfileMode) toastFormResult(form); });
 
-	usePlayParam(() => ({ date: data.date, structured: !!data.structured }));
+	if (!localProfileMode) usePlayParam(() => ({ date: data.date, structured: !!data.structured }));
 
 	/**
 	 * `/` lands on the newest mirrored day when today's is not mirrored yet. When a background
@@ -66,6 +68,7 @@
 	// The report surface: the assistant can read this briefing and act on notes, todos, the
 	// calendar or the long-term context, but never edit the report. Reports are final.
 	$effect(() => {
+		if (localProfileMode) return;
 		setPageContext({
 			surface: 'report',
 			route: `/${data.date}`,
@@ -116,36 +119,37 @@
 	const pipeline = usePipelinePoll(() => ({
 		date: data.date,
 		enabled:
-			!data.report && (data.pipelineRun?.status === 'running' || triggering || !!form?.triggered)
+			!localProfileMode && !data.report && (data.pipelineRun?.status === 'running' || triggering || !!form?.triggered)
 	}));
 
-	useReadReceipt(() => ({ date: data.date, enabled: !!data.report && !data.readAt }));
+	useReadReceipt(
+		() => ({ date: data.date, enabled: !!data.report && !data.readAt }),
+		localProfileMode ? markProfileBriefingRead : undefined
+	);
 
 	let articleEl = $state<HTMLElement>();
 </script>
 
 {#snippet statsBar()}
 	{#if data.report}
-		<!-- The link label must not lean on `itemsFiltered`: that is a subtraction over what synthesis
-         was handed, not over what arrived, and reads "0 filtered" on days where plenty was.
-         Hidden from `xl` up: the rail's "Run stats" card says the same. -->
+		<!-- The link label must not lean on `itemsFiltered` (a subtraction over what synthesis was handed). Hidden from `xl` up: the rail says the same. -->
 		<div class="xl:hidden">
 			<StatBar {stats}>
-				<a
-					href="/{data.date}/triage"
-					class="text-xs text-primary-400 no-underline hover:text-primary-300 sm:ml-auto"
-					title="Every mail of this run and where it stopped"
-				>
-					What was left out? →
-				</a>
+				{#if !localProfileMode}
+					<a
+						href="/{data.date}/triage"
+						class="text-xs text-primary-400 no-underline hover:text-primary-300 sm:ml-auto"
+						title="Every mail of this run and where it stopped"
+					>
+						What was left out? →
+					</a>
+				{/if}
 			</StatBar>
 		</div>
 	{/if}
 {/snippet}
 
-<!-- `size="app"`, not `read`: wide enough for the rail beside the article. At `xl` the article is not
-     capped to the prose measure: it fills the left track up to the rail (a fixed width left a gap).
-     Below `xl` there is no grid and no rail. -->
+<!-- `size="app"`, not `read`: wide enough for the rail beside the article; below `xl` there is no grid and no rail. -->
 <Page
 	title={data.date}
 	size="app"
@@ -159,10 +163,11 @@
 			prevDate={data.prevDate}
 			nextDate={data.nextDate}
 			latestDate={data.latestDate}
+			loadArchive={localProfileMode ? profileArchive : undefined}
 		/>
 
 		<!-- Above the "no report" state too: a dead source means the text below is incomplete. -->
-		<IngestWarning failures={data.ingestFailures} date={data.date} />
+		<IngestWarning failures={data.ingestFailures} date={data.date} hideLinks={localProfileMode} />
 
 		{#if todayArrived}
 			<p
@@ -179,29 +184,13 @@
 		{/if}
 
 		{#if data.structured}
-			{#if !(reportPlayer.open && reportPlayer.date === data.date)}
-				<!-- Speaking a chapter the first time costs money and needs the server: disabled offline. -->
-				<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-					<button
-						type="button"
-						disabled={offline.isOffline}
-						onclick={() => reportPlayer.start(data.date)}
-						class="btn btn-lg btn-primary"
-					>
-						<Play class="h-4 w-4 shrink-0" aria-hidden="true" fill="currentColor" />
-						Play this briefing
-					</button>
-					{#if offline.isOffline}
-						<span class="text-xs text-surface-400">Listening needs the connection.</span>
-					{/if}
-				</div>
-			{/if}
+			{#if !localProfileMode}<PlaybackButton date={data.date} />{/if}
 
 			{#if sections.length > 1}
 				<SectionNav {sections} {domains} />
 			{/if}
 
-			<EntryHint />
+			{#if !localProfileMode}<EntryHint />{/if}
 
 			<!-- Section 2 leads at every width: the actionable half. -->
 			{#if personalEntries > 0 || placement.unplaced.length > 0}
@@ -230,6 +219,7 @@
 							date={data.date}
 							{ratings}
 							{onRate}
+							{...profileOptions}
 							entryId="p:{data.structured?.personal.indexOf(group)}:{index}"
 							accent={meta.accent}
 							actions={placement.byEntry.get(entry)}
@@ -241,7 +231,7 @@
 								<h3 class="text-sm font-semibold text-surface-200">
 									Quick actions
 								</h3>
-								<QuickActions actions={placement.unplaced} showReason />
+								<QuickActions actions={placement.unplaced} showReason readOnly={localProfileMode} />
 							</div>
 						{/if}
 					{/snippet}
@@ -257,6 +247,7 @@
 				{ratings}
 				{onRate}
 				failures={data.ingestFailures}
+				{...profileOptions}
 			/>
 
 			{#if data.structured.intel.length > 0}
@@ -281,6 +272,7 @@
 							date={data.date}
 							{ratings}
 							{onRate}
+							{...profileOptions}
 							entryId="i:{data.structured?.intel.indexOf(group)}:{index}"
 						/>
 					{/snippet}
@@ -299,12 +291,12 @@
 						Also noted
 					</h2>
 					{#each data.structured.alsoNoted as entry, index (index)}
-						<ReportEntry {entry} date={data.date} {ratings} {onRate} entryId="a:{index}" />
+						<ReportEntry {entry} date={data.date} {ratings} {onRate} {...profileOptions} entryId="a:{index}" />
 					{/each}
 				</section>
 			{/if}
 
-			{#if reportPlayer.open}
+			{#if !localProfileMode && reportPlayer.open}
 				<!-- Room for the docked player, so the last entry is not read from under it. -->
 				<div class="h-52" aria-hidden="true"></div>
 			{/if}
@@ -312,7 +304,7 @@
 			<!-- No section headings parsed, or the row predates report_json: render the markdown, so prompt
          drift degrades the layout instead of emptying the page. -->
 			<!-- No entries to attach the actions to, so they lead, each with its reason. -->
-			<QuickActions actions={data.actions} showReason />
+			<QuickActions actions={data.actions} showReason readOnly={localProfileMode} />
 			<div class="report-body">
 				{@html data.reportHtml}
 			</div>
@@ -322,6 +314,7 @@
 				pipelineRun={data.pipelineRun}
 				polling={pipeline.polling}
 				liveStatus={pipeline.liveStatus}
+				readOnly={localProfileMode}
 				bind:triggering
 			/>
 		{/if}
@@ -339,7 +332,7 @@
 			sectionTargets={sections}
 			domainTargets={domains}
 			structured={!!data.structured}
+			showTriage={!localProfileMode}
 		/>
 	{/if}
-
 </Page>

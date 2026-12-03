@@ -1,3 +1,4 @@
+import { localProfileMode } from "#lib/offline/profile-mode.js";
 import type { ClientInit, HandleClientError } from "@sveltejs/kit/hooks";
 import { adoptWorkerHint, guardKitFetch, NetError, probe, statusOf } from "#lib/offline/net.js";
 
@@ -8,6 +9,9 @@ import { adoptWorkerHint, guardKitFetch, NetError, probe, statusOf } from "#lib/
  * See `lib/offline/net.ts`.
  */
 export const init: ClientInit = async () => {
+  // The isolated fixture worker serves only stamped anonymous Kit metadata. Let its cached
+  // answer through when offline; fixture data/mutations still use the separately bounded profile transport.
+  if (localProfileMode) return;
   guardKitFetch();
   await adoptWorkerHint();
   void probe();

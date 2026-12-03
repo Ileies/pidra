@@ -26,10 +26,13 @@
   import { navOrigin } from "#lib/navOrigin.svelte.js";
   import { startClient } from "#lib/startClient.js";
 
+  import { localProfileMode } from "#lib/offline/profile-mode.js";
+  import LocalProfileShell from "#lib/offline/LocalProfileShell.svelte";
+
   let { children } = $props();
 
   beforeNavigate(({ from, to, type }) => {
-    if (!from || !to || type === "leave") return;
+    if (localProfileMode || !from || !to || type === "leave") return;
     navOrigin.record({ url: from.url, routeId: from.route.id }, to.url);
   });
 
@@ -56,14 +59,14 @@
   // is background and throttled, and nothing waits for it.
   $effect(() => {
     void page.data;
-    void navBadges.refresh();
+    if (!localProfileMode) void navBadges.refresh();
   });
 
   // Live badges while the app sits open. A push makes the worker pull the snapshot and announce
   // `pidra:mirror-changed`; that and a slow poll (paused while hidden or offline, ticking again on
   // return to the tab) each re-count, so a report arriving mid-read no longer waits for a navigation.
   $effect(() => {
-    if (!loggedIn) return;
+    if (localProfileMode || !loggedIn) return;
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type === "pidra:mirror-changed") void navBadges.refresh({ force: true });
     };
@@ -75,11 +78,11 @@
     };
   });
 
-  $effect(() => startClient(loggedIn));
+  $effect(() => { if (!localProfileMode) startClient(loggedIn); });
 
   // The player outlives route changes, but not the session: logging out ends the audio.
   $effect(() => {
-    if (!loggedIn && reportPlayer.open) reportPlayer.close();
+    if (!localProfileMode && !loggedIn && reportPlayer.open) reportPlayer.close();
   });
 
   // The chat owns the viewport and scrolls inside its own panes; every other page scrolls whole.
@@ -109,6 +112,12 @@
   };
 </script>
 
+{#if localProfileMode && page.route.id === "/login" && page.data.fixtureSignIn === true}
+  {@render children?.()}
+  <Toast />
+{:else if localProfileMode}
+  <LocalProfileShell {children} />
+{:else}
 <!-- Navbar lives here, above the swapped-out page, so navigating never unmounts the header. -->
 <div {@attach publishHeaderHeight} class="flex flex-col {fullHeight ? 'h-dvh' : 'min-h-dvh'}">
   <!-- Only a server load is worth a bar: a mirrored page renders from IndexedDB in milliseconds,
@@ -159,3 +168,4 @@
 <!-- Every global key binding lives in one component, which is how the Ctrl+K collision between
      search and the assistant stays settled rather than re-emerging. -->
 <Shortcuts onOpenSearch={() => (searchOpen = true)} onToggleAssistant={() => assistant.toggle()} />
+{/if}

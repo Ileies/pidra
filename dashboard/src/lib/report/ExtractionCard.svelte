@@ -4,6 +4,7 @@
    * (`compact`), so the two show the same thing. `web_news` items (news desks) render differently:
    * links instead of sender/body. The raw mail body is online-only (`GET /api/extractions/[id]/raw`).
    */
+  import { online } from "svelte/reactivity/window";
   import Badge from "#lib/components/Badge.svelte";
   import Spinner from "#lib/components/Spinner.svelte";
   import { fmtDateTime } from "#lib/format.js";
@@ -16,9 +17,10 @@
     item: ExtractionItem;
     /** Compact form for the inline expansion: no raw email, tighter padding. */
     compact?: boolean;
+    loadRaw?: (id: string, signal: AbortSignal) => Promise<string | null>;
   }
 
-  let { item, compact = false }: Props = $props();
+  let { item, compact = false, loadRaw }: Props = $props();
 
   const NOVELTY_TONE = {
     new: "success",
@@ -44,18 +46,35 @@
   let body = $state<string | null>(null);
   let fetching = $state(false);
   let fetchError = $state<string | null>(null);
+  let pending: AbortController | undefined;
+
+  $effect(() => {
+    void item.id;
+    body = null;
+    fetching = false;
+    fetchError = null;
+    return () => pending?.abort();
+  });
 
   async function fetchBody() {
+    pending?.abort();
+    const request = new AbortController();
+    pending = request;
     fetching = true;
     fetchError = null;
     try {
-      const res = await netJson<{ rawContent: string | null }>(`/api/extractions/${encodeURIComponent(item.id)}/raw`);
-      if (res.rawContent) body = res.rawContent;
+      const content = loadRaw
+        ? await loadRaw(item.id, request.signal)
+        : (await netJson<{ rawContent: string | null }>(
+          `/api/extractions/${encodeURIComponent(item.id)}/raw`, { signal: request.signal },
+        )).rawContent;
+      if (request.signal.aborted) return;
+      if (content) body = content;
       else fetchError = "No stored content for this item.";
     } catch (e) {
-      fetchError = e instanceof Error ? e.message : "Could not fetch the contents.";
+      if (!request.signal.aborted) fetchError = e instanceof Error ? e.message : "Could not fetch the contents.";
     } finally {
-      fetching = false;
+      if (!request.signal.aborted) fetching = false;
     }
   }
 </script>
@@ -168,13 +187,13 @@
           <button
             type="button"
             class="btn btn-sm btn-solid"
-            disabled={fetching || offline.isOffline}
+            disabled={fetching || (loadRaw ? online.current === false : offline.isOffline)}
             onclick={fetchBody}
           >
             {#if fetching}<Spinner label="Fetching" />{/if}
             {fetching ? "Fetching…" : "Fetch contents"}
           </button>
-          {#if offline.isOffline}
+          {#if loadRaw ? online.current === false : offline.isOffline}
             <span class="text-xs text-surface-400">Needs the connection.</span>
           {:else if fetchError}
             <span class="text-xs text-error-400">{fetchError}</span>

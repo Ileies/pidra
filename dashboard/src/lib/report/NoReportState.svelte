@@ -10,6 +10,7 @@
   import Spinner from "#lib/components/Spinner.svelte";
   import { fmtDate } from "#lib/format.js";
   import { offline } from "#lib/offline/state.svelte.js";
+  import { useProfilePipelineStatus } from "./useProfilePipelineStatus.svelte.js";
   import type { StepAttempt } from "#lib/pipeline.js";
 
   interface Props {
@@ -23,19 +24,25 @@
     polling: boolean;
     liveStatus: string | null;
     triggering: boolean;
+    readOnly?: boolean;
   }
 
-  let { date, pipelineRun, polling, liveStatus, triggering = $bindable() }: Props = $props();
+  let { date, pipelineRun, polling, liveStatus, triggering = $bindable(), readOnly = false }: Props = $props();
+  const scoped = useProfilePipelineStatus(() => readOnly ? date : null);
+  const stagedRun = $derived(scoped.result?.run);
 </script>
 
 <div class="flex flex-col items-center gap-5 pt-10 text-center text-surface-300">
-  {#if polling || pipelineRun?.status === "running"}
+  {#if readOnly && scoped.result?.hasReport}
+    <p role="status">The briefing is ready. Updating this device’s copy.</p>
+  {:else if readOnly && stagedRun?.status === "failed"}
+    <p role="status">The briefing could not be generated.</p>
+  {:else if polling || (readOnly ? stagedRun?.status : pipelineRun?.status) === "running"}
     <p class="text-primary-400 text-sm inline-flex items-center gap-2">
       <Spinner label="Pipeline running" />
-      The pipeline is running{liveStatus && liveStatus !== "running" ? ` (${liveStatus})` : ""}. This page
-      updates itself.
+      The pipeline is running{liveStatus && liveStatus !== "running" ? ` (${liveStatus})` : ""}.{!readOnly ? " This page updates itself." : ""}
     </p>
-  {:else if pipelineRun?.status === "failed"}
+  {:else if !readOnly && pipelineRun?.status === "failed"}
     <ErrorCard step={pipelineRun.failedStep} durationMs={pipelineRun.durationMs} attempts={pipelineRun.stepErrors} />
   {:else}
     <p>No report for {fmtDate(date)}.</p>
@@ -43,11 +50,13 @@
 
   <!-- A run that failed or produced nothing is exactly when the reader wants to know what did
        arrive, so the link is here too and not only on the stats bar. -->
-  <a href="/{date}/triage" class="text-xs text-primary-400 no-underline hover:text-primary-300">
-    See what was ingested on this day →
-  </a>
+  {#if !readOnly}
+    <a href="/{date}/triage" class="text-xs text-primary-400 no-underline hover:text-primary-300">
+      See what was ingested on this day →
+    </a>
+  {/if}
 
-  {#if !triggering && !polling && pipelineRun?.status !== "running"}
+  {#if !readOnly && !triggering && !polling && pipelineRun?.status !== "running"}
     <form
       method="POST"
       action="?/runPipeline"

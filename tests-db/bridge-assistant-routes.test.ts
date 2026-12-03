@@ -2,7 +2,7 @@
 // deepen, report audio, context corrections and the skill switches. The model turn, the pipeline
 // run, TTS and the skill gate are stubbed (fixtures/bridge.ts); stores and SQL are real.
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { useTestDatabase } from "./fixtures/database";
+import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
 import { AudioError, calls, loadBridge, resetStubs, stub } from "./fixtures/bridge";
 
 const database = await useTestDatabase();
@@ -123,7 +123,7 @@ describe("report audio", () => {
   test("the manifest needs a calendar date", async () => {
     expect((await call("/api/report-audio/yesterday")).status).toBe(400);
     expect(await (await call("/api/report-audio/2026-10-05")).json()).toEqual({ voice: "cedar", chapters: [] });
-    expect(calls).toEqual([["audioManifest", ["2026-10-05"]]]);
+    expect(calls).toEqual([["audioManifest", [BRIDGE_OWNER_ID, "2026-10-05"]]]);
   });
 
   test("a chapter is spoken only for a valid date and a 16-hex key, and comes back as private mp3", async () => {

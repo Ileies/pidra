@@ -1,6 +1,7 @@
-import { integer, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { index, integer, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { createdAt, dateStr, jsonb, pk, timestamptz, updatedAt } from "./columns";
+import { ownerId } from "./tenancy";
 
 /** One mail behind a question: what the dashboard shows as "about" and what contact learning reads. */
 export interface QuestionSource {
@@ -25,6 +26,7 @@ export interface QuestionRevision {
  * `history`. Only `src/questions/store.ts` and `apply-plan.ts` write it.
  */
 export const questions = pgTable("questions", {
+  userId: ownerId(),
   id: pk(),
   kind: text("kind").notNull(), // item | review | chat (asked by the assistant mid-conversation) | context (src/questions/discover.ts)
   question: text("question").notNull(),
@@ -51,7 +53,7 @@ export const questions = pgTable("questions", {
   answerConversationId: uuid("answer_conversation_id"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-});
+}, (t) => [index("questions_user_id_idx").on(t.userId)]);
 
 /**
  * Append-only outcome log for `questions`: one row per thing that happened to one, with its reason,
@@ -59,6 +61,7 @@ export const questions = pgTable("questions", {
  * the `questions` change it explains, by `src/questions/store.ts` and `apply-plan.ts` (via `events.ts`).
  */
 export const questionEvents = pgTable("question_events", {
+  userId: ownerId(),
   id: pk(),
   questionId: uuid("question_id")
     .notNull()
@@ -69,4 +72,4 @@ export const questionEvents = pgTable("question_events", {
   /** Extra context an event needs, e.g. `{"merged_into": "<id>"}` on a merge. Never another table's data. */
   detail: jsonb("detail"),
   createdAt: createdAt(),
-});
+}, (t) => [index("question_events_user_id_idx").on(t.userId)]);

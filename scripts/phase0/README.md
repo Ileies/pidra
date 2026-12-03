@@ -1,0 +1,37 @@
+# Multi-user Phase 0: evidence and decisions
+
+Companion to `docs/plans/MULTI_USER_PLAN.md`. These are experiments and planning tools only. They do not change production behavior, run migrations, enroll users or enable the public feed.
+
+## Confirmed on 2026-12-02
+
+- Closed beta for **100 people**. Size the actual beta and its acceptance tests for 100, not 10.
+- Only a new article acquired from a genuinely public source without tenant inputs, and a neutral analysis of that article, may be deduplicated and shared. Personal discovery inputs, account/source configurations, preferences, reading history, exclusions, verdicts and rankings remain private. Private-source URL matches alone are not authorization to share. Source rights remain a separate check.
+- No historical reports or analyses in the shared feed. Start with new neutral outputs after the update. Current desk artifacts are not neutral by name: all receive reader report history; talk/serendipity additionally consume reader preferences. No historical sharing or reprocessing was done.
+
+## What was proven
+
+`bun run test:db tests-db/tenant-rls-spike.test.ts tests-db/phase0-cost.test.ts` creates a disposable local Postgres database. No production credential is used. The policy experiment uses both actual drivers, a dedicated non-owner role with no RLS bypass, a pool of one to force backend reuse across users/rollback and a pool of two to exercise concurrent transactions. It also queues 100 synthetic readers on that bounded pool. Only the authenticated reader sees their own rows plus the shared fixture; an absent scope fails closed. PostgreSQL may leave an empty custom setting on a reused connection, so the policy tests `NULLIF(current_setting('app.user_id', true), '')`.
+
+Confirmed for local Phase 1: scope each **short database unit of work** to one explicit verified user with `set_config(..., true)`, using that same transaction handle throughout. Release it before external calls. A multi-hour network job does not need a connection pinned or a transaction held open throughout. This experiment does not make the application multi-tenant, authenticate a caller, establish trust in arbitrary SQL clients, test the scheduler, or prove isolation in real routes/caches.
+
+## Aggregate current costs without reading messages
+
+For an **explicitly authorized**, already-configured read-only connection, `psql -XAtq -v ON_ERROR_STOP=1 -f scripts/phase0/usage-30d.sql` prints a single JSON object. Set the session to read-only with `PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10000'` and direct the output to a private local file. Do not copy the existing service environment, a database URL with credentials, or raw logs into the project. This script neither connects automatically nor collects account settings. It selects only static aggregate categories and numeric counters; the raw span name can contain a mailbox address and is never emitted.
+
+`bun run scripts/phase0/cost.ts <aggregate.json> <USD/input MTok> <USD/output MTok> <USD/1k Brave requests>` is offline. Supply effective prices explicitly. It reports (a) tracked cost per attempted run and (b) cost per delivered report date including failed and rerun attempts, preserving trace gaps.
+
+Previous 30 **complete UTC report dates** are included, even on days when nothing ran. Trace counters are self-values and summed once; older daily report totals omit extraction. TTS is estimated in `pipeline_runs.audio_cost_usd`, not a cost column in `report_audio`. Brave’s all-surface UTC reservation counter is a cross-check, not an additional charge. Mixed newsletter/personal Phase 2 extraction cannot be retrospectively split by reader; possible neutral desk work is not evidence that any historical data can be shared. Missing usage, cache discounts, model mix, Jev, on-demand/weekly work and hosting prevent using this estimate as an invoice, total cost, or price floor without reconciliation.
+
+## Capacity / provider checks (2026-12-02)
+
+- Search scenario, **not an approved configuration**: current `src/news/config.ts` budgets 6 beat + 4 field searches, and `src/search/slots.ts` executes at most two slots. If these all remain per reader and the other four desk budgets are performed neutrally once for one country/city group: `100 × (6 + 4 + 2) + (6 + 5 + 3 + 3) = 1,217` searches/day before retries/on-demand calls. At 30 days: 36,510 requests. Today's hard limit in code is 30/UTC day. Different neutral-fetch designs, locales, or reuse rates change the model.
+- [Brave's public Search offering](https://brave.com/search/api/) lists USD 5/1,000 requests and 50 queries/second: USD 182.55 gross at the above 30-day volume before credits and without custom rights. The FAQ identifies durable storage as a custom-plan feature, and the [standard terms](https://api-dashboard.search.brave.com/terms-of-service) restrict retention and redistribution of results. Validate the actual agreement and source rights before retaining/reusing results; approved public RSS or publisher content fetched independently is a distinct source. No contacting Brave, purchasing or changing quotas was done.
+- [Google's OAuth app state](https://developers.google.com/identity/protocols/oauth2/production-readiness/overview) limits external Testing to 100 allowlisted users. For Calendar/Tasks, [refresh tokens in Testing](https://developers.google.com/identity/protocols/oauth2#expiration) expire in seven days. Internal support/test accounts reduce headroom within that project. Verification or deferring Google integration is a real beta decision, not a way to increase the cohort via additional projects.
+- [OpenAI's documented limits](https://developers.openai.com/api/docs/guides/rate-limits) are organization-, project-, and model-specific. Confirm the effective RPM/TPM and spend limits separately; do not infer them from public tiers or credentials. Existing code requires Flex: no silent paid fallback.
+- The current Drizzle schema has 39 tables, not the earlier inventory of 40. New `note_loads` and `run_candidates` are reader-private; the former entity tables were removed. Neither resurrect the removed tables nor omit the newer ones from isolation. The newer operations guide describes direct password-authenticated development access and a peer-authenticated service on its local socket, rather than the old plan’s blanket trust/superuser assumption. Confirm deployment roles and schema separately only with approval.
+
+## Handoff to local Phase 1
+
+An explicitly approved read-only aggregate over 30 completed UTC days on the service was calculated and reported separately. It establishes a scheduled single-owner baseline, not a representative beta account or an invoice. No owner usage, account coordinates or keys are stored in the repository. Proposed retail pricing and limits remain separate from internal spend measurements; no billing was implemented or activated.
+
+Only local Phase 1 was authorized in parallel, with synthetic fixtures, short per-account database operations, no access to live data and no rollout. All report text stays in the owner's database on the server; no external persistent cache or storage is part of the design. Old prompt overrides remain private and the shared feed stays off until rights and provider rules have been cleared. The production gate still needs verified capacity, approved source rights, further product decisions and explicit deployment approval.

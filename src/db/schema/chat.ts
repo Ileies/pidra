@@ -1,7 +1,9 @@
-import { pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { index, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { createdAt, jsonb, pk, updatedAt } from "./columns";
+import { ownerId } from "./tenancy";
 
 export const chatConversations = pgTable("chat_conversations", {
+  userId: ownerId(),
   id: pk(),
   title: text("title"),
   /** The surface the conversation started on - for grouping and labelling in /chat. */
@@ -9,7 +11,7 @@ export const chatConversations = pgTable("chat_conversations", {
   origin: text("origin"), // widget | page
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-});
+}, (t) => [index("chat_conversations_user_id_idx").on(t.userId)]);
 
 /** What the assistant was looking at when a turn was taken, snapshotted per message because the user navigates mid-conversation. */
 export interface PageContextSnapshot {
@@ -28,6 +30,7 @@ export interface ChatToolCall {
 }
 
 export const chatMessages = pgTable("chat_messages", {
+  userId: ownerId(),
   id: pk(),
   conversationId: uuid("conversation_id").notNull().references(() => chatConversations.id, { onDelete: "cascade" }),
   role: text("role").notNull(), // user | assistant
@@ -37,4 +40,4 @@ export const chatMessages = pgTable("chat_messages", {
   /** The page the turn was taken on, as sent by the client and validated server-side. */
   pageContext: jsonb("page_context").$type<PageContextSnapshot>(),
   createdAt: createdAt(),
-});
+}, (t) => [index("chat_messages_user_id_idx").on(t.userId)]);

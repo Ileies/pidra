@@ -1,11 +1,20 @@
-import { jsonb, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { index, jsonb, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { createdAt, dateStr, pk, timestamptz } from "./columns";
+import { ownerId } from "./tenancy";
 import { skillExecutions } from "./config";
 import { chatConversations } from "./chat";
 
-/** The mutable working layer: standing instructions plus what Phase 6 writes. Edited in place with the prior state appended to `noteRevisions`; deletes are soft. Only `src/notes/store.ts` writes it. */
+/**
+ * The mutable working layer: standing instructions and Phase 6 output. Changes append the prior
+ * state to `noteRevisions`; deletes are soft.
+ *
+ * The Drizzle-export bootstrap fixture intentionally models legacy nullable owners and keys. In a
+ * migrated database, 0012 makes `(user_id, id)` the note identity and rekeys the associations below.
+ * Scoped stores must compare both columns; this metadata is not the migrated conflict contract.
+ */
 export const notes = pgTable("notes", {
+  userId: ownerId(),
   id: pk(),
   content: text("content").notNull(),
   scope: text("scope").notNull(), // global | intel | personal | contact | search
@@ -26,10 +35,11 @@ export const notes = pgTable("notes", {
   appliesTo: jsonb("applies_to").$type<{ senders?: string[]; entities?: string[]; keywords?: string[] }>(),
   /** First day the note is live; pairs with `expiresAt`. Null means live from creation. */
   activeFrom: dateStr("active_from"),
-});
+}, (t) => [index("notes_user_id_idx").on(t.userId)]);
 
 /** Append-only history for `notes`, holding the state *before* each change. */
 export const noteRevisions = pgTable("note_revisions", {
+  userId: ownerId(),
   id: pk(),
   noteId: uuid("note_id").notNull().references(() => notes.id, { onDelete: "cascade" }),
   operation: text("operation").notNull(), // update | delete | restore
@@ -44,11 +54,13 @@ export const noteRevisions = pgTable("note_revisions", {
   skillExecutionId: uuid("skill_execution_id").references(() => skillExecutions.id, { onDelete: "set null" }),
   conversationId: uuid("conversation_id").references(() => chatConversations.id, { onDelete: "set null" }),
   createdAt: createdAt(),
-});
+}, (t) => [index("note_revisions_user_id_idx").on(t.userId)]);
 
-/** One row per note, step and run day it went into a model call or search; a rerun of a day upserts the same row. Only `src/notes/loads.ts` writes it. */
+/** One row per owned note, step and run day. The migrated key includes user_id (0012);
+ * the bootstrap fixture below still models the legacy primary key. */
 export const noteLoads = pgTable("note_loads", {
+  userId: ownerId(),
   noteId: uuid("note_id").notNull().references(() => notes.id, { onDelete: "cascade" }),
   step: text("step").notNull(), // NoteStep in src/notes/select.ts
   runDate: dateStr("run_date").notNull(),
-}, (t) => [primaryKey({ columns: [t.noteId, t.step, t.runDate] })]);
+}, (t) => [index("note_loads_user_id_idx").on(t.userId), primaryKey({ columns: [t.noteId, t.step, t.runDate] })]);

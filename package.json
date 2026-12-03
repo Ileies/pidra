@@ -7,6 +7,8 @@
   "scripts": {
     "check": "bun run scripts/check.ts",
     "check:quick": "bun run scripts/check.ts --quick",
+    "check:tenant-readiness": "bun run scripts/check-tenant-scope.ts --require-all-scoped",
+    "db:rehearse-tenant": "bun --no-env-file scripts/migrations/rehearse.ts",
     "test": "bun test ./tests",
     "test:db": "bun run scripts/check-db-tests.ts",
     "dev": "bun run src/index.ts",

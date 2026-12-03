@@ -5,7 +5,7 @@
  * suite) instead of the sum. `--quick` / `-q` and `--verbose` / `-v` are forwarded to the
  * dashboard check; see `scripts/lib/check-runner.ts` for the output rules. `bun run deploy` and
  * the `commit` skill require the full run, not `--quick`. Steps: root tsc, check-skill-writes,
- * check-route-surfaces, check-openai-rules, check-file-size, unit tests (`tests/`), db tests
+ * check-route-surfaces, check-tenant-scope, check-openai-rules, check-file-size, unit tests (`tests/`), db tests
  * (`tests-db/` against a throwaway local Postgres, `scripts/check-db-tests.ts`), then
  * `dashboard/scripts/check.ts`.
  */
@@ -28,6 +28,7 @@ async function dashboard(): Promise<boolean> {
 const results = await Promise.all([
   step("tsc", () => q($`tsc --noEmit`)),
   step("skill-writes", () => q($`bun run scripts/check-skill-writes.ts`)),
+  step("tenant-scope", () => q($`bun run scripts/check-tenant-scope.ts`)),
   step("route-surfaces", () => q($`bun run scripts/check-route-surfaces.ts`)),
   step("openai-rules", () => q($`bun run scripts/check-openai-rules.ts`)),
   step("file-size", () => q($`bun run scripts/check-file-size.ts`)),

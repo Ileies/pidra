@@ -36,18 +36,29 @@ try {
   // DATABASE_URL is set to the local maintenance database too, so a module that imports `src/db`
   // before `useTestDatabase()` runs can only ever reach this instance, never the `.env` one.
   const env = { ...process.env, PIDRA_TEST_DATABASE_URL: pg.adminUrl, DATABASE_URL: pg.adminUrl };
-  const runs = await Promise.all(
-    files.map(async (file) => {
-      const proc = Bun.spawn([process.execPath, "test", `./${file.replace(/^\.\//, "")}`, ...passthrough], { env, stdout: "pipe", stderr: "pipe" });
-      children.add(proc);
-      const watchdog = setTimeout(() => proc.kill("SIGKILL"), FILE_TIMEOUT_MS);
-      const [out, err, exit] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-      clearTimeout(watchdog);
-      children.delete(proc);
-      const timedOut = proc.signalCode === "SIGKILL" ? `\n(killed: ${file} had not finished after ${FILE_TIMEOUT_MS / 1000} s)` : "";
-      return { file, exit, text: `${out}${err}`.trimEnd() + timedOut };
-    }),
-  );
+  async function runFile(file: string) {
+    const proc = Bun.spawn([process.execPath, "test", `./${file.replace(/^\.\//, "")}`, ...passthrough], { env, stdout: "pipe", stderr: "pipe" });
+    children.add(proc);
+    const watchdog = setTimeout(() => proc.kill("SIGKILL"), FILE_TIMEOUT_MS);
+    const [out, err, exit] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    clearTimeout(watchdog);
+    children.delete(proc);
+    const timedOut = proc.signalCode === "SIGKILL" ? `\n(killed: ${file} had not finished after ${FILE_TIMEOUT_MS / 1000} s)` : "";
+    return { file, exit, text: `${out}${err}`.trimEnd() + timedOut };
+  }
+
+  // Limit processes, not individual test concurrency. Each file owns several database pools;
+  // launching every file at once can fill the throwaway cluster before the non-superuser tests.
+  const runs: Awaited<ReturnType<typeof runFile>>[] = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(files.length, 12) }, async () => {
+    for (;;) {
+      const index = next++;
+      const file = files[index];
+      if (file === undefined) return;
+      runs[index] = await runFile(file);
+    }
+  }));
 
   const count = (re: RegExp) => runs.reduce((sum, r) => sum + Number(r.text.match(re)?.[1] ?? 0), 0);
   for (const run of runs.filter((r) => r.exit !== 0)) console.error(`\n=== ${run.file} ===\n${run.text}`);

@@ -102,6 +102,26 @@ describe("the cap of 30", () => {
 });
 
 describe("two processes sharing the quota", () => {
+  test("100 synthetic search opportunities share one fresh UTC day's 30 requests", async () => {
+    expect(await calls(TODAY)).toBeNull();
+
+    const outcomes: PromiseSettledResult<Awaited<ReturnType<typeof first.braveSearch>>>[] = [];
+    const concurrency = 4;
+    for (let start = 0; start < 100; start += concurrency) {
+      outcomes.push(...await Promise.allSettled(Array.from({ length: concurrency }, (_, offset) => {
+        const opportunity = start + offset;
+        return (opportunity % 2 === 0 ? first : second).braveSearch(`synthetic-${opportunity}`);
+      })));
+    }
+
+    expect(outcomes.filter((outcome) => outcome.status === "fulfilled")).toHaveLength(30);
+    const refused = outcomes.filter((outcome) => outcome.status === "rejected");
+    expect(refused).toHaveLength(70);
+    for (const outcome of refused) expect(outcome.reason.message).toBe("Brave Search daily limit of 30 requests reached");
+    expect(fetched).toBe(30);
+    expect(await calls(TODAY)).toBe(30);
+  });
+
   test("racing for the last calls, exactly the remaining number get through", async () => {
     await setCalls(TODAY, 20);
     const attempts = Array.from({ length: 20 }, (_, i) => (i % 2 ? first : second).braveSearch(`q${i}`).then(() => "ok", () => "refused"));

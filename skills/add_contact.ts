@@ -1,5 +1,6 @@
 import type { Skill } from "../src/skills/loader";
 import { addContact } from "../src/context/corrections";
+import { ownerUserId } from "../src/db/owner";
 
 const skill: Skill = {
   name: "add_contact",
@@ -17,7 +18,7 @@ const skill: Skill = {
     rationale: { type: "string", required: false, description: "Why it is added, from what the user said" },
   },
   execute: async (params, ctx) => {
-    const result = await addContact({
+    const result = await addContact(ownerUserId(), {
       identifier: String(params.identifier ?? ""),
       name: params.name ? String(params.name) : null,
       relationship: params.relationship ? String(params.relationship) : null,

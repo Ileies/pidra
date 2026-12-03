@@ -1,6 +1,8 @@
-import { db, contacts, contextCorrections, dailyReports } from "../db";
+import { contacts, contextCorrections, dailyReports } from "../db/schema";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
 import { and, desc, eq, gte, lte, sql as drizzleSql, type SQL } from "drizzle-orm";
-import { loadLongTermContext } from "../pipeline/long-term-context";
+import { loadTenantLongTermContext } from "../pipeline/long-term-context";
 
 /**
  * Read side of the context revision loop: what the assistant looks at before proposing a correction
@@ -74,7 +76,7 @@ export interface SearchOptions {
   includeRemoved?: boolean;
 }
 
-export async function searchContext(query: string, kind?: string, opts: SearchOptions = {}): Promise<ContextHit[]> {
+export async function searchContext(user: TenantId, query: string, kind?: string, opts: SearchOptions = {}): Promise<ContextHit[]> {
   const raw = query.trim().toLowerCase();
   if (!raw) return [];
 
@@ -90,17 +92,20 @@ export async function searchContext(query: string, kind?: string, opts: SearchOp
 
   // A bare "all" skips the document (`documentOutline` lists its headings).
   if (want("document") && !listAll) {
-    const ctx = await loadLongTermContext();
+    const ctx = await loadTenantLongTermContext(user);
     // Both halves joined: the split is a daily-prompt concern.
     hits.push(...searchDocument([ctx.personalSections, ctx.intelSections].filter(Boolean).join("\n\n"), tokens, perKind, excerptChars));
   }
 
   if (want("contact")) {
-    const rows = await db
+    const rows = await withPipelineUser(user, (tx) => tx
       .select({ identifier: contacts.identifier, name: contacts.name, relationship: contacts.relationship, priority: contacts.priority, locked: contacts.locked, removedAt: contacts.removedAt })
       .from(contacts)
-      .where(drizzleSql`${opts.includeRemoved ? drizzleSql`true` : drizzleSql`${contacts.removedAt} IS NULL`} AND ${matchAllTokens([drizzleSql`${contacts.identifier}`, drizzleSql`${contacts.name}`, drizzleSql`${contacts.relationship}`], tokens)}`)
-      .limit(perKind);
+      .where(and(
+        eq(contacts.userId, user),
+        drizzleSql`${opts.includeRemoved ? drizzleSql`true` : drizzleSql`${contacts.removedAt} IS NULL`} AND ${matchAllTokens([drizzleSql`${contacts.identifier}`, drizzleSql`${contacts.name}`, drizzleSql`${contacts.relationship}`], tokens)}`,
+      ))
+      .limit(perKind));
     hits.push(...rows.map((r) => ({
       kind: "contact" as const,
       key: r.identifier,
@@ -109,12 +114,15 @@ export async function searchContext(query: string, kind?: string, opts: SearchOp
   }
 
   if (want("correction")) {
-    const rows = await db
+    const rows = await withPipelineUser(user, (tx) => tx
       .select()
       .from(contextCorrections)
-      .where(drizzleSql`${contextCorrections.status} = 'active' AND ${matchAllTokens([drizzleSql`${contextCorrections.statement}`, drizzleSql`${contextCorrections.targetKey}`], tokens)}`)
+      .where(and(
+        eq(contextCorrections.userId, user),
+        drizzleSql`${contextCorrections.status} = 'active' AND ${matchAllTokens([drizzleSql`${contextCorrections.statement}`, drizzleSql`${contextCorrections.targetKey}`], tokens)}`,
+      ))
       .orderBy(desc(contextCorrections.createdAt))
-      .limit(perKind);
+      .limit(perKind));
     hits.push(...rows.map((r) => ({
       kind: "correction" as const,
       key: `${r.id} (${r.targetKind}:${r.targetKey})`,
@@ -135,22 +143,23 @@ const MAX_REPORT_HITS = 5;
 
 /** Past briefings containing every word of the query, newest first, each with a window around the first hit. */
 export async function searchReports(
+  user: TenantId,
   query: string,
   options: { from?: string; to?: string; limit?: number } = {},
 ): Promise<ReportHit[]> {
   const tokens = tokenize(query);
   if (tokens.length === 0) return [];
 
-  const conditions = [matchAllTokens([drizzleSql`${dailyReports.fullReport}`], tokens)];
+  const conditions = [eq(dailyReports.userId, user), matchAllTokens([drizzleSql`${dailyReports.fullReport}`], tokens)];
   if (options.from) conditions.push(gte(dailyReports.reportDate, options.from));
   if (options.to) conditions.push(lte(dailyReports.reportDate, options.to));
 
-  const rows = await db
+  const rows = await withPipelineUser(user, (tx) => tx
     .select({ date: dailyReports.reportDate, text: dailyReports.fullReport })
     .from(dailyReports)
     .where(and(...conditions))
     .orderBy(desc(dailyReports.reportDate))
-    .limit(options.limit ?? MAX_REPORT_HITS);
+    .limit(options.limit ?? MAX_REPORT_HITS));
 
   return rows.map((r) => {
     const text = r.text ?? "";
@@ -161,8 +170,8 @@ export async function searchReports(
 }
 
 /** The document's heading list, so the chat can name a real `target_key` for a document correction. */
-export async function documentOutline(): Promise<string[]> {
-  const ctx = await loadLongTermContext();
+export async function documentOutline(user: TenantId): Promise<string[]> {
+  const ctx = await loadTenantLongTermContext(user);
   return [ctx.personalSections, ctx.intelSections]
     .filter(Boolean)
     .join("\n")

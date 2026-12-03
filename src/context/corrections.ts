@@ -1,5 +1,5 @@
 import { HttpError } from "../util/errors";
-import { db, contextCorrections, contacts } from "../db";
+import { contextCorrections, contacts } from "../db/schema";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
@@ -76,29 +76,31 @@ const ROW_KINDS = {
   contact: {
     mergeable: ["name", "relationship", "priority", "contextNotes"],
 
-    async merge(key: string, candidate: Fields, remove: boolean): Promise<MergeResult> {
-      const [row] = await db.select().from(contacts).where(eq(contacts.identifier, key)).limit(1);
+    merge: (user: TenantId, key: string, candidate: Fields, remove: boolean): Promise<MergeResult> => withPipelineUser(user, async (tx) => {
+      const mine = and(eq(contacts.userId, user), eq(contacts.identifier, key));
+      const [row] = await tx.select().from(contacts).where(mine).limit(1);
       if (!row) throw new CorrectionError(`no contact with identifier "${key}"`);
       if (remove) {
         if (row.removedAt) throw new CorrectionError(`contact ${key} is already removed`);
-        await db.update(contacts).set({ removedAt: sql`now()`, locked: true, updatedAt: sql`now()` }).where(eq(contacts.identifier, key));
+        await tx.update(contacts).set({ removedAt: sql`now()`, locked: true, updatedAt: sql`now()` }).where(mine);
         return { previousState: row as Fields, applied: `removed contact ${key} (the row is kept, locked, and comes back if this correction is reverted)` };
       }
       if (row.removedAt) throw new CorrectionError(`contact ${key} was removed; revert that removal before editing it`);
       const patch = diffFromRow(candidate, row as Fields);
       const none = noChange("contact", patch);
       if (none) return none;
-      await db.update(contacts).set({ ...patch, locked: true, updatedAt: sql`now()` }).where(eq(contacts.identifier, key));
+      await tx.update(contacts).set({ ...patch, locked: true, updatedAt: sql`now()` }).where(mine);
       return { previousState: row as Fields, applied: `updated contact ${key}: ${Object.keys(patch).join(", ")} (row locked against re-seed)` };
-    },
+    }),
 
-    async restore(prev: Fields, key: string): Promise<string> {
+    restore: (user: TenantId, prev: Fields, key: string): Promise<string> => withPipelineUser(user, async (tx) => {
+      const mine = and(eq(contacts.userId, user), eq(contacts.identifier, key));
       if (prev.__created === true) {
         // Added by `addContact`: there is no earlier row to restore, so it is taken out of use again.
-        await db.update(contacts).set({ removedAt: sql`now()`, updatedAt: sql`now()` }).where(eq(contacts.identifier, key));
+        await tx.update(contacts).set({ removedAt: sql`now()`, updatedAt: sql`now()` }).where(mine);
         return `, contact ${key} removed again`;
       }
-      await db
+      await tx
         .update(contacts)
         .set({
           name: (prev.name as string) ?? null,
@@ -109,17 +111,17 @@ const ROW_KINDS = {
           locked: (prev.locked as boolean) ?? false,
           updatedAt: sql`now()`,
         })
-        .where(eq(contacts.identifier, key));
+        .where(mine);
       return `, contact ${key} restored`;
-    },
+    }),
   },
 
 };
 
 type RowKind = keyof typeof ROW_KINDS;
 
-const insertCorrection = async (values: typeof contextCorrections.$inferInsert): Promise<string> => {
-  const [row] = await db.insert(contextCorrections).values(values).returning({ id: contextCorrections.id });
+const insertCorrection = async (user: TenantId, values: Omit<typeof contextCorrections.$inferInsert, "userId">): Promise<string> => {
+  const [row] = await withPipelineUser(user, (tx) => tx.insert(contextCorrections).values({ ...values, userId: user }).returning({ id: contextCorrections.id }));
   return row.id;
 };
 
@@ -133,14 +135,8 @@ const correctionColumns = {
   createdAt: contextCorrections.createdAt,
 };
 
-export async function listActiveCorrections(): Promise<ActiveCorrection[]> {
-  return db.select(correctionColumns).from(contextCorrections)
-    .where(eq(contextCorrections.status, "active"))
-    .orderBy(desc(contextCorrections.createdAt));
-}
-
 /** The correction layer is private even when two users edit the same document section or contact. */
-export async function listTenantActiveCorrections(user: TenantId): Promise<ActiveCorrection[]> {
+export async function listActiveCorrections(user: TenantId): Promise<ActiveCorrection[]> {
   return withPipelineUser(user, (tx) => tx.select(correctionColumns).from(contextCorrections)
     .where(and(eq(contextCorrections.userId, user), eq(contextCorrections.status, "active")))
     .orderBy(desc(contextCorrections.createdAt)));
@@ -148,7 +144,7 @@ export async function listTenantActiveCorrections(user: TenantId): Promise<Activ
 
 export { formatForPrompt } from "./correction-prompt";
 
-export async function recordCorrection(input: CorrectionInput): Promise<{ id: string; applied: string }> {
+export async function recordCorrection(user: TenantId, input: CorrectionInput): Promise<{ id: string; applied: string }> {
   const statement = input.statement.trim();
   if (!statement) throw new CorrectionError("statement is required");
   if (!TARGET_KINDS.includes(input.targetKind)) {
@@ -165,12 +161,12 @@ export async function recordCorrection(input: CorrectionInput): Promise<{ id: st
   let applied = "recorded as a correction over the harvested context";
 
   if (input.targetKind === "contact") {
-    const merge = await mergeStructuredRow(input.targetKind, targetKey, input.fields ?? null, input.remove ?? false);
+    const merge = await mergeStructuredRow(user, input.targetKind, targetKey, input.fields ?? null, input.remove ?? false);
     previousState = merge.previousState;
     applied = merge.applied;
   }
 
-  const id = await insertCorrection({
+  const id = await insertCorrection(user, {
     targetKind: input.targetKind,
     targetKey,
     operation: input.operation,
@@ -193,7 +189,7 @@ function diffFromRow(candidate: Record<string, unknown>, row: Record<string, unk
   return patch;
 }
 
-function mergeStructuredRow(kind: RowKind, key: string, fields: Fields | null, remove: boolean): Promise<MergeResult> {
+function mergeStructuredRow(user: TenantId, kind: RowKind, key: string, fields: Fields | null, remove: boolean): Promise<MergeResult> {
   const { mergeable, merge } = ROW_KINDS[kind];
   const candidate: Fields = {};
 
@@ -204,7 +200,7 @@ function mergeStructuredRow(kind: RowKind, key: string, fields: Fields | null, r
     if (v !== null && v !== undefined && String(v).trim() !== "") candidate[k] = v;
   }
 
-  return merge(key, candidate, remove);
+  return merge(user, key, candidate, remove);
 }
 
 const EMAIL_SHAPED = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
@@ -228,7 +224,7 @@ export interface NewContact {
  * `complement` correction like any other, so the log shows who added it and a revert takes it out
  * again (as a removal: the row stays).
  */
-export async function addContact(input: NewContact): Promise<{ id: string; applied: string }> {
+export async function addContact(user: TenantId, input: NewContact): Promise<{ id: string; applied: string }> {
   const identifier = input.identifier.trim().toLowerCase();
   if (!EMAIL_SHAPED.test(identifier)) throw new CorrectionError(`"${input.identifier}" is not an email address; contacts are an email sender directory`);
   const priority = input.priority?.trim() || "normal";
@@ -241,55 +237,60 @@ export async function addContact(input: NewContact): Promise<{ id: string; appli
     contextNotes: input.contextNotes?.trim() || null,
   };
 
-  const [existing] = await db.select().from(contacts).where(eq(contacts.identifier, identifier)).limit(1);
-  let previousState: Record<string, unknown>;
-  let applied: string;
-
-  if (existing && !existing.removedAt) {
-    throw new CorrectionError(`contact ${identifier} already exists; use revise_context to change it`);
-  } else if (existing) {
-    previousState = existing as Record<string, unknown>;
-    await db
-      .update(contacts)
-      .set({ ...values, removedAt: null, locked: true, updatedAt: sql`now()` })
-      .where(eq(contacts.identifier, identifier));
-    applied = `restored previously removed contact ${identifier}`;
-  } else {
-    previousState = CREATED_MARKER;
-    await db.insert(contacts).values({ identifier, ...values, locked: true });
-    applied = `added contact ${identifier} (locked against re-seed)`;
-  }
-
   const described = [values.name, values.relationship].filter(Boolean).join(", ");
-  const id = await insertCorrection({
-    targetKind: "contact",
-    targetKey: identifier,
-    operation: "complement",
-    statement: `${identifier} is ${described || "a known contact"}.`,
-    rationale: input.rationale?.trim() || null,
-    previousState,
-    source: input.source ?? "chat",
-    conversationId: input.conversationId ?? null,
+  return withPipelineUser(user, async (tx) => {
+    const [existing] = await tx.select().from(contacts)
+      .where(and(eq(contacts.userId, user), eq(contacts.identifier, identifier))).limit(1);
+    let previousState: Record<string, unknown>;
+    let applied: string;
+
+    if (existing && !existing.removedAt) {
+      throw new CorrectionError(`contact ${identifier} already exists; use revise_context to change it`);
+    } else if (existing) {
+      previousState = existing as Record<string, unknown>;
+      await tx
+        .update(contacts)
+        .set({ ...values, removedAt: null, locked: true, updatedAt: sql`now()` })
+        .where(and(eq(contacts.userId, user), eq(contacts.identifier, identifier)));
+      applied = `restored previously removed contact ${identifier}`;
+    } else {
+      previousState = CREATED_MARKER;
+      await tx.insert(contacts).values({ userId: user, identifier, ...values, locked: true });
+      applied = `added contact ${identifier} (locked against re-seed)`;
+    }
+
+    const [row] = await tx.insert(contextCorrections).values({
+      userId: user,
+      targetKind: "contact",
+      targetKey: identifier,
+      operation: "complement",
+      statement: `${identifier} is ${described || "a known contact"}.`,
+      rationale: input.rationale?.trim() || null,
+      previousState,
+      source: input.source ?? "chat",
+      conversationId: input.conversationId ?? null,
+    }).returning({ id: contextCorrections.id });
+    return { id: row.id, applied };
   });
-  return { id, applied };
 }
 
 /**
  * Reverting flips the status and puts the structured row back exactly as it was. The correction
  * row itself stays - a reverted correction is still part of the record.
  */
-export async function revertCorrection(id: string): Promise<string> {
-  const [row] = await db.select().from(contextCorrections).where(eq(contextCorrections.id, id)).limit(1);
+export async function revertCorrection(user: TenantId, id: string): Promise<string> {
+  const [row] = await withPipelineUser(user, (tx) => tx.select().from(contextCorrections)
+    .where(and(eq(contextCorrections.userId, user), eq(contextCorrections.id, id))).limit(1));
   if (!row) throw new CorrectionError(`no correction with id ${id}`, 409);
   if (row.status !== "active") throw new CorrectionError(`correction ${id} is already ${row.status}`, 409);
 
   const prev = row.previousState;
-  const restored = prev && row.targetKind in ROW_KINDS ? await ROW_KINDS[row.targetKind as RowKind].restore(prev, row.targetKey) : "";
+  const restored = prev && row.targetKind in ROW_KINDS ? await ROW_KINDS[row.targetKind as RowKind].restore(user, prev, row.targetKey) : "";
 
-  await db
+  await withPipelineUser(user, (tx) => tx
     .update(contextCorrections)
     .set({ status: "reverted", revertedAt: sql`now()` })
-    .where(and(eq(contextCorrections.id, id), eq(contextCorrections.status, "active")));
+    .where(and(eq(contextCorrections.userId, user), eq(contextCorrections.id, id), eq(contextCorrections.status, "active"))));
 
   return `Correction ${id} reverted${restored}.`;
 }

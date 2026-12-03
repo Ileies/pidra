@@ -18,6 +18,7 @@ import {
   type SynthesisResult,
 } from "../pipeline/synthesize";
 import { listActiveCorrections, formatForPrompt } from "../../src/context/corrections";
+import { ownerUserId } from "../../src/db/owner";
 import type { RunCtx } from "./context";
 import type { Fetched } from "./fetch";
 
@@ -81,7 +82,7 @@ export async function synthesizePhase(
 
     // Read-only prompt input: without it a rebuild or patch reinstates mistakes the user already
     // corrected. Corrections are never written here and outrank the harvested text.
-    const corrections = formatForPrompt(await listActiveCorrections());
+    const corrections = formatForPrompt(await listActiveCorrections(ownerUserId()));
     if (corrections.length > 0) {
       console.log(`[Synthesis] ${corrections.length} active correction(s) injected`);
     }

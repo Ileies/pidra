@@ -5,7 +5,8 @@ import { db, contextBuilderRuns } from "../db";
 import { and, eq, desc } from "drizzle-orm";
 import type { TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
-import { listActiveCorrections, listTenantActiveCorrections, type ActiveCorrection } from "../context/corrections";
+import { listActiveCorrections, type ActiveCorrection } from "../context/corrections";
+import { ownerUserId } from "../db/owner";
 
 export interface LongTermContext {
   /**
@@ -79,7 +80,7 @@ const EMPTY: LongTermContext = {
  * for the caller to log. The standing rules are notes and reach the prompts with the other notes.
  */
 export async function loadLongTermContext(): Promise<LongTermContext> {
-  const corrections = await listActiveCorrections();
+  const corrections = await listActiveCorrections(ownerUserId());
 
   // Newest first, but not *only* the newest. An update run writes a patch document - one
   // "# Updated Personal Context" title over "## 1." topic headings that change from run to run -
@@ -103,7 +104,7 @@ export async function loadTenantLongTermContext(user: TenantId): Promise<LongTer
     withPipelineUser(user, (tx) => tx.select(CONTEXT_CANDIDATE).from(contextBuilderRuns)
       .where(and(eq(contextBuilderRuns.userId, user), eq(contextBuilderRuns.status, "completed")))
       .orderBy(desc(contextBuilderRuns.startedAt)).limit(CANDIDATE_RUNS)),
-    listTenantActiveCorrections(user),
+    listActiveCorrections(user),
   ]);
   return resolveHarvestedContext(runs, corrections);
 }

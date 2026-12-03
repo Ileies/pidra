@@ -1,5 +1,6 @@
 import type { Skill } from "../src/skills/loader";
 import { searchContext, documentOutline } from "../src/context/lookup";
+import { ownerUserId } from "../src/db/owner";
 
 const skill: Skill = {
   name: "read_context",
@@ -34,14 +35,14 @@ const skill: Skill = {
     const includeRemoved = flag === true || String(flag).trim().toLowerCase() === "true";
 
     if (query.toLowerCase() === "outline") {
-      const headings = await documentOutline();
+      const headings = await documentOutline(ownerUserId());
       return headings.length > 0
         ? `Context document headings:\n${headings.map((h) => `- ${h}`).join("\n")}`
         : "No context document available.";
     }
 
     const kind = kindParam;
-    const hits = await searchContext(query, kind, {
+    const hits = await searchContext(ownerUserId(), query, kind, {
       limit: optionalNumber(params.limit, "limit"),
       excerptChars: optionalNumber(params.excerpt_chars, "excerpt_chars"),
       includeRemoved,

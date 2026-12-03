@@ -4,7 +4,7 @@
 // `loadLongTermContext`'s fallback past a patch document (the 2026-09-11 incident). The db is a mock.
 import { beforeEach, expect, mock, test } from "bun:test";
 import * as schema from "../src/db/schema";
-import { dbModule } from "./fixtures/db";
+import { dbModule, tenantModule } from "./fixtures/db";
 
 type Run = { document: unknown; outputPath?: string | null; completedAt: Date | null };
 
@@ -31,6 +31,7 @@ const db = {
 };
 
 mock.module("../src/db", () => dbModule(db));
+mock.module("../src/db/tenant", () => tenantModule(db));
 const { pickSections, loadLongTermContext, shareLongTermContext } = await import("../src/pipeline/long-term-context?long-term-context-test");
 
 const FULL = [

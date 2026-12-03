@@ -46,7 +46,7 @@ The invariants of the system. Read this before any change that touches extractio
 - **Diary and other intimate content is deliberately in scope** (owner's decision, 2026-09-10). The context document is meant to be thorough about who the user is. This content goes to the API like anything else, under `store: false`, and supersedes the earlier "diary never reaches a cloud API" rule, which is now narrowed to credentials.
 - **Account data is isolated by the database, not by callers (staged multi-user groundwork, not active; `docs/schema-notes.md`).**
   - Every account table has `FORCE`d row-level security. Tenant code reads and writes only inside `withPipelineUser` (`src/db/tenant.ts`) or the dashboard's `tenantQuery.ts`: a short transaction that sets the account, refuses a role that bypasses RLS, and never holds an LLM or network call open. An ambient pool query is not scoped.
-  - `scripts/check-tenant-scope.ts` fails on a new unscoped table access; `scripts/tenant-scope-legacy.tsv` lists the legacy ones still to convert and may only shrink.
+  - `scripts/check-tenant-scope.ts` fails on a new unscoped table access; `scripts/tenant-scope-legacy.tsv` is the inventory of legacy ones and is empty, so every access is scoped. Every phase, store and skill takes `user: TenantId` first; `ownerUserId()` (`src/db/owner.ts`) is the only place an account is assumed, and only where no identity exists yet (see `docs/operations.md`, "Account identity").
   - A tenant run records its own provider attempts and usage in account-private tables (migration 0008) and holds no privilege on the global quota table.
 
 ## Context and memory layers

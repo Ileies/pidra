@@ -1,4 +1,5 @@
 import type { RequestHandler } from "./$types";
+import { dev } from "$app/env";
 import { bodyFor, currentSnapshot, requestedEtags } from "#lib/server/snapshotCache.js";
 import { assemble } from "#lib/server/offline/snapshot.js";
 
@@ -13,7 +14,11 @@ import { assemble } from "#lib/server/offline/snapshot.js";
  * that, including the exclusion rules for what may never leave this endpoint - see that file.
  */
 
-export const GET: RequestHandler = async ({ request }) => {
+export const GET: RequestHandler = async ({ request, locals }) => {
+  if (dev && locals?.fixtureTenantSession) {
+    const { tenantSnapshotResponse } = await import("#lib/server/offline/tenantSnapshot.js");
+    return tenantSnapshotResponse(request, locals.fixtureTenantSession.user);
+  }
   const built = await currentSnapshot(assemble);
   // `no-store` keeps the browser's HTTP cache out of it: `sync.ts` sends `If-None-Match` itself
   // and needs to see the 304, which a cache that answered on its behalf would turn into a 200.

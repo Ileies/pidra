@@ -1,4 +1,6 @@
 import { isDateKey } from "$pipeline/util/ids";
+import { isLocalDate } from "$pipeline/util/time";
+import { loadTenantPipelineStatus } from "#lib/server/tenantPipelineStatus.js";
 import type { RequestHandler } from "./$types";
 import { sql } from "#lib/server/postgres.js";
 import { parseJsonb } from "#lib/jsonb.js";
@@ -13,9 +15,15 @@ import { parseJsonb } from "#lib/jsonb.js";
  * `hasReport` is the signal the page actually waits on: a run can be marked completed a moment
  * before the row is readable, and it is the report the reader wants, not the run.
  */
-export const GET: RequestHandler = async ({ url }) => {
+export const GET: RequestHandler = async ({ url, locals }) => {
   const date = url.searchParams.get("date") ?? "";
   if (!isDateKey(date)) return Response.json({ error: "Invalid date" }, { status: 400 });
+
+  const scoped = locals?.fixtureTenantSession;
+  if (scoped) {
+    if (date.startsWith("0000-") || !isLocalDate(date)) return Response.json({ error: "Invalid date" }, { status: 400 });
+    return Response.json(await loadTenantPipelineStatus(scoped.user, date));
+  }
 
   const db = sql();
   const [[run], [report]] = await Promise.all([

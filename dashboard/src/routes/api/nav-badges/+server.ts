@@ -1,3 +1,5 @@
+import { dev } from "$app/env";
+import type { RequestHandler } from "./$types";
 import { sql } from "#lib/server/postgres.js";
 
 /**
@@ -6,7 +8,11 @@ import { sql } from "#lib/server/postgres.js";
  * a __data.json round trip on every client-side navigation, even to a mirrored page whose own load
  * has gone client-only, which defeats the one cached shell that boots any mirrored path offline.
  */
-export const GET = async () => {
+export const GET: RequestHandler = async (event) => {
+  if (dev && event?.locals?.fixtureTenantSession) {
+    const { loadTenantNavCounts } = await import("#lib/server/tenantNavBadges.js");
+    return reply(await loadTenantNavCounts(event.locals.fixtureTenantSession.user));
+  }
   const db = sql();
   // Questions are counted the same way `/questions` counts its heading, so the two cannot disagree.
   // Reports and runs are projections with an acknowledgement row, not mutable notification copies.
@@ -33,8 +39,12 @@ export const GET = async () => {
   const reports = (unreadReports?.n as number | undefined) ?? 0;
   const runs = (unreviewedRuns?.n as number | undefined) ?? 0;
 
+  return reply({ questions, skills, reports, runs });
+};
+
+function reply({ questions, skills, reports, runs }: { questions: number; skills: number; reports: number; runs: number }) {
   return Response.json({
     hasPendingQuestions: questions > 0,
     navBadges: { "/": reports, "/questions": questions, "/runs": runs, "/skills": skills } as Record<string, number>,
   });
-};
+}

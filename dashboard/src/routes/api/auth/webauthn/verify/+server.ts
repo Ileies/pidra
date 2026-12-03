@@ -16,7 +16,12 @@ import {
 import { readJson } from "#lib/server/form.js";
 
 /** Login step 2: the passkey assertion. Success only starts the PIN step - no session yet. */
-export const POST: RequestHandler = async ({ request, cookies, getClientAddress }) => {
+export const POST: RequestHandler = async (event) => {
+  const { request,cookies,getClientAddress,locals } = event;
+  if (locals.fixtureTenantLogin) {
+    const { fixtureVerifyPasskey } = await import("#lib/server/fixtureLogin.js");
+    return fixtureVerifyPasskey(event,locals.fixtureTenantLogin,locals.fixtureBetaAccounts);
+  }
   const ip = getClientAddress();
   if (ipLocked(ip)) return Response.json({ error: "Too many attempts. Try again later." }, { status: 429 });
 

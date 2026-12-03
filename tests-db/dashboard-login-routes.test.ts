@@ -100,6 +100,14 @@ describe("POST /api/auth/pin/verify", () => {
     expect(await sessionCount()).toBe(0);
   });
 
+  test("parallel requests on one passkey step are serialized: one in-flight PIN check, at most one session", async () => {
+    await auth.setPin("123456");
+    const nonce = auth.issuePkv("cred-1");
+    const results = await Promise.all([1, 2, 3, 4].map(() => attempt("123456", nonce, freshIp())));
+    expect(results.filter((res) => res.status === 200)).toHaveLength(1);
+    expect(await sessionCount()).toBe(1);
+  });
+
   test("ten failures from one address lock it out for everything, the right PIN included; other addresses are unaffected", async () => {
     await auth.setPin("123456");
     const ip = freshIp();

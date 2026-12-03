@@ -1,4 +1,5 @@
-import { sql } from "#lib/server/postgres.js";
+import { sql, userQuery } from "#lib/server/postgres.js";
+import type { TenantId } from "$pipeline/db/tenant-id";
 import { renderMarkdown } from "#lib/markdown.js";
 
 /** How far back to look for a run that produced an actual harvest, before giving up. */
@@ -46,11 +47,13 @@ export interface HarvestRun {
  * not a newer version. The newest run that produced an actual document wins; newer skipped runs
  * are reported in `skipped`.
  */
-export async function loadHarvestDocument(): Promise<{
+interface HarvestResult {
   run: HarvestRun | null;
   doc: HarvestDoc | null;
   skipped: { startedAt: string; mode: string; reason: string }[];
-}> {
+}
+
+export async function loadHarvestDocument(): Promise<HarvestResult> {
   const db = sql();
 
   const runs = await db<HarvestRun[]>`
@@ -61,6 +64,21 @@ export async function loadHarvestDocument(): Promise<{
     LIMIT ${CANDIDATE_RUNS}
   `;
 
+  return renderHarvest(runs);
+}
+
+export async function loadTenantHarvestDocument(user: TenantId): Promise<HarvestResult> {
+  const runs = await userQuery(user)<HarvestRun>`
+    SELECT id, mode, started_at, completed_at, items_indexed, document
+    FROM public.context_builder_runs
+    WHERE user_id = ${user} AND status = 'completed'
+    ORDER BY started_at DESC, id DESC
+    LIMIT ${CANDIDATE_RUNS}
+  `;
+  return renderHarvest(runs);
+}
+
+function renderHarvest(runs: HarvestRun[]): HarvestResult {
   let run: HarvestRun | null = null;
   let doc: HarvestDoc | null = null;
   const skipped: { startedAt: string; mode: string; reason: string }[] = [];

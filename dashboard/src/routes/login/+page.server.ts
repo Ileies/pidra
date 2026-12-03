@@ -10,6 +10,7 @@ import { hasCredentials, rpConfig } from "#lib/server/auth.js";
  * Scoped to the current `rpID`: dev (`localhost`) and prod share `auth_credentials`, so an
  * unscoped check would see prod's passkey and never bootstrap dev.
  */
-export const load: PageServerLoad = async () => {
+export const load: PageServerLoad = async ({ locals }) => {
+  if (locals?.fixtureTenantLogin) return {fixtureSignIn:true,fixtureBeta:!!locals.fixtureBetaAccounts};
   if (!(await hasCredentials(rpConfig().rpID))) redirect(303, "/setup");
 };

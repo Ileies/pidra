@@ -1,6 +1,7 @@
 import { json } from "@sveltejs/kit";
 import { UUID_RE } from "#lib/ids.js";
 import { sql } from "#lib/server/postgres.js";
+import { loadTenantRawContent } from "#lib/server/tenantExtractions.js";
 import { tidyRawContent } from "#lib/mail.js";
 
 /**
@@ -9,9 +10,15 @@ import { tidyRawContent } from "#lib/mail.js";
  * purpose (`docs/offline-mode.md`), so it is only ever held in the page that asked for it and is
  * dropped with it: `no-store` keeps the browser and the service worker from keeping a copy too.
  */
-export const GET = async ({ params }) => {
+export const GET = async ({ params, locals }) => {
   const id = params.id;
   if (!UUID_RE.test(id)) return json({ error: "Invalid extraction id" }, { status: 400 });
+
+  const user = locals?.fixtureTenantSession?.user;
+  if (user) {
+    const item = await loadTenantRawContent(user, id);
+    return item ? json(item) : json({ error: "Not found" }, { status: 404 });
+  }
 
   const rows = await sql()`
     SELECT r.raw_content

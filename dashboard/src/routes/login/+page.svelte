@@ -13,6 +13,7 @@
   import { netJson } from "#lib/offline/net.js";
   import Page from "#lib/components/Page.svelte";
   import Card from "#lib/components/Card.svelte";
+  import LocalBetaAccess from "#lib/components/LocalBetaAccess.svelte";
 
   type Step = "passkey" | "pin";
 
@@ -21,7 +22,11 @@
   let error = $state<string | null>(null);
   let pin = $state("");
 
-  const redirectTo = $derived(page.url.searchParams.get("redirect") || "/");
+  // Only a same-origin path: `//host` and `/\host` would turn the post-login hop into an open redirect.
+  const redirectTo = $derived.by(() => {
+    const raw = page.url.searchParams.get("redirect");
+    return raw && /^\/(?![/\\])/.test(raw) ? raw : "/";
+  });
 
   async function signInWithPasskey() {
     error = null;
@@ -54,6 +59,12 @@
     busy = true;
     try {
       await netJson("/api/auth/pin/verify", jsonInit("POST", { pin }));
+      if (page.data.fixtureSignIn === true) {
+        // Reopen only this explicitly signing-in tab. Other tabs stay pinned to their previous
+        // account and the profile store fences them when the verified account changes.
+        location.assign(redirectTo);
+        return;
+      }
       await goto(redirectTo, { invalidateAll: true });
     } catch (err) {
       error = errMessage(err);
@@ -64,6 +75,9 @@
   }
 </script>
 
+{#if page.data.fixtureBeta === true && page.url.searchParams.get("access") === "1"}
+  <LocalBetaAccess />
+{:else}
 <Page title="Log in" size="form" class="flex flex-col items-center justify-center gap-6 min-h-[70dvh]">
   <Card class="w-full max-w-sm flex flex-col gap-5 px-6 py-8">
     <div class="flex flex-col gap-1 text-center">
@@ -104,8 +118,12 @@
       </form>
     {/if}
   </Card>
+  {#if page.data.fixtureBeta === true}
+    <a class="text-sm underline" href="/login?access=1">Use an invitation or recovery code</a>
+  {/if}
   <nav aria-label="Legal" class="flex items-center gap-4 text-xs text-surface-400">
     <a href="/privacy" class="underline hover:text-surface-200">Privacy policy</a>
     <a href="/terms" class="underline hover:text-surface-200">Terms of service</a>
   </nav>
 </Page>
+{/if}

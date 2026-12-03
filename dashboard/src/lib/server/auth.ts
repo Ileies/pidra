@@ -12,6 +12,7 @@
 import type { Cookies } from "@sveltejs/kit";
 import { sql } from "#lib/server/postgres.js";
 import { AUTH_RP_ID, AUTH_ORIGIN } from "$app/env/private";
+import { hashToken, randomToken, SESSION_TTL_MS } from "./session-token";
 
 export class AuthError extends Error {}
 
@@ -24,7 +25,6 @@ const SESSION_COOKIE = "pidra_session";
  */
 const SESSION_UI_COOKIE = "pidra_ui";
 const PKV_COOKIE = "pidra_pkv";
-const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const SESSION_TOUCH_MIN_INTERVAL_MS = 24 * 60 * 60 * 1000; // only rewrite once a day
 const PKV_TTL_MS = 5 * 60 * 1000; // the PIN step must follow the passkey step within 5 minutes
 const CHALLENGE_TTL_MS = 60 * 1000;
@@ -131,14 +131,7 @@ export async function verifyPin(rawPin: string): Promise<boolean> {
 
 // --- sessions ---
 
-async function hashToken(raw: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
-  return Buffer.from(digest).toString("hex");
-}
-
-export function randomToken(): string {
-  return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
-}
+export { randomToken };
 
 export interface SessionRow {
   id: string;
@@ -256,6 +249,23 @@ export function recordPkvAttempt(nonce: string): void {
 
 export function consumePkv(nonce: string): void {
   pkvStore.delete(nonce);
+}
+
+const pinInFlight = new Set<string>();
+
+/**
+ * At most one PIN check per passkey nonce at a time: without it, parallel requests all pass the
+ * attempt cap in `checkPkv` before any failure is recorded, and parallel correct PINs each mint a
+ * session. Pair with `releasePinCheck` in a `finally`.
+ */
+export function claimPinCheck(nonce: string): boolean {
+  if (pinInFlight.has(nonce)) return false;
+  pinInFlight.add(nonce);
+  return true;
+}
+
+export function releasePinCheck(nonce: string): void {
+  pinInFlight.delete(nonce);
 }
 
 // --- one-time bootstrap: the setup token only ever opens the door once ---

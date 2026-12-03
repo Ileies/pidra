@@ -45,7 +45,7 @@ const app = await createTenantAppRole(database, {
   audio_generation_jobs:["SELECT","INSERT","UPDATE"], audio_provider_attempts:["SELECT","INSERT","UPDATE"],
 });
 process.env.DATABASE_URL = app.url;
-const { createTenantAudioStore } = await import("../src/audio/tenant-store");
+const { createAudioStore: createTenantAudioStore } = await import("../src/audio/store");
 const { buildChapters } = await import("../src/audio/chapters");
 const { claimTenantSpeech } = await import("../src/audio/tenant-generation");
 

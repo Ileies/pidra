@@ -15,7 +15,7 @@ const EXCEPTIONS: Record<string, number> = {
   // Synthetic snapshot data: long because the fixture has to cover every mirrored table.
   "dashboard/scripts/blackhole/fixture.ts": 390,
   // One cohesive store (transactions, revisions, search); targeting validation already lives in notes/targeting.ts.
-  "src/notes/store.ts": 400,
+  "src/notes/store.ts": 430,
   // Pure and tested alone, one tree builder; its size is the algorithm.
   "dashboard/src/lib/runTrace.ts": 370,
   // The report page and the run page are mostly markup around one data flow.

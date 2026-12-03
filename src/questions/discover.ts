@@ -4,12 +4,14 @@
  * call (prompt section `question_discovery`); the result goes into the queue's reconcile as candidates.
  */
 import { and, desc, eq, gte, inArray, isNull, notInArray } from "drizzle-orm";
-import { contacts, dailyReports, db, extractions, questions, rawItems } from "../db";
+import { contacts, dailyReports, extractions, questions, rawItems } from "../db/schema";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
 import { selectNotes } from "../notes/select";
 import { activePrompt } from "../ai/active-prompts";
 import { extractJson, usageTally } from "../ai/openai";
 import { formatForPrompt } from "../context/corrections";
-import { loadLongTermContext, type LongTermContext } from "../pipeline/long-term-context";
+import { loadTenantLongTermContext, type LongTermContext } from "../pipeline/long-term-context";
 import { addDays, daysAgo } from "../util/time";
 import { squash } from "../util/text";
 import type { CandidateInput } from "./reconcile";
@@ -80,12 +82,12 @@ function plainStory(md: string): string {
 }
 
 /** Calendar events seen in the window, one per event id (the latest snapshot), with how often their title recurs. */
-async function calendarEvents(today: string) {
-  const rows = await db
+async function calendarEvents(user: TenantId, today: string) {
+  const rows = await withPipelineUser(user, (tx) => tx
     .select({ raw: rawItems.rawContent, runDate: rawItems.runDate })
     .from(rawItems)
-    .where(and(eq(rawItems.sourceType, "calendar"), gte(rawItems.runDate, daysAgo(CALENDAR_PAST_DAYS))))
-    .orderBy(rawItems.runDate);
+    .where(and(eq(rawItems.userId, user), eq(rawItems.sourceType, "calendar"), gte(rawItems.runDate, daysAgo(CALENDAR_PAST_DAYS))))
+    .orderBy(rawItems.runDate));
   const byId = new Map<string, Record<string, unknown>>();
   for (const r of rows) {
     const event = parseJson(r.raw);
@@ -107,18 +109,21 @@ async function calendarEvents(today: string) {
 }
 
 /** The latest task snapshot, open tasks only, grouped by list. */
-async function openTasks() {
-  const [latest] = await db
-    .select({ runDate: rawItems.runDate })
-    .from(rawItems)
-    .where(eq(rawItems.sourceType, "todo"))
-    .orderBy(desc(rawItems.runDate))
-    .limit(1);
-  if (!latest) return {};
-  const rows = await db
-    .select({ raw: rawItems.rawContent })
-    .from(rawItems)
-    .where(and(eq(rawItems.sourceType, "todo"), eq(rawItems.runDate, latest.runDate)));
+async function openTasks(user: TenantId) {
+  const rows = await withPipelineUser(user, async (tx) => {
+    const [latest] = await tx
+      .select({ runDate: rawItems.runDate })
+      .from(rawItems)
+      .where(and(eq(rawItems.userId, user), eq(rawItems.sourceType, "todo")))
+      .orderBy(desc(rawItems.runDate))
+      .limit(1);
+    if (!latest) return null;
+    return tx
+      .select({ raw: rawItems.rawContent })
+      .from(rawItems)
+      .where(and(eq(rawItems.userId, user), eq(rawItems.sourceType, "todo"), eq(rawItems.runDate, latest.runDate)));
+  });
+  if (!rows) return {};
   const byList: Record<string, string[]> = {};
   for (const r of rows) {
     const task = parseJson(r.raw);
@@ -130,8 +135,8 @@ async function openTasks() {
   return byList;
 }
 
-async function recentMail() {
-  const rows = await db
+async function recentMail(user: TenantId) {
+  const rows = await withPipelineUser(user, (tx) => tx
     .select({
       type: rawItems.sourceType,
       from: rawItems.sourceName,
@@ -140,9 +145,9 @@ async function recentMail() {
       extracted: extractions.extractedJson,
     })
     .from(rawItems)
-    .leftJoin(extractions, eq(extractions.rawItemId, rawItems.id))
-    .where(and(inArray(rawItems.sourceType, MAIL_TYPES), gte(rawItems.runDate, daysAgo(MAIL_DAYS))))
-    .orderBy(rawItems.runDate);
+    .leftJoin(extractions, and(eq(extractions.userId, user), eq(extractions.rawItemId, rawItems.id)))
+    .where(and(eq(rawItems.userId, user), inArray(rawItems.sourceType, MAIL_TYPES), gte(rawItems.runDate, daysAgo(MAIL_DAYS))))
+    .orderBy(rawItems.runDate));
   return rows.map((r) => {
     const text = r.raw ?? "";
     const json = (r.extracted ?? {}) as Record<string, unknown>;
@@ -158,24 +163,25 @@ async function recentMail() {
   });
 }
 
-async function recentNews() {
-  const rows = await db
+async function recentNews(user: TenantId) {
+  const rows = await withPipelineUser(user, (tx) => tx
     .select({ date: dailyReports.reportDate, json: dailyReports.reportJson })
     .from(dailyReports)
+    .where(eq(dailyReports.userId, user))
     .orderBy(desc(dailyReports.reportDate))
-    .limit(REPORT_COUNT);
+    .limit(REPORT_COUNT));
   return rows.flatMap((r) => [
     ...(r.json?.news ?? []).flatMap((g) => g.entries.map((e) => ({ date: r.date, group: g.group, story: plainStory(e.md) }))),
     ...(r.json?.intel ?? []).flatMap((g) => g.entries.map((e) => ({ date: r.date, group: g.domain, story: plainStory(e.md) }))),
   ]);
 }
 
-async function askedBefore() {
-  const rows = await db
+async function askedBefore(user: TenantId) {
+  const rows = await withPipelineUser(user, (tx) => tx
     .select({ kind: questions.kind, question: questions.question, status: questions.status, answer: questions.answer, firstAsked: questions.firstAsked })
     .from(questions)
-    .where(and(gte(questions.firstAsked, daysAgo(ASKED_DAYS)), notInArray(questions.status, ["merged"])))
-    .orderBy(questions.firstAsked);
+    .where(and(eq(questions.userId, user), gte(questions.firstAsked, daysAgo(ASKED_DAYS)), notInArray(questions.status, ["merged"])))
+    .orderBy(questions.firstAsked, questions.createdAt));
   return rows.map((q) => ({ asked: q.firstAsked, question: q.question, status: q.status, answer: q.answer ? squash(q.answer, 300) : null }));
 }
 
@@ -185,32 +191,33 @@ async function askedBefore() {
  * Below that the full ceiling applies, so the queue can briefly hold more than the pause threshold.
  */
 export async function discoverQuestions(
+  user: TenantId,
   today: string,
   opts: { longTermContext?: LongTermContext; ignorePause?: boolean } = {},
 ): Promise<DiscoveryResult> {
   const none = { candidates: [], unused: [], tokensIn: 0, tokensOut: 0, aiCalls: 0 };
-  const waiting = await db
+  const waiting = await withPipelineUser(user, (tx) => tx
     .select({ id: questions.id })
     .from(questions)
-    .where(and(eq(questions.status, "open"), eq(questions.kind, "context")));
+    .where(and(eq(questions.userId, user), eq(questions.status, "open"), eq(questions.kind, "context"))));
   if (waiting.length >= MAX_OPEN_CONTEXT_QUESTIONS && !opts.ignorePause) {
     console.log(`[Questions] ${waiting.length} context question(s) still open, discovery skipped`);
     return none;
   }
 
   const [longTermContext, noteRows, contactRows, calendar, tasks, mail, news, asked] = await Promise.all([
-    opts.longTermContext ?? loadLongTermContext(),
-    selectNotes("reconcile", today),
-    db
+    opts.longTermContext ?? loadTenantLongTermContext(user),
+    selectNotes(user, "reconcile", today),
+    withPipelineUser(user, (tx) => tx
       .select({ name: contacts.name, identifier: contacts.identifier, relationship: contacts.relationship })
       .from(contacts)
-      .where(isNull(contacts.removedAt))
-      .limit(MAX_CONTACTS),
-    calendarEvents(today),
-    openTasks(),
-    recentMail(),
-    recentNews(),
-    askedBefore(),
+      .where(and(eq(contacts.userId, user), isNull(contacts.removedAt)))
+      .limit(MAX_CONTACTS)),
+    calendarEvents(user, today),
+    openTasks(user),
+    recentMail(user),
+    recentNews(user),
+    askedBefore(user),
   ]);
 
   const payload = {

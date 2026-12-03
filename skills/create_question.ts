@@ -1,5 +1,6 @@
 import type { Skill } from "../src/skills/loader";
 import { createChatQuestion } from "../src/questions/store";
+import { ownerUserId } from "../src/db/owner";
 
 const skill: Skill = {
   name: "create_question",
@@ -15,6 +16,7 @@ const skill: Skill = {
   },
   execute: async (params, ctx) => {
     const { question, duplicate } = await createChatQuestion(
+      ownerUserId(),
       String(params.question ?? ""),
       params.why ? String(params.why) : null,
       ctx.conversationId ?? null,

@@ -11,6 +11,7 @@ import { baseline, LANGUAGE_SECTIONS, PROMPT_SECTIONS, resolvePromptRows } from 
 import type { EffectivePrompt, PromptSection } from "./prompt-catalog";
 import { renderPrompt } from "./prompt-vars";
 import { loadPromptVars } from "../settings/store";
+import { ownerUserId } from "../db/owner";
 
 export { PROMPT_SECTIONS } from "./prompt-catalog";
 export type { EffectivePrompt, PromptSection } from "./prompt-catalog";
@@ -61,5 +62,5 @@ export async function activePrompt(section: PromptSection): Promise<EffectivePro
 
 /** A prompt that lives in code rather than in `PROMPT_SECTIONS`, with its `{{tags}}` filled in. */
 export async function renderPromptText(template: string): Promise<string> {
-  return renderPrompt(template, await loadPromptVars());
+  return renderPrompt(template, await loadPromptVars(ownerUserId()));
 }

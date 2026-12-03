@@ -7,6 +7,7 @@ import { rankTopicImportance } from "../pipeline/topic-lifecycle";
 import { braveSearch, type BraveResult } from "./brave";
 import { extractJson } from "../ai/openai";
 import { recordLoads } from "../notes/loads";
+import { ownerUserId } from "../db/owner";
 import { notesForItem, selectStepNotes } from "../notes/select";
 import type { activeTopics } from "../db";
 
@@ -59,7 +60,7 @@ async function runSlot1(
 
 // Slot 3: self/project reputation monitoring (rotating through notes with scope="search")
 async function runSlot3(runDate: string): Promise<WebSearchResult | null> {
-  const searchTargets = notesForItem(await selectStepNotes("search", runDate));
+  const searchTargets = notesForItem(await selectStepNotes(ownerUserId(), "search", runDate));
 
   if (searchTargets.length === 0) return null;
 
@@ -68,7 +69,7 @@ async function runSlot3(runDate: string): Promise<WebSearchResult | null> {
   const dayOfYear = Math.floor((day.getTime() - Date.UTC(day.getUTCFullYear(), 0, 0)) / DAY_MS);
   const picked = searchTargets[dayOfYear % searchTargets.length];
   const target = picked.content;
-  await recordLoads("search", runDate, [picked]);
+  await recordLoads(ownerUserId(), "search", runDate, [picked]);
   const query = `"${target}"`;
 
   const { results } = await braveSearch(query, 5);

@@ -1,6 +1,7 @@
 import { errMessage } from "../src/util/text";
 import type { Skill } from "../src/skills/loader";
 import { recordCorrection, TARGET_KINDS, OPERATIONS, type TargetKind, type Operation } from "../src/context/corrections";
+import { ownerUserId } from "../src/db/owner";
 
 /**
  * Surgical revision of the harvested context. Nothing is overwritten: the correction is stored
@@ -56,7 +57,7 @@ const skill: Skill = {
       fields = { ...(fields ?? {}), [column]: String(value).trim() };
     }
 
-    const result = await recordCorrection({
+    const result = await recordCorrection(ownerUserId(), {
       targetKind: String(params.target_kind ?? "") as TargetKind,
       targetKey: String(params.target_key ?? ""),
       operation: String(params.operation ?? "") as Operation,

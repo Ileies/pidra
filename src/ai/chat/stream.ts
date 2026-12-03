@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { converse, type ResponseInput } from "../openai";
 import { executeSkill } from "../../skills/execute";
 import { loadPromptVars } from "../../settings/store";
+import { ownerUserId } from "../../db/owner";
 import { normaliseContext, systemPrompt, type TurnContextInput } from "./context";
 import { skillTools, skillTouches } from "./tools";
 import { buildHistory, MAX_TOOL_RESULT_CHARS } from "./history";
@@ -113,7 +114,7 @@ export async function* streamMessage(
 
   const input: ResponseInput = [...history, { role: "user", content: text }];
   const tools = await skillTools(ctx.surface);
-  const vars = await loadPromptVars();
+  const vars = await loadPromptVars(ownerUserId());
   const toolCalls: ChatToolCall[] = [];
   const touched = new Set<string>();
   let reply = "";

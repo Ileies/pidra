@@ -1,5 +1,6 @@
 import type { Skill } from "../src/skills/loader";
 import { recordCorrection } from "../src/context/corrections";
+import { ownerUserId } from "../src/db/owner";
 
 /**
  * "Delete" for a contact. Nothing is erased: the contact gets `removed_at`, locked against a
@@ -23,7 +24,7 @@ const skill: Skill = {
     const rationale = String(params.rationale ?? "").trim();
     if (!rationale) throw new Error("rationale is required");
 
-    const result = await recordCorrection({
+    const result = await recordCorrection(ownerUserId(), {
       targetKind: "contact",
       targetKey: key,
       operation: "retract",

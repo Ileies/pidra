@@ -18,6 +18,7 @@ import { activePrompt } from "../../ai/active-prompts";
 import { extractJson, usageTally } from "../../ai/openai";
 import { calendarTimeZone } from "../../ingest/google";
 import { recordLoads } from "../../notes/loads";
+import type { TenantId } from "../../db/tenant-id";
 import { isTargeted, matchesItem, selectStepNotes } from "../../notes/select";
 import { localDay } from "../../util/time";
 import { check, clean, rawPreview, type Checked, type Refs } from "./check";
@@ -35,10 +36,10 @@ const MAX_ACTIONS = 6;
 const MAX_PER_MAIL = 2;
 
 /** The standing instructions for the day's mails: untargeted `actions` notes, plus targeted ones that apply to at least one of the mails. */
-async function instructionsFor(runDate: string, mails: Mail[]): Promise<string[]> {
-  const rows = (await selectStepNotes("actions", runDate))
+async function instructionsFor(user: TenantId, runDate: string, mails: Mail[]): Promise<string[]> {
+  const rows = (await selectStepNotes(user, "actions", runDate))
     .filter((note) => !isTargeted(note.appliesTo) || mails.some((mail) => matchesItem(note.appliesTo, { sender: mail.sender, text: mail.text })));
-  await recordLoads("actions", runDate, rows);
+  await recordLoads(user, "actions", runDate, rows);
   return rows.map((note) => note.content);
 }
 
@@ -105,14 +106,14 @@ async function decide(actions: ModelAction[], refs: Refs): Promise<{ proposals: 
 }
 
 /** The proposals for a run, offered and discarded alike. Makes no call on a day without candidates. */
-export async function proposeQuickActions(ctx: ActionInputs, runDate: string): Promise<QuickActionsResult> {
-  const mails = await candidateMails(runDate);
+export async function proposeQuickActions(user: TenantId, ctx: ActionInputs, runDate: string): Promise<QuickActionsResult> {
+  const mails = await candidateMails(user, runDate);
   if (mails.length === 0) {
     console.log("[Actions] No personal mail to act on");
     return { proposals: [], tokensIn: 0, tokensOut: 0, aiCalls: 0 };
   }
 
-  const [openTasks, zone, instructions] = await Promise.all([openTodos(runDate), calendarTimeZone(), instructionsFor(runDate, mails)]);
+  const [openTasks, zone, instructions] = await Promise.all([openTodos(user, runDate), calendarTimeZone(), instructionsFor(user, runDate, mails)]);
   const events = new Map(ctx.calendarItems.map((event, i) => [`c${i + 1}`, event]));
   const tasks = new Map(openTasks.map((task, i) => [`t${i + 1}`, task]));
 

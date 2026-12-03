@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { dbModule } from "./fixtures/db";
 
 mock.module("../src/db", () => dbModule({}));
-mock.module("../src/pipeline/long-term-context", () => ({ loadLongTermContext: async () => ({}) }));
+mock.module("../src/pipeline/long-term-context", () => ({ loadLongTermContext: async () => ({}), loadTenantLongTermContext: async () => ({}) }));
 const { tokenize } = await import("../src/context/lookup");
 
 describe("tokenize", () => {

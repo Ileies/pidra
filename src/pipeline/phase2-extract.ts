@@ -7,6 +7,7 @@ import { selectStepNotes } from "../notes/select";
 import { resolveActivePrompts } from "../ai/active-prompts";
 import { extractJson } from "../ai/openai";
 import { loadEmailAccounts } from "../config/email-accounts";
+import { ownerUserId } from "../db/owner";
 import { eq, isNull, sql } from "drizzle-orm";
 import { setDetail } from "../util/trace";
 import { runExtractionCore, type ExtractionItem, type ExtractionValues } from "./phase2-core";
@@ -43,7 +44,7 @@ async function saveExtraction(item: ExtractionItem, values: ExtractionValues[], 
 export async function runPhase2(runDate: string): Promise<void> {
   console.log(`[Phase 2] Starting extraction for ${runDate}`);
 
-  const accounts = await loadEmailAccounts();
+  const accounts = await loadEmailAccounts(ownerUserId());
   const accountInstructions = new Map(accounts.map((a) => [a.user, a.customInstructions ?? null]));
 
   const prompts = await resolveActivePrompts();
@@ -52,7 +53,7 @@ export async function runPhase2(runDate: string): Promise<void> {
       .select({ identifier: contacts.identifier, name: contacts.name, relationship: contacts.relationship, contextNotes: contacts.contextNotes })
       .from(contacts)
       .where(isNull(contacts.removedAt)),
-    selectStepNotes("classify", runDate),
+    selectStepNotes(ownerUserId(), "classify", runDate),
   ]);
 
   const disabledRows = await db
@@ -69,7 +70,7 @@ export async function runPhase2(runDate: string): Promise<void> {
   }, {
     hasSuccessful: (item) => hasSuccessfulExtraction(item.id),
     save: saveExtraction,
-    recordLoads: (noteIds) => recordLoads("classify", runDate, noteIds.map((id) => ({ id }))),
+    recordLoads: (noteIds) => recordLoads(ownerUserId(), "classify", runDate, noteIds.map((id) => ({ id }))),
   }, extractJson, {
     onQueue: ({ items, skipped, passthrough }) => {
       if (passthrough > 0) {

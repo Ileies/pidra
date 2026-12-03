@@ -121,10 +121,10 @@ test("the two drafting stages consume only live and matching notes from their ow
   }
   await database.sql.unsafe("INSERT INTO notes (user_id,content,scope,applies_to) VALUES ($1,'target only','personal',$2::text::jsonb)",
     [first, JSON.stringify({ senders: ["fixture@example.test"] })]);
-  const { selectTenantNotes } = await import("../src/notes/select");
+  const { selectNotes } = await import("../src/notes/select");
   const { runTenantBriefing } = await import("../src/pipeline/tenant-runner");
   const build = async (tenant: typeof first, date: string) => {
-    const notes = await selectTenantNotes(tenant, "section2", date);
+    const notes = await selectNotes(tenant, "section2", date);
     return { ...draft, markdown: notes.map((n) => n.content).join("\n") };
   };
   expect(await Promise.all([runTenantBriefing(first, today, build),runTenantBriefing(second, today, build)]))

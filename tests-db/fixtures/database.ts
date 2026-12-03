@@ -36,9 +36,24 @@ export async function useTestDatabase(options: { owner?: boolean } = {}): Promis
   const url = new URL(adminUrl);
   url.pathname = `/${name}`;
   assertThrowawayUrl(url.href);
-  // Overwritten, never read: Bun loads `.env`, whose DATABASE_URL is the production database.
-  process.env.DATABASE_URL = url.href;
   const sql = new SQL(url.href, { max: 2 });
+  // The scoped pipeline helper refuses a superuser, so the default layout's application connection is
+  // a plain login that owns nothing; `sql` stays the harness superuser for setup and assertions.
+  // The owner-bridge layout's admin login is already a non-superuser table owner.
+  let appUrl = url.href;
+  let appRole: string | null = null;
+  if (testLayout() !== "owner-bridge") {
+    appRole = `app_${name}`;
+    await sql.unsafe(`create role ${appRole} login nosuperuser nobypassrls`);
+    await sql.unsafe(`grant all on all tables in schema public to ${appRole}`);
+    await sql.unsafe(`grant all on all sequences in schema public to ${appRole}`);
+    const appLogin = new URL(url.href);
+    appLogin.username = appRole;
+    appUrl = appLogin.href;
+    assertThrowawayUrl(appUrl);
+  }
+  // Overwritten, never read: Bun loads `.env`, whose DATABASE_URL is the production database.
+  process.env.DATABASE_URL = appUrl;
   if (createOwner) {
     await sql`insert into users (id, email, email_verified_at, role) values (${BRIDGE_OWNER_ID}, 'owner@bridge.example.test', now(), 'admin')`;
   }
@@ -46,6 +61,7 @@ export async function useTestDatabase(options: { owner?: boolean } = {}): Promis
   afterAll(async () => {
     await sql.close();
     await admin.unsafe(`drop database if exists ${name} with (force)`);
+    if (appRole) await admin.unsafe(`drop role if exists ${appRole}`);
     await admin.close();
   });
   return { name, url: url.href, sql };

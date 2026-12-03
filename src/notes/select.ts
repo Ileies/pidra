@@ -8,8 +8,8 @@
  * the caller. Matching is plain case-insensitive substring: no embeddings in the pipeline.
  */
 import { and, asc, eq, gte, inArray, isNull, lte, notLike, or, sql, type SQL } from "drizzle-orm";
-import { db, notes } from "../db";
-import { recordLoads, recordTenantLoads } from "./loads";
+import { notes } from "../db/schema";
+import { recordLoads } from "./loads";
 import type { TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
 import { isTargeted } from "./narrowness";
@@ -39,21 +39,10 @@ function liveForStep(step: NoteStep, date: string) {
 }
 
 /** The notes of a stage that are live on this date, oldest first (id breaks ties). */
-export async function selectStepNotes(step: NoteStep, runDate: string): Promise<Note[]> {
-  return db.select().from(notes).where(liveForStep(step, runDate)).orderBy(asc(notes.createdAt), asc(notes.id));
-}
-
-/** The same reaching/expiry rules, but strictly owned by the account passed by the trusted caller. */
-export async function selectTenantStepNotes(user: TenantId, step: NoteStep, runDate: string): Promise<Note[]> {
+export async function selectStepNotes(user: TenantId, step: NoteStep, runDate: string): Promise<Note[]> {
   return withPipelineUser(user, (tx) => tx.select().from(notes)
     .where(and(eq(notes.userId, user), liveForStep(step, runDate)))
     .orderBy(asc(notes.createdAt), asc(notes.id)));
-}
-
-export async function selectTenantNotes(user: TenantId, step: NoteStep, runDate: string, item?: NoteItem): Promise<Note[]> {
-  const matching = notesForItem(await selectTenantStepNotes(user, step, runDate), item);
-  await recordTenantLoads(user, step, runDate, matching);
-  return matching;
 }
 
 /** How many matched targeted notes a stage that sees many items at once takes, oldest first. */
@@ -64,20 +53,20 @@ export const MAX_ITEM_NOTES = 15;
  * targeted one that matches at least one of `items`, capped at `MAX_ITEM_NOTES` (oldest first). A
  * targeted note matching no item stays out and is not recorded as loaded.
  */
-export async function selectNotesForItems(step: NoteStep, runDate: string, items: NoteItem[]): Promise<Note[]> {
-  const rows = await selectStepNotes(step, runDate);
+export async function selectNotesForItems(user: TenantId, step: NoteStep, runDate: string, items: NoteItem[]): Promise<Note[]> {
+  const rows = await selectStepNotes(user, step, runDate);
   const untargeted = rows.filter((n) => !isTargeted(n.appliesTo));
   const matched = rows
     .filter((n) => isTargeted(n.appliesTo) && items.some((item) => matchesItem(n.appliesTo, item)))
     .slice(0, MAX_ITEM_NOTES);
   const used = [...untargeted, ...matched];
-  await recordLoads(step, runDate, used);
+  await recordLoads(user, step, runDate, used);
   return used;
 }
 
 /** Live notes for `step` on `runDate`. Pass the `item` the stage is about to process; a stage with no single item (Section 2, news, reconcile) passes none and so never loads targeted notes; Section 1 uses `selectNotesForItems`. */
-export async function selectNotes(step: NoteStep, runDate: string, item?: NoteItem): Promise<Note[]> {
-  const rows = notesForItem(await selectStepNotes(step, runDate), item);
-  await recordLoads(step, runDate, rows);
+export async function selectNotes(user: TenantId, step: NoteStep, runDate: string, item?: NoteItem): Promise<Note[]> {
+  const rows = notesForItem(await selectStepNotes(user, step, runDate), item);
+  await recordLoads(user, step, runDate, rows);
   return rows;
 }

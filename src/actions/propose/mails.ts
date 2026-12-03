@@ -1,5 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { db, extractions, rawItems } from "../../db";
+import { extractions, rawItems } from "../../db/schema";
+import type { TenantId } from "../../db/tenant-id";
+import { withPipelineUser } from "../../db/tenant";
 import { parseJsonRows } from "../../util/json";
 import type { TodoItem } from "../../ingest/google";
 import { stripControlChars } from "../../util/text";
@@ -24,8 +26,8 @@ export interface Mail {
  * extraction rows (Phase 2 replaces failed attempts but keeps a successful one) and the report may
  * cite any of them.
  */
-export async function candidateMails(runDate: string): Promise<Mail[]> {
-  const rows = await db
+export async function candidateMails(user: TenantId, runDate: string): Promise<Mail[]> {
+  const rows = await withPipelineUser(user, (tx) => tx
     .select({
       extractionId: extractions.id,
       rawItemId: rawItems.id,
@@ -38,8 +40,8 @@ export async function candidateMails(runDate: string): Promise<Mail[]> {
       gateReason: extractions.gateReason,
     })
     .from(extractions)
-    .innerJoin(rawItems, eq(rawItems.id, extractions.rawItemId))
-    .where(and(eq(extractions.runDate, runDate), inArray(rawItems.sourceType, ["personal_email", "sms"])));
+    .innerJoin(rawItems, and(eq(rawItems.userId, user), eq(rawItems.id, extractions.rawItemId)))
+    .where(and(eq(extractions.userId, user), eq(extractions.runDate, runDate), inArray(rawItems.sourceType, ["personal_email", "sms"]))));
 
   const byMail = new Map<string, Mail>();
   for (const row of rows) {
@@ -71,10 +73,10 @@ export async function candidateMails(runDate: string): Promise<Mail[]> {
 }
 
 /** Every open task, not the 40 Phase 3 ranks for Section 2: "already on the list" needs the whole list. */
-export async function openTodos(runDate: string): Promise<TodoItem[]> {
-  const rows = await db
+export async function openTodos(user: TenantId, runDate: string): Promise<TodoItem[]> {
+  const rows = await withPipelineUser(user, (tx) => tx
     .select({ rawContent: rawItems.rawContent })
     .from(rawItems)
-    .where(and(eq(rawItems.runDate, runDate), eq(rawItems.sourceType, "todo")));
+    .where(and(eq(rawItems.userId, user), eq(rawItems.runDate, runDate), eq(rawItems.sourceType, "todo"))));
   return parseJsonRows<TodoItem>(rows);
 }

@@ -23,10 +23,11 @@ mock.module("../src/ai/openai", () => ({
 const database = await useTestDatabase();
 const { discoverQuestions, MAX_OPEN_CONTEXT_QUESTIONS } = await import("../src/questions/discover");
 const { addDays, utcDay } = await import("../src/util/time");
+const { ownerUserId } = await import("../src/db/owner");
 
 const today = utcDay();
 const noContext = { corrections: [], intelSections: "", personalSections: "Drives a car.", interestSections: "", generatedAt: null, problem: null } as never;
-const discover = () => discoverQuestions(today, { longTermContext: noContext });
+const discover = () => discoverQuestions(ownerUserId(), today, { longTermContext: noContext });
 
 beforeEach(async () => {
   calls.length = 0;

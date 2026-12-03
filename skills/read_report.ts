@@ -3,6 +3,7 @@ import { and, desc, eq, gte, lte } from "drizzle-orm";
 import type { Skill } from "../src/skills/loader";
 import { db, dailyReports, extractions, rawItems } from "../src/db";
 import { searchReports, tokenize } from "../src/context/lookup";
+import { ownerUserId } from "../src/db/owner";
 import { isLocalDate } from "../src/util/time";
 
 const SECTIONS = ["full", "summary", "sources"] as const;
@@ -63,7 +64,7 @@ const skill: Skill = {
 
     const query = params.query ? String(params.query).trim() : "";
     if (query) {
-      const hits = await searchReports(query, { from, to, limit: clampInt(params.limit, 5, 1, MAX_LIMIT) });
+      const hits = await searchReports(ownerUserId(), query, { from, to, limit: clampInt(params.limit, 5, 1, MAX_LIMIT) });
       if (hits.length === 0) {
         const range = from || to ? ` between ${from ?? "the start"} and ${to ?? "today"}` : "";
         return `No briefing${range} contains all of: ${tokenize(query).join(", ")}. Try fewer or shorter words${range ? " or a wider date range" : ""}.`;

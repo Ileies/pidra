@@ -5,6 +5,7 @@
 import { daysAgo, addDays } from "../util/time";
 import { db, dailyReports, extractions, feedbackEvents, activeTopics, sourceQuality } from "../db";
 import { createNote } from "../notes/store";
+import { ownerUserId } from "../db/owner";
 import { PROPOSAL_PREFIX } from "../notes/select";
 import { and, gte, lte, eq, sql as drizzleSql, desc, count, type SQL } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
@@ -150,7 +151,7 @@ export async function runWeeklyMetaRun(): Promise<void> {
   const diff = await generatePromptDiff(analytics);
 
   if (diff) {
-    await createNote({ content: `${PROPOSAL_PREFIX} (${analytics.weekStart}):\n\n${diff}`, scope: "global" }, { by: "system" });
+    await createNote(ownerUserId(), { content: `${PROPOSAL_PREFIX} (${analytics.weekStart}):\n\n${diff}`, scope: "global" }, { by: "system" });
     console.log(`[meta-run] Prompt diff saved to notes`);
   } else {
     console.log(`[meta-run] No prompt changes suggested`);

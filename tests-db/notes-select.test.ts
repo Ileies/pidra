@@ -6,6 +6,7 @@ import { useTestDatabase } from "./fixtures/database";
 const database = await useTestDatabase();
 const store = await import("../src/notes/store");
 const { selectNotes, selectNotesForItems, MAX_ITEM_NOTES, PROPOSAL_PREFIX } =await import("../src/notes/select");
+const user = (await import("../src/db/owner")).ownerUserId();
 
 const USER = { by: "user" } as const;
 const TODAY = "2030-06-15";
@@ -14,12 +15,12 @@ beforeEach(async () => {
   await database.sql`truncate notes cascade`;
 });
 
-const contents = async (step: Parameters<typeof selectNotes>[0]) => (await selectNotes(step, TODAY)).map((n) => n.content);
+const contents = async (step: Parameters<typeof selectNotes>[1]) => (await selectNotes(user, step, TODAY)).map((n) => n.content);
 
 describe("selectNotes", () => {
   test("each step reads only its scopes", async () => {
     for (const scope of ["global", "intel", "personal", "contact", "search"]) {
-      await store.createNote({ content: scope, scope }, USER);
+      await store.createNote(user,{ content: scope, scope }, USER);
     }
 
     expect((await contents("classify")).sort()).toEqual(["contact", "global", "personal"]);
@@ -32,11 +33,11 @@ describe("selectNotes", () => {
   });
 
   test("skips deleted notes and notes expired before the run date, keeps one expiring that day", async () => {
-    const gone = await store.createNote({ content: "deleted", scope: "personal" }, USER);
-    await store.softDeleteNote(gone.id, USER);
-    await store.createNote({ content: "expired", scope: "personal", expiresAt: "2030-06-14" }, USER);
-    await store.createNote({ content: "last day", scope: "personal", expiresAt: TODAY }, USER);
-    await store.createNote({ content: "open ended", scope: "personal" }, USER);
+    const gone = await store.createNote(user,{ content: "deleted", scope: "personal" }, USER);
+    await store.softDeleteNote(user, gone.id, USER);
+    await store.createNote(user,{ content: "expired", scope: "personal", expiresAt: "2030-06-14" }, USER);
+    await store.createNote(user,{ content: "last day", scope: "personal", expiresAt: TODAY }, USER);
+    await store.createNote(user,{ content: "open ended", scope: "personal" }, USER);
 
     for (const step of ["classify", "section2", "actions", "reconcile"] as const) {
       expect((await contents(step)).sort()).toEqual(["last day", "open ended"]);
@@ -60,8 +61,8 @@ describe("selectNotes", () => {
       ('netcup pays itself', 'personal', '{"senders": ["netcup"]}'),
       ('invoice from netcup', 'personal', '{"senders": ["netcup"], "keywords": ["invoice"]}'),
       ('plain', 'personal', null)`;
-    const names = async (item?: Parameters<typeof selectNotes>[2]) =>
-      (await selectNotes("classify", TODAY, item)).map((n) => n.content).sort();
+    const names = async (item?: Parameters<typeof selectNotes>[3]) =>
+      (await selectNotes(user, "classify", TODAY, item)).map((n) => n.content).sort();
 
     expect(await names()).toEqual(["plain"]);
     expect(await names({ sender: "billing@Netcup.de", text: "Your Invoice" })).toEqual(["invoice from netcup", "netcup pays itself", "plain"]);
@@ -72,9 +73,9 @@ describe("selectNotes", () => {
 
   test("entities match the item text or its entity names", async () => {
     await database.sql`insert into notes (content, scope, applies_to) values ('about acme', 'personal', '{"entities": ["Acme"]}')`;
-    expect(await selectNotes("classify", TODAY, { text: "unrelated", entities: ["Acme Corp"] })).toHaveLength(1);
-    expect(await selectNotes("classify", TODAY, { text: "news from ACME today" })).toHaveLength(1);
-    expect(await selectNotes("classify", TODAY, { text: "nothing" })).toHaveLength(0);
+    expect(await selectNotes(user, "classify", TODAY, { text: "unrelated", entities: ["Acme Corp"] })).toHaveLength(1);
+    expect(await selectNotes(user, "classify", TODAY, { text: "news from ACME today" })).toHaveLength(1);
+    expect(await selectNotes(user, "classify", TODAY, { text: "nothing" })).toHaveLength(0);
   });
 
   test("selectNotesForItems adds a targeted note only when one of the items matches, and records its load", async () => {
@@ -82,8 +83,8 @@ describe("selectNotes", () => {
       ('always', 'intel', null),
       ('about acme', 'intel', '{"entities": ["Acme"]}'),
       ('about globex', 'intel', '{"entities": ["Globex"]}')`;
-    const pick = async (items: Parameters<typeof selectNotesForItems>[2]) =>
-      (await selectNotesForItems("section1", TODAY, items)).map((n) => n.content).sort();
+    const pick = async (items: Parameters<typeof selectNotesForItems>[3]) =>
+      (await selectNotesForItems(user, "section1", TODAY, items)).map((n) => n.content).sort();
 
     expect(await pick([])).toEqual(["always"]);
     expect(await pick([{ sender: "a", text: "x", entities: ["Acme Corp"] }])).toEqual(["about acme", "always"]);
@@ -95,24 +96,24 @@ describe("selectNotes", () => {
 
   test("selectNotesForItems caps targeted notes, oldest first", async () => {
     for (let i = 0; i < MAX_ITEM_NOTES + 3; i++) {
-      await store.createNote({ content: `acme ${i}`, scope: "intel", appliesTo: { entities: ["Acme"] } }, USER);
+      await store.createNote(user,{ content: `acme ${i}`, scope: "intel", appliesTo: { entities: ["Acme"] } }, USER);
     }
-    const picked = await selectNotesForItems("section1", TODAY, [{ text: "Acme" }]);
+    const picked = await selectNotesForItems(user, "section1", TODAY, [{ text: "Acme" }]);
     expect(picked).toHaveLength(MAX_ITEM_NOTES);
     expect(picked[0]!.content).toBe("acme 0");
   });
 
   test("returns oldest first", async () => {
-    await store.createNote({ content: "first", scope: "intel" }, USER);
-    await store.createNote({ content: "second", scope: "intel" }, USER);
+    await store.createNote(user,{ content: "first", scope: "intel" }, USER);
+    await store.createNote(user,{ content: "second", scope: "intel" }, USER);
     expect(await contents("news")).toEqual(["first", "second"]);
   });
 });
 
 describe("weekly meta-run proposals", () => {
   test("no step loads a prompt-diff proposal, even a global one", async () => {
-    await store.createNote({ content: `${PROPOSAL_PREFIX} (2030-06-10):\n\nchange x`, scope: "global" }, { by: "system" });
-    await store.createNote({ content: "a rule", scope: "global" }, USER);
+    await store.createNote(user,{ content: `${PROPOSAL_PREFIX} (2030-06-10):\n\nchange x`, scope: "global" }, { by: "system" });
+    await store.createNote(user,{ content: "a rule", scope: "global" }, USER);
     for (const step of ["classify", "section1", "section2"] as const) expect(await contents(step)).toEqual(["a rule"]);
   });
 });

@@ -4,11 +4,14 @@
  * Neither writer may undo the other: every pipeline write is guarded on `status = 'open'`, so an
  * answer given while reconcile was running survives. Nothing is deleted; every write appends to
  * `question_events` (`events.ts`). Status values: see src/db/schema/questions.ts.
+ * Every function names the account it acts for.
  */
 import { HttpError } from "../util/errors";
 import { utcDay } from "../util/time";
 import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
-import { chatConversations, db, questionEvents, questions, type QuestionSource } from "../db";
+import { chatConversations, questionEvents, questions, type QuestionSource } from "../db/schema";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
 import { logEvent } from "./events";
 import { teachContact } from "./teach-contact";
 
@@ -36,8 +39,9 @@ export interface Candidate {
   why?: string;
 }
 
-export async function listOpen(): Promise<Question[]> {
-  return db.select().from(questions).where(eq(questions.status, "open")).orderBy(questions.createdAt);
+export async function listOpen(user: TenantId): Promise<Question[]> {
+  return withPipelineUser(user, (tx) => tx.select().from(questions)
+    .where(and(eq(questions.userId, user), eq(questions.status, "open"))).orderBy(questions.createdAt));
 }
 
 export const QUESTION_STATUSES = ["open", "answered", "dismissed", "resolved", "merged"] as const;
@@ -54,7 +58,7 @@ export interface ListQuestionsOptions {
 }
 
 /** `listOpen` with filters, for a caller that also wants closed or answered questions. Oldest first. */
-export async function listQuestions(opts: ListQuestionsOptions = {}): Promise<Question[]> {
+export async function listQuestions(user: TenantId, opts: ListQuestionsOptions = {}): Promise<Question[]> {
   const status = (opts.status ?? "open").trim().toLowerCase();
   if (status !== "all" && !(QUESTION_STATUSES as readonly string[]).includes(status)) {
     throw new QuestionError("invalid", `status must be one of ${[...QUESTION_STATUSES, "all"].join(", ")}`);
@@ -64,7 +68,7 @@ export async function listQuestions(opts: ListQuestionsOptions = {}): Promise<Qu
     throw new QuestionError("invalid", `kind must be one of ${QUESTION_KINDS.join(", ")}`);
   }
 
-  const filters = [];
+  const filters = [eq(questions.userId, user)];
   if (status !== "all") filters.push(eq(questions.status, status));
   if (kind) filters.push(eq(questions.kind, kind));
   const text = opts.query?.trim();
@@ -73,12 +77,12 @@ export async function listQuestions(opts: ListQuestionsOptions = {}): Promise<Qu
     filters.push(sql`(${questions.question} ILIKE ${like} OR coalesce(${questions.answer}, '') ILIKE ${like})`);
   }
 
-  return db
+  return withPipelineUser(user, (tx) => tx
     .select()
     .from(questions)
-    .where(filters.length > 0 ? and(...filters) : undefined)
+    .where(and(...filters))
     .orderBy(questions.createdAt)
-    .limit(Math.min(Math.max(opts.limit ?? 100, 1), 200));
+    .limit(Math.min(Math.max(opts.limit ?? 100, 1), 200)));
 }
 
 function normaliseText(text: string): string {
@@ -91,6 +95,7 @@ function normaliseText(text: string): string {
  * instead of asked twice, and the reconcile call tidies near-duplicates on the next run.
  */
 export async function createChatQuestion(
+  user: TenantId,
   text: string,
   why: string | null,
   conversationId: string | null,
@@ -98,7 +103,7 @@ export async function createChatQuestion(
   const wording = text.trim();
   if (!wording) throw new QuestionError("invalid", "The question is empty");
 
-  const open = await listOpen();
+  const open = await listOpen(user);
   const same = open.find((q) => normaliseText(q.question) === normaliseText(wording));
   if (same) return { question: same, duplicate: true };
   if (open.filter((q) => q.kind === "chat").length >= MAX_OPEN_CHAT_QUESTIONS) {
@@ -106,11 +111,11 @@ export async function createChatQuestion(
   }
 
   const today = utcDay();
-  const [row] = await db
+  const [row] = await withPipelineUser(user, (tx) => tx
     .insert(questions)
-    .values({ kind: "chat", question: wording, sources: [], firstAsked: today, lastAsked: today })
-    .returning();
-  await logEvent(db, row!.id, "asked", why?.trim() || null, { by: "chat", conversation_id: conversationId });
+    .values({ userId: user, kind: "chat", question: wording, sources: [], firstAsked: today, lastAsked: today })
+    .returning());
+  await logEvent(user, row!.id, "asked", why?.trim() || null, { by: "chat", conversation_id: conversationId });
   return { question: row!, duplicate: false };
 }
 
@@ -119,24 +124,28 @@ export async function createChatQuestion(
  * question raised in a chat the conversation it came from, while that conversation still exists.
  * `process-answer.ts` acts on the answer in that conversation, so the turn sees what led to the question.
  */
-export async function askedFrom(id: string): Promise<{ reason: string | null; conversationId: string | null }> {
-  const [row] = await db
+export async function askedFrom(user: TenantId, id: string): Promise<{ reason: string | null; conversationId: string | null }> {
+  const [row] = await withPipelineUser(user, (tx) => tx
     .select({ reason: questionEvents.reason, conversationId: chatConversations.id })
     .from(questionEvents)
-    .leftJoin(chatConversations, sql`${chatConversations.id}::text = ${questionEvents.detail} ->> 'conversation_id'`)
-    .where(and(eq(questionEvents.questionId, id), eq(questionEvents.event, "asked")))
-    .limit(1);
+    .leftJoin(chatConversations, and(
+      eq(chatConversations.userId, user),
+      sql`${chatConversations.id}::text = ${questionEvents.detail} ->> 'conversation_id'`,
+    ))
+    .where(and(eq(questionEvents.userId, user), eq(questionEvents.questionId, id), eq(questionEvents.event, "asked")))
+    .limit(1));
   return { reason: row?.reason ?? null, conversationId: row?.conversationId ?? null };
 }
 
 /** Records how acting on an answer went (`process-answer.ts`). */
 export async function setAnswerOutcome(
+  user: TenantId,
   id: string,
   status: "running" | "done" | "failed",
   outcome: string | null,
   conversationId?: string | null,
 ): Promise<void> {
-  await db
+  await withPipelineUser(user, (tx) => tx
     .update(questions)
     .set({
       answerStatus: status,
@@ -144,32 +153,34 @@ export async function setAnswerOutcome(
       ...(conversationId ? { answerConversationId: conversationId } : {}),
       updatedAt: sql`now()`,
     })
-    .where(eq(questions.id, id));
+    .where(and(eq(questions.userId, user), eq(questions.id, id))));
 }
 
-export async function getAnsweredQuestion(id: string): Promise<Question> {
-  const row = await getQuestion(id);
+export async function getAnsweredQuestion(user: TenantId, id: string): Promise<Question> {
+  const row = await getQuestion(user, id);
   if (row.status !== "answered") throw new QuestionError("conflict", `This question is ${row.status}, not answered`);
   return row;
 }
 
 /** Answers given in the last `days`, oldest first: what the reader has already told the system. */
-export async function listRecentlyAnswered(days: number): Promise<Question[]> {
-  return db
+export async function listRecentlyAnswered(user: TenantId, days: number): Promise<Question[]> {
+  return withPipelineUser(user, (tx) => tx
     .select()
     .from(questions)
-    .where(and(eq(questions.status, "answered"), gte(questions.answeredAt, sql`now() - make_interval(days => ${days})`)))
-    .orderBy(questions.answeredAt);
+    .where(and(eq(questions.userId, user), eq(questions.status, "answered"), gte(questions.answeredAt, sql`now() - make_interval(days => ${days})`)))
+    .orderBy(questions.answeredAt));
 }
 
 /** Every extraction any question already carries, so a re-run of the same date asks nothing twice. */
-export async function askedExtractionIds(): Promise<Set<string>> {
-  const rows = await db.select({ sources: questions.sources }).from(questions).where(eq(questions.kind, "item"));
+export async function askedExtractionIds(user: TenantId): Promise<Set<string>> {
+  const rows = await withPipelineUser(user, (tx) => tx.select({ sources: questions.sources }).from(questions)
+    .where(and(eq(questions.userId, user), eq(questions.kind, "item"))));
   return new Set(rows.flatMap((r) => r.sources.flatMap((s) => (s.extraction_id ? [s.extraction_id] : []))));
 }
 
-async function getQuestion(id: string): Promise<Question> {
-  const [row] = await db.select().from(questions).where(eq(questions.id, id)).limit(1);
+async function getQuestion(user: TenantId, id: string): Promise<Question> {
+  const [row] = await withPipelineUser(user, (tx) => tx.select().from(questions)
+    .where(and(eq(questions.userId, user), eq(questions.id, id))).limit(1));
   if (!row) throw new QuestionError("not_found", "Question not found");
   return row;
 }
@@ -179,18 +190,19 @@ async function getQuestion(id: string): Promise<Question> {
  * when the row was not in one of them, so the caller can say why.
  */
 async function transitionQuestion(
+  user: TenantId,
   id: string,
   from: string[],
   patch: Partial<typeof questions.$inferInsert>,
   event: string,
   reason: string | null = null,
 ): Promise<Question | null> {
-  const [updated] = await db
+  const [updated] = await withPipelineUser(user, (tx) => tx
     .update(questions)
     .set({ ...patch, updatedAt: sql`now()` })
-    .where(and(eq(questions.id, id), inArray(questions.status, from)))
-    .returning();
-  if (updated) await logEvent(db, id, event, reason);
+    .where(and(eq(questions.userId, user), eq(questions.id, id), inArray(questions.status, from)))
+    .returning());
+  if (updated) await logEvent(user, id, event, reason);
   return updated ?? null;
 }
 
@@ -198,27 +210,27 @@ async function transitionQuestion(
  * Records an answer. An item question about one sender also teaches the sender directory
  * (`teach-contact.ts`).
  */
-export async function answerQuestion(id: string, answer: string): Promise<Question> {
+export async function answerQuestion(user: TenantId, id: string, answer: string): Promise<Question> {
   const text = answer.trim();
   if (!text) throw new QuestionError("invalid", "The answer is empty");
-  const row = await getQuestion(id);
+  const row = await getQuestion(user, id);
   if (row.status !== "open") throw new QuestionError("conflict", `This question is already ${row.status}`);
 
-  const updated = await transitionQuestion(id, ["open"], { status: "answered", answer: text, answeredAt: new Date().toISOString() }, "answered");
+  const updated = await transitionQuestion(user, id, ["open"], { status: "answered", answer: text, answeredAt: new Date().toISOString() }, "answered");
   if (!updated) throw new QuestionError("conflict", "This question was closed in the meantime");
 
   const senders = [...new Set(updated.sources.map((s) => s.from.toLowerCase()))];
   if (updated.kind === "item" && senders.length === 1 && senders[0]!.includes("@")) {
-    await teachContact(senders[0]!, text, updated.sources[0]!.run_date);
+    await teachContact(user, senders[0]!, text, updated.sources[0]!.run_date);
   }
   return updated;
 }
 
-export async function dismissQuestion(id: string): Promise<Question> {
+export async function dismissQuestion(user: TenantId, id: string): Promise<Question> {
   const reason = "Dismissed by the reader.";
-  const updated = await transitionQuestion(id, ["open"], { status: "dismissed", statusDetail: reason }, "dismissed", reason);
+  const updated = await transitionQuestion(user, id, ["open"], { status: "dismissed", statusDetail: reason }, "dismissed", reason);
   if (updated) return updated;
-  throw new QuestionError("conflict", `This question is already ${(await getQuestion(id)).status}`);
+  throw new QuestionError("conflict", `This question is already ${(await getQuestion(user, id)).status}`);
 }
 
 /**
@@ -226,28 +238,29 @@ export async function dismissQuestion(id: string): Promise<Question> {
  * is not open any more; otherwise that one is where to answer it, and reopening would re-create
  * the duplicate the merge removed.
  */
-export async function reopenQuestion(id: string): Promise<Question> {
-  const row = await getQuestion(id);
+export async function reopenQuestion(user: TenantId, id: string): Promise<Question> {
+  const row = await getQuestion(user, id);
   if (!REOPENABLE.includes(row.status)) throw new QuestionError("conflict", `An ${row.status} question cannot be reopened`);
   if (row.status === "merged" && row.mergedInto) {
-    const target = await getQuestion(row.mergedInto).catch(() => null);
+    const target = await getQuestion(user, row.mergedInto).catch(() => null);
     if (target?.status === "open") throw new QuestionError("conflict", "It was merged into a question that is still open");
   }
-  const updated = await transitionQuestion(id, REOPENABLE, { status: "open", statusDetail: null, mergedInto: null }, "reopened");
+  const updated = await transitionQuestion(user, id, REOPENABLE, { status: "open", statusDetail: null, mergedInto: null }, "reopened");
   if (!updated) throw new QuestionError("conflict", "This question changed in the meantime");
   return updated;
 }
 
-export async function unabsorbedReviewAnswers(): Promise<Question[]> {
-  return db
+export async function unabsorbedReviewAnswers(user: TenantId): Promise<Question[]> {
+  return withPipelineUser(user, (tx) => tx
     .select()
     .from(questions)
-    .where(and(eq(questions.kind, "review"), eq(questions.status, "answered"), isNull(questions.absorbedAt)))
-    .orderBy(questions.answeredAt);
+    .where(and(eq(questions.userId, user), eq(questions.kind, "review"), eq(questions.status, "answered"), isNull(questions.absorbedAt)))
+    .orderBy(questions.answeredAt));
 }
 
-export async function markAbsorbed(ids: string[]): Promise<void> {
+export async function markAbsorbed(user: TenantId, ids: string[]): Promise<void> {
   if (ids.length === 0) return;
-  await db.update(questions).set({ absorbedAt: sql`now()` }).where(inArray(questions.id, ids));
+  await withPipelineUser(user, (tx) => tx.update(questions).set({ absorbedAt: sql`now()` })
+    .where(and(eq(questions.userId, user), inArray(questions.id, ids))));
 }
 

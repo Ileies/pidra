@@ -11,6 +11,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { open } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 import { loadRssFeeds } from "../src/config/rss-feeds";
+import { ownerUserId } from "../src/db/owner";
 import { loadNewsletterConfig } from "../src/config/newsletter-sources";
 import { db, dailyReports, extractions, feedbackEvents, ingestDrops, pipelineRuns, rawItems, runCandidates } from "../src/db";
 import { candidateOutcome, sourceFailures } from "../src/evaluation/baseline";
@@ -119,7 +120,7 @@ for (const row of feedback) {
   list.push(row);
   byExtraction.set(row.extractionId, list);
 }
-const [newsletterConfig, feeds] = await Promise.all([loadNewsletterConfig(), loadRssFeeds()]);
+const [newsletterConfig, feeds] = await Promise.all([loadNewsletterConfig(ownerUserId()), loadRssFeeds(ownerUserId())]);
 // The generic Substack sender has no source name; Netzpolitik.org is configured for sender
 // recognition but explicitly declined from the 32-source briefing roster.
 const configuredNewsletters = [...new Set([

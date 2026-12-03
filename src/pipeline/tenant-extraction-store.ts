@@ -5,8 +5,8 @@ import { resolveTenantPrompt } from "../ai/tenant-prompt-store";
 import { contacts, emailAccounts, extractions, rawItems, sourceQuality } from "../db/schema";
 import { requireTenantId, type TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
-import { recordTenantLoads } from "../notes/loads";
-import { selectTenantStepNotes } from "../notes/select";
+import { recordLoads } from "../notes/loads";
+import { selectStepNotes } from "../notes/select";
 import { isUuid } from "../util/ids";
 import { isLocalDate } from "../util/time";
 import type { ExtractionInputs, ExtractionItem, ExtractionPersistence, ExtractionValues } from "./phase2-core";
@@ -41,7 +41,7 @@ export async function loadTenantExtractionInputs(
     withPipelineUser(user, (tx) => tx.select({
       identifier: contacts.identifier, name: contacts.name, relationship: contacts.relationship, contextNotes: contacts.contextNotes,
     }).from(contacts).where(and(eq(contacts.userId, user), isNull(contacts.removedAt)))),
-    selectTenantStepNotes(user, "classify", day),
+    selectStepNotes(user, "classify", day),
   ]);
 
   return {
@@ -181,7 +181,7 @@ export function tenantExtractionPersistence(account: TenantId, runDate: string):
     },
 
     recordLoads(noteIds) {
-      return recordTenantLoads(user, "classify", day, noteIds.map((id) => ({ id })));
+      return recordLoads(user, "classify", day, noteIds.map((id) => ({ id })));
     },
   };
 }

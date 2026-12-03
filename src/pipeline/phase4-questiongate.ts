@@ -17,6 +17,7 @@
 import { squash } from "../util/text";
 import { and, eq } from "drizzle-orm";
 import { db, extractions, rawItems } from "../db";
+import { ownerUserId } from "../db/owner";
 import { staleContextCandidates } from "./stale-context-questions";
 import { capCreated, mechanicalPlan } from "../questions/plan";
 import { reconcileQueue, type CandidateInput } from "../questions/reconcile";
@@ -99,7 +100,7 @@ async function candidatesFor(runDate: string, asked: ReadonlySet<string>): Promi
 function tolerantAbsorb(errors: StepAttemptError[]) {
   return tolerant(
     "phase4-review",
-    () => absorbReviewAnswers(),
+    () => absorbReviewAnswers(ownerUserId()),
     () => ({ tokensIn: 0, tokensOut: 0, aiCalls: 0 }),
     errors,
     "[Phase 4] Review answers not absorbed, the next run retries:",
@@ -112,14 +113,15 @@ function tolerantAbsorb(errors: StepAttemptError[]) {
  * candidates through `mechanicalPlan`, and its attempts go to `step_errors`.
  */
 async function openQuestions(ctx: ContextPayload, runDate: string, errors: StepAttemptError[]) {
-  const asked = await askedExtractionIds();
+  const user = ownerUserId();
+  const asked = await askedExtractionIds(user);
   const [mailCandidates, staleCandidates] = await Promise.all([
     candidatesFor(runDate, asked),
     staleContextCandidates(runDate, asked),
   ]);
   const discovered = await tolerant(
     "phase4-discover",
-    () => discoverQuestions(runDate, { longTermContext: ctx.longTermContext }),
+    () => discoverQuestions(user, runDate, { longTermContext: ctx.longTermContext }),
     () => ({ candidates: [], tokensIn: 0, tokensOut: 0, aiCalls: 0 }),
     errors,
     "[Phase 4] Question discovery failed, this run asks nothing new about the reader:",
@@ -129,12 +131,12 @@ async function openQuestions(ctx: ContextPayload, runDate: string, errors: StepA
 
   const reconciled = await tolerant(
     "phase4-questions",
-    () => reconcileQueue(candidates, runDate, { longTermContext: ctx.longTermContext }),
-    async () => ({ plan: capCreated(mechanicalPlan(candidates, await listOpen())), tokensIn: 0, tokensOut: 0, aiCalls: 0 }),
+    () => reconcileQueue(user, candidates, runDate, { longTermContext: ctx.longTermContext }),
+    async () => ({ plan: capCreated(mechanicalPlan(candidates, await listOpen(user))), tokensIn: 0, tokensOut: 0, aiCalls: 0 }),
     errors,
     "[Phase 4] Question reconcile failed, adding the candidates by sender only:",
   );
-  const raised = await applyPlan(reconciled.plan, runDate);
+  const raised = await applyPlan(user, reconciled.plan, runDate);
   return {
     raised,
     newQuestionCount: reconciled.plan.created.length,
@@ -145,7 +147,7 @@ async function openQuestions(ctx: ContextPayload, runDate: string, errors: StepA
 }
 
 async function recentAnswers(): Promise<QuestionAnswer[]> {
-  return (await listRecentlyAnswered(ANSWER_DAYS))
+  return (await listRecentlyAnswered(ownerUserId(), ANSWER_DAYS))
     .filter((q) => q.kind === "item" && q.answer)
     .map((q) => ({
       question: q.question,

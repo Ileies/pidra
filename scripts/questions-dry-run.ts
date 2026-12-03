@@ -19,6 +19,7 @@ import { utcDay } from "../src/util/time";
 import { reconcileQueue } from "../src/questions/reconcile";
 import { applyPlan } from "../src/questions/apply-plan";
 import { listOpen } from "../src/questions/store";
+import { ownerUserId } from "../src/db/owner";
 import { discoverQuestions } from "../src/questions/discover";
 
 const apply = process.argv.includes("--apply");
@@ -26,14 +27,15 @@ const discover = process.argv.includes("--discover");
 const force = process.argv.includes("--force");
 const today = utcDay();
 
-const open = new Map((await listOpen()).map((q) => [q.id, q]));
-const discovered = discover ? await discoverQuestions(today, { ignorePause: force }) : { candidates: [], unused: [], tokensIn: 0, tokensOut: 0 };
+const user = ownerUserId();
+const open = new Map((await listOpen(user)).map((q) => [q.id, q]));
+const discovered = discover ? await discoverQuestions(user, today, { ignorePause: force }) : { candidates: [], unused: [], tokensIn: 0, tokensOut: 0 };
 if (discover) {
   console.log(`\nDiscovery: ${discovered.candidates.length} candidate(s), ${discovered.tokensIn} tokens in, ${discovered.tokensOut} out`);
   for (const c of discovered.candidates) console.log(`  "${c.question}"\n    ${c.why}`);
   for (const u of discovered.unused) console.log(`  (over the cap) ${u}`);
 }
-const { plan, tokensIn, tokensOut } = await reconcileQueue(discovered.candidates, today);
+const { plan, tokensIn, tokensOut } = await reconcileQueue(user, discovered.candidates, today);
 const text = (id: string) => `"${open.get(id)?.question ?? id}"`;
 
 console.log(`\n${open.size} open question(s), ${tokensIn} tokens in, ${tokensOut} out\n`);
@@ -48,7 +50,7 @@ const changed = new Set([...plan.rewrites, ...plan.merges, ...plan.resolves].map
 for (const [id] of open) if (!changed.has(id)) console.log(`KEEP     ${text(id)}`);
 
 if (apply) {
-  await applyPlan(plan, today);
+  await applyPlan(user, plan, today);
   console.log("\nApplied.");
 } else {
   console.log("\nDry run: nothing stored. Pass --apply to write the plan.");

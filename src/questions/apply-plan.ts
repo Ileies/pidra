@@ -1,6 +1,8 @@
 import { and, eq } from "drizzle-orm";
-import { db, questions, type QuestionRevision, type QuestionSource } from "../db";
-import { logEvent } from "./events";
+import { questionEvents, questions, type QuestionRevision, type QuestionSource } from "../db/schema";
+import type { TenantId } from "../db/tenant-id";
+import { withPipelineUser } from "../db/tenant";
+import { eventRow } from "./events";
 import type { Candidate, QuestionKind } from "./store";
 
 /** What the reconcile call decided, already checked against the queue (`reconcile.ts`). */
@@ -22,18 +24,22 @@ function sourcesOf(candidates: Candidate[]): QuestionSource[] {
 }
 
 /**
- * Applies a plan in one transaction (the pipeline's writer of `questions`; the reader's is store.ts).
+ * Applies a plan for one account in one transaction (the pipeline's writer of `questions`; the
+ * reader's is store.ts). Its events are written in the same unit, since the questions they point at
+ * are not committed yet.
  * Returns the ids of open questions that took one of this run's candidates (what Section 2 waits
  * for). Every write is guarded on `status = 'open'`, so a question answered meanwhile is untouched.
  */
-export async function applyPlan(plan: QueuePlan, today: string): Promise<string[]> {
-  return db.transaction(async (tx) => {
+export async function applyPlan(user: TenantId, plan: QueuePlan, today: string): Promise<string[]> {
+  return withPipelineUser(user, async (tx) => {
     const open = new Map(
-      (await tx.select().from(questions).where(eq(questions.status, "open"))).map((q) => [q.id, q]),
+      (await tx.select().from(questions).where(and(eq(questions.userId, user), eq(questions.status, "open")))).map((q) => [q.id, q]),
     );
     const now = new Date().toISOString();
     const touched = new Set<string>();
-    const stillOpen = (id: string) => and(eq(questions.id, id), eq(questions.status, "open"));
+    const stillOpen = (id: string) => and(eq(questions.userId, user), eq(questions.id, id), eq(questions.status, "open"));
+    const log = (id: string, event: string, reason: string | null, detail?: Record<string, unknown>) =>
+      tx.insert(questionEvents).values(eventRow(user, id, event, reason, detail));
 
     for (const r of plan.rewrites) {
       const row = open.get(r.id);
@@ -41,13 +47,13 @@ export async function applyPlan(plan: QueuePlan, today: string): Promise<string[
       row.history = [...row.history, revision(row.question, r.reason)];
       row.question = r.question;
       await tx.update(questions).set({ question: row.question, history: row.history, updatedAt: now }).where(stillOpen(r.id));
-      await logEvent(tx, r.id, "rewritten", r.reason);
+      await log(r.id, "rewritten", r.reason);
     }
 
     for (const r of plan.resolves) {
       if (!open.has(r.id)) continue;
       await tx.update(questions).set({ status: "resolved", statusDetail: r.reason, updatedAt: now }).where(stillOpen(r.id));
-      await logEvent(tx, r.id, "resolved", r.reason);
+      await log(r.id, "resolved", r.reason);
       open.delete(r.id);
     }
 
@@ -67,7 +73,7 @@ export async function applyPlan(plan: QueuePlan, today: string): Promise<string[
         .update(questions)
         .set({ status: "merged", mergedInto: target.id, statusDetail: m.reason, updatedAt: now })
         .where(stillOpen(m.id));
-      await logEvent(tx, m.id, "merged", m.reason, { merged_into: target.id });
+      await log(m.id, "merged", m.reason, { merged_into: target.id });
       open.delete(m.id);
     }
 
@@ -86,16 +92,16 @@ export async function applyPlan(plan: QueuePlan, today: string): Promise<string[
           updatedAt: now,
         })
         .where(stillOpen(id));
-      await logEvent(tx, id, "reasked", null, { candidates: candidates.length });
+      await log(id, "reasked", null, { candidates: candidates.length });
       touched.add(id);
     }
 
     for (const c of plan.created) {
       const [row] = await tx
         .insert(questions)
-        .values({ kind: c.kind, question: c.question, sources: sourcesOf(c.candidates), firstAsked: today, lastAsked: today })
+        .values({ userId: user, kind: c.kind, question: c.question, sources: sourcesOf(c.candidates), firstAsked: today, lastAsked: today })
         .returning({ id: questions.id });
-      await logEvent(tx, row!.id, "asked", c.candidates.flatMap((x) => (x.why ? [x.why] : [])).join(" | ") || null);
+      await log(row!.id, "asked", c.candidates.flatMap((x) => (x.why ? [x.why] : [])).join(" | ") || null);
       touched.add(row!.id);
     }
 
@@ -104,6 +110,7 @@ export async function applyPlan(plan: QueuePlan, today: string): Promise<string[
       const [row] = await tx
         .insert(questions)
         .values({
+          userId: user,
           kind: d.candidate.kind,
           question: d.candidate.question,
           status: "resolved",
@@ -113,7 +120,7 @@ export async function applyPlan(plan: QueuePlan, today: string): Promise<string[
           lastAsked: today,
         })
         .returning({ id: questions.id });
-      await logEvent(tx, row!.id, "dropped", d.reason);
+      await log(row!.id, "dropped", d.reason);
     }
 
     return [...touched];

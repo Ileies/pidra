@@ -8,6 +8,7 @@ import { ingestGoogleCalendar, ingestGoogleTasks } from "../ingest/google";
 import { loadEmailAccounts } from "../config/email-accounts";
 import { loadNewsletterConfig } from "../config/newsletter-sources";
 import { loadRssFeeds } from "../config/rss-feeds";
+import { ownerUserId } from "../db/owner";
 import { span } from "../util/trace";
 
 export interface SourceFailure {
@@ -38,7 +39,7 @@ export async function runPhase1(runDate: string): Promise<IngestResult> {
   console.log(`[Phase 1] Starting ingestion for ${runDate}`);
 
   const [accounts, newsletterConfig, feeds, checkedUnsubscribeRows] = await Promise.all([
-    loadEmailAccounts(), loadNewsletterConfig(), loadRssFeeds(),
+    loadEmailAccounts(ownerUserId()), loadNewsletterConfig(ownerUserId()), loadRssFeeds(ownerUserId()),
     db.select({ sourceName: sourceQuality.sourceName }).from(sourceQuality).where(isNotNull(sourceQuality.unsubscribeCheckedAt)),
   ]);
   const rssSourceNames = new Set(feeds.map((feed) => feed.sourceName));

@@ -20,6 +20,7 @@ import { EMPTY_NEWS_DESK, runNewsDesk, type NewsDeskOutcome } from "../news/run"
 import { renderNewsFallback } from "../news/format";
 import { proposeQuickActions } from "../actions/propose";
 import { saveProposals } from "../actions/store";
+import { ownerUserId } from "../db/owner";
 import { span, traceRun } from "../util/trace";
 import { recordRunCandidates } from "../evaluation/run-candidates";
 import type { ContextPayload } from "./phase3-context";
@@ -34,8 +35,9 @@ function tolerantQuickActions(ctx: ContextPayload, date: string, errors: StepAtt
   return tolerant(
     "phase5-actions",
     async () => {
-      const result = await proposeQuickActions(ctx, date);
-      await saveProposals(date, result.proposals);
+      const user = ownerUserId();
+      const result = await proposeQuickActions(user, ctx, date);
+      await saveProposals(user, date, result.proposals);
       return result;
     },
     () => ({ proposals: [], tokensIn: 0, tokensOut: 0, aiCalls: 0 }),

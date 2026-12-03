@@ -74,13 +74,14 @@ describe("pipeline writers", () => {
 
   test("teachContact updates a contact on (user_id, identifier) unless it is locked", async () => {
     const { teachContact } = await import("../src/questions/teach-contact");
-    await teachContact("anna@example.com", "she is my colleague", "2026-10-05");
+    const owner = (await import("../src/db/tenant-id")).requireTenantId(BRIDGE_OWNER_ID);
+    await teachContact(owner, "anna@example.com", "she is my colleague", "2026-10-05");
     relationship = "friend";
-    await teachContact("anna@example.com", "actually a friend", "2026-10-06");
+    await teachContact(owner, "anna@example.com", "actually a friend", "2026-10-06");
     expect((await db.select().from(contacts)).map((c) => c.relationship)).toEqual(["friend"]);
     await db.update(contacts).set({ locked: true });
     relationship = "stranger";
-    await teachContact("anna@example.com", "never mind", "2026-10-07");
+    await teachContact(owner, "anna@example.com", "never mind", "2026-10-07");
     expect((await db.select().from(contacts)).map((c) => c.relationship)).toEqual(["friend"]);
   });
 

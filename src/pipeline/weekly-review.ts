@@ -6,6 +6,7 @@
 import { synthesize } from "../ai/openai";
 import { renderPromptText } from "../ai/active-prompts";
 import { createNote } from "../notes/store";
+import type { TenantId } from "../db/tenant-id";
 import { markAbsorbed, unabsorbedReviewAnswers } from "../questions/store";
 
 // The cap covers reasoning tokens too, so it sits well above the default 4096 that high effort would exhaust.
@@ -28,17 +29,18 @@ Return ONLY a JSON array of strings: ["insight1", "insight2", ...]`;
  * genuinely combine into a pattern. Either way the note carries `sourceQuestionIds`, so a bad
  * insight can be traced back to what was actually asked and answered.
  */
-export async function absorbReviewAnswers(): Promise<{ tokensIn: number; tokensOut: number; aiCalls: number }> {
-  const answered = await unabsorbedReviewAnswers();
+export async function absorbReviewAnswers(user: TenantId): Promise<{ tokensIn: number; tokensOut: number; aiCalls: number }> {
+  const answered = await unabsorbedReviewAnswers(user);
   if (answered.length === 0) return { tokensIn: 0, tokensOut: 0, aiCalls: 0 };
 
   if (answered.length === 1) {
     const q = answered[0]!;
     await createNote(
+      user,
       { content: `${q.question} ${q.answer}`.trim(), scope: "personal", sourceQuestionIds: [q.id] },
       { by: "system" },
     );
-    await markAbsorbed([q.id]);
+    await markAbsorbed(user, [q.id]);
     console.log(`[weekly-review] 1 review answer absorbed into 1 note (verbatim)`);
     return { tokensIn: 0, tokensOut: 0, aiCalls: 0 };
   }
@@ -58,10 +60,10 @@ export async function absorbReviewAnswers(): Promise<{ tokensIn: number; tokensO
   let written = 0;
   for (const insight of insights) {
     if (typeof insight !== "string" || !insight.trim()) continue;
-    await createNote({ content: insight.trim(), scope: "personal", sourceQuestionIds }, { by: "system" });
+    await createNote(user, { content: insight.trim(), scope: "personal", sourceQuestionIds }, { by: "system" });
     written++;
   }
-  await markAbsorbed(answered.map((q) => q.id));
+  await markAbsorbed(user, answered.map((q) => q.id));
 
   console.log(`[weekly-review] ${answered.length} review answer(s) absorbed into ${written} note(s)`);
   return { tokensIn: result.tokensIn, tokensOut: result.tokensOut, aiCalls: 1 };

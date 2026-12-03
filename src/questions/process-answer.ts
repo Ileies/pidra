@@ -7,6 +7,7 @@
  */
 import { errMessage, squash } from "../util/text";
 import { sendMessage } from "../ai/chat";
+import type { TenantId } from "../db/tenant-id";
 import { askedFrom, getAnsweredQuestion, setAnswerOutcome, type Question } from "./store";
 
 const MAX_SOURCES = 5;
@@ -32,19 +33,19 @@ function describe(question: Question, reason: string | null): string {
 }
 
 /** Never throws; safe to fire and forget. Outcome or failure lands on the question. A bridge that dies mid-turn leaves `answer_status = running`, and /questions/closed offers a rerun. */
-export async function processAnswer(id: string): Promise<void> {
+export async function processAnswer(user: TenantId, id: string): Promise<void> {
   let question: Question;
   try {
-    question = await getAnsweredQuestion(id);
+    question = await getAnsweredQuestion(user, id);
   } catch (err) {
     console.error(`[questions] Not processing ${id}:`, err);
     return;
   }
   if (question.kind === "review") return;
 
-  await setAnswerOutcome(id, "running", null);
+  await setAnswerOutcome(user, id, "running", null);
   try {
-    const asked = await askedFrom(id);
+    const asked = await askedFrom(user, id);
     const turn = await sendMessage(
       describe(question, asked.reason),
       asked.conversationId ?? undefined,
@@ -53,10 +54,10 @@ export async function processAnswer(id: string): Promise<void> {
     );
     const changed = turn.toolCalls.filter((c) => c.status === "executed").length;
     const outcome = turn.reply || (changed > 0 ? `${changed} change(s) made.` : "Nothing needed changing.");
-    await setAnswerOutcome(id, "done", outcome, turn.conversationId);
+    await setAnswerOutcome(user, id, "done", outcome, turn.conversationId);
   } catch (err) {
     const message = errMessage(err);
     console.error(`[questions] Acting on the answer to ${id} failed:`, err);
-    await setAnswerOutcome(id, "failed", message);
+    await setAnswerOutcome(user, id, "failed", message);
   }
 }

@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { EXTRACTION_MODEL, SYNTHESIS_MODEL } from "../src/ai/models";
 import { loadEmailAccounts, type EmailAccount } from "../src/config/email-accounts";
+import { ownerUserId } from "../src/db/owner";
 import { contextBuilderOutputDir } from "../src/config/data-dir";
 
 export type { EmailAccount };
@@ -33,7 +34,7 @@ function resolveGithubToken(): string | null {
 
 export async function loadConfig(): Promise<Config> {
   return {
-    emailAccounts: await loadEmailAccounts(),
+    emailAccounts: await loadEmailAccounts(ownerUserId()),
     emailYears: Number(process.env.CONTEXT_BUILDER_EMAIL_YEARS ?? 3),
     githubToken: resolveGithubToken(),
     extractionModel: EXTRACTION_MODEL,

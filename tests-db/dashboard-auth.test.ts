@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { fakeCookies, setPrivateEnv } from "./fixtures/dashboard";
-import { useTestDatabase } from "./fixtures/database";
+import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
 
 const database = await useTestDatabase();
 setPrivateEnv();
@@ -43,7 +43,7 @@ describe("sessions", () => {
 
   test("validates the live token and nothing else", async () => {
     const token = await auth.createSession(null);
-    expect(await auth.validateSession(token)).toEqual({ id: sha256(token) });
+    expect(await auth.validateSession(token)).toEqual({ id: sha256(token), user: BRIDGE_OWNER_ID });
     for (const bad of [undefined, "", "wrong", token.slice(1), `${token}x`, sha256(token)]) {
       expect(await auth.validateSession(bad)).toBeNull();
     }

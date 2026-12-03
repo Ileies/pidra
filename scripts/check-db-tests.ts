@@ -8,7 +8,7 @@
  * `PIDRA_TEST_LAYOUT=owner-bridge bun run test:db` runs the same files against the post-cutover production layout.
  */
 import { Glob } from "bun";
-import { startTestPostgres } from "./lib/test-postgres";
+import { BRIDGE_OWNER_ID, startTestPostgres } from "./lib/test-postgres";
 
 const args = process.argv.slice(2);
 const selected = args.filter((a) => a.endsWith(".test.ts"));
@@ -36,7 +36,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 try {
   // DATABASE_URL is set to the local maintenance database too, so a module that imports `src/db`
   // before `useTestDatabase()` runs can only ever reach this instance, never the `.env` one.
-  const env = { ...process.env, PIDRA_TEST_DATABASE_URL: pg.adminUrl, PIDRA_TEST_SUPERUSER_URL: pg.superuserUrl, DATABASE_URL: pg.adminUrl };
+  const env = { ...process.env, PIDRA_TEST_DATABASE_URL: pg.adminUrl, PIDRA_TEST_SUPERUSER_URL: pg.superuserUrl, DATABASE_URL: pg.adminUrl, PIDRA_OWNER_USER_ID: BRIDGE_OWNER_ID };
   async function runFile(file: string) {
     const proc = Bun.spawn([process.execPath, "test", `./${file.replace(/^\.\//, "")}`, ...passthrough], { env, stdout: "pipe", stderr: "pipe" });
     children.add(proc);

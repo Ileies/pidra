@@ -13,6 +13,7 @@ import type { Cookies } from "@sveltejs/kit";
 import { sql } from "#lib/server/postgres.js";
 import { AUTH_RP_ID, AUTH_ORIGIN } from "$app/env/private";
 import { hashToken, randomToken, SESSION_TTL_MS } from "./session-token";
+import { requireTenantId, type TenantId } from "$pipeline/db/tenant-id";
 
 export class AuthError extends Error {}
 
@@ -153,17 +154,17 @@ export async function createSession(userAgent: string | null): Promise<string> {
 }
 
 /** Validates the raw cookie value; touches `last_seen_at` at most once a day. */
-export async function validateSession(rawToken: string | undefined): Promise<{ id: string } | null> {
+export async function validateSession(rawToken: string | undefined): Promise<{ id: string; user: TenantId } | null> {
   if (!rawToken) return null;
   const id = await hashToken(rawToken);
-  const [row] = await sql()<SessionRow[]>`
-    SELECT ${sessionColumns()} FROM auth_sessions WHERE id = ${id} AND expires_at > now() LIMIT 1`;
+  const [row] = await sql()<(SessionRow & { userId: string })[]>`
+    SELECT ${sessionColumns()}, user_id AS "userId" FROM auth_sessions WHERE id = ${id} AND expires_at > now() LIMIT 1`;
   if (!row) return null;
   const lastSeen = row.lastSeenAt ? new Date(row.lastSeenAt).getTime() : 0;
   if (Date.now() - lastSeen > SESSION_TOUCH_MIN_INTERVAL_MS) {
     await sql()`UPDATE auth_sessions SET last_seen_at = now() WHERE id = ${id}`;
   }
-  return { id: row.id };
+  return { id: row.id, user: requireTenantId(row.userId) };
 }
 
 export async function revokeSessionByToken(rawToken: string): Promise<void> {

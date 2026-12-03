@@ -4,6 +4,7 @@ import { installShutdownHandlers } from "#lib/server/shutdown.js";
 import { MIRRORED_ROUTES } from "#lib/offline/tiers.js";
 import { loginUrl } from "#lib/loginUrl.js";
 import { SESSION_COOKIE, validateSession } from "#lib/server/auth.js";
+import { requireTenantId } from "$pipeline/db/tenant-id";
 import { AUTH_ORIGIN, AUTH_RP_ID, DATABASE_URL } from "$app/env/private";
 import { localProfileMode } from "#lib/offline/profile-mode.js";
 import { LOCAL_SHELL_STAMP, LOCAL_WORKER_PATH, fixtureProfileWorker } from "#lib/server/offline/fixtureProfileWorker.js";
@@ -120,7 +121,7 @@ export const handle: Handle = async ({ event, resolve }) => {
   event.locals.session = building
     ? null
     : BLACKHOLE_TEST
-      ? { id: "blackhole-test" }
+      ? { id: "blackhole-test", user: requireTenantId("00000000-0000-4000-8000-0000000000b0") }
       : await validateSession(event.cookies.get(SESSION_COOKIE));
 
   if (!building && !event.locals.session && !isPublic(event.url.pathname)) {

@@ -14,7 +14,7 @@ const contextBuilderPath = Bun.resolveSync("../dashboard/src/lib/server/contextB
 const realContextBuilder = await import(contextBuilderPath);
 mock.module(contextBuilderPath, () => ({
   ...realContextBuilder,
-  startRun: (mode: unknown) => { runner.start.push(mode); return runner.startResult; },
+  startRun: (user: unknown, mode: unknown) => { expect(user).toBe(BRIDGE_OWNER_ID); runner.start.push(mode); return runner.startResult; },
   stopRun: () => runner.stopResult,
 }));
 

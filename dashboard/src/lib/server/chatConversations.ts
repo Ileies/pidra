@@ -4,7 +4,8 @@
  * is where the model call and the conversation's `origin`/`surface` are decided. These two are
  * dashboard-only management actions on `/chat` that never touch the model.
  */
-import { sql } from "#lib/server/postgres.js";
+import { userQuery } from "#lib/server/postgres.js";
+import type { TenantId } from "$pipeline/db/tenant-id";
 
 export class ConversationError extends Error {}
 
@@ -14,16 +15,17 @@ function normaliseTitle(raw: string): string {
   return title;
 }
 
-export async function renameConversation(id: string, rawTitle: string): Promise<void> {
+export async function renameConversation(user: TenantId, id: string, rawTitle: string): Promise<void> {
   const title = normaliseTitle(rawTitle);
-  const [row] = await sql()`
-    UPDATE chat_conversations SET title = ${title} WHERE id = ${id} RETURNING id
+  const [row] = await userQuery(user)`
+    UPDATE public.chat_conversations SET title = ${title}
+    WHERE user_id = ${user} AND id = ${id} RETURNING id
   `;
   if (!row) throw new ConversationError(`Conversation ${id} not found`);
 }
 
 /** Cascades to `chat_messages` (FK `ON DELETE CASCADE`). Idempotent, like every other delete in
  *  the dashboard: a replay against an already-gone row is success, not a 404. */
-export async function deleteConversation(id: string): Promise<void> {
-  await sql()`DELETE FROM chat_conversations WHERE id = ${id}`;
+export async function deleteConversation(user: TenantId, id: string): Promise<void> {
+  await userQuery(user)`DELETE FROM public.chat_conversations WHERE user_id = ${user} AND id = ${id}`;
 }

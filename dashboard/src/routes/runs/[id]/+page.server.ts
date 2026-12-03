@@ -1,9 +1,11 @@
 import { isUuid } from "$pipeline/util/ids";
 import type { PageServerLoad } from "./$types";
 import { error } from "@sveltejs/kit";
-import { sql } from "#lib/server/postgres.js";
+import { userQuery } from "#lib/server/postgres.js";
 import { parseJsonb } from "#lib/jsonb.js";
-import { mapRun, runColumns } from "#lib/server/runs.js";
+import { requestUser } from "#lib/server/requestUser.js";
+import { loadRun } from "#lib/server/runs.js";
+import type { TenantId } from "$pipeline/db/tenant-id";
 import type { StepRow } from "#lib/runTrace.js";
 
 /**
@@ -11,31 +13,26 @@ import type { StepRow } from "#lib/runTrace.js";
  *
  * Runs from before 2026-10-01 have no step rows: the page then shows what `pipeline_runs` and the
  * report hold (total time, status, token counts) and says so, instead of drawing an empty graph.
- * Online-only. `mapRun`/`runColumns` come from `$lib/server/runs.ts`; the page builds the span tree
+ * Online-only. `loadRun` comes from `$lib/server/runs.ts`; the page builds the span tree
  * with `$lib/runTrace.ts`.
  */
 
-export const load: PageServerLoad = async ({ params }) => {
+export const load: PageServerLoad = async ({ params, locals }) => {
   if (!isUuid(params.id)) error(404, "No such run");
+  const user = requestUser(locals);
 
-  const [runRows, stepRows] = await Promise.all([
-    sql()`
-      SELECT ${runColumns()}
-      FROM pipeline_runs r
-      LEFT JOIN daily_reports d ON d.report_date = r.run_date
-      WHERE r.id = ${params.id}
-    `,
-    sql()`
+  const [run, stepRows] = await Promise.all([
+    loadRun(user, params.id),
+    userQuery(user)`
       SELECT
         id, parent_id, step, attempt, status, started_at, ended_at, duration_ms,
         tokens_in, tokens_out, ai_calls, search_calls, flex_retries, detail
-      FROM pipeline_run_steps
-      WHERE run_id = ${params.id}
+      FROM public.pipeline_run_steps
+      WHERE user_id = ${user} AND run_id = ${params.id}
       ORDER BY started_at, id
     `,
   ]);
 
-  const run = runRows[0];
   if (!run) error(404, "No such run");
 
   const iso = (value: unknown): string | null => (value == null ? null : new Date(value as string).toISOString());
@@ -57,7 +54,7 @@ export const load: PageServerLoad = async ({ params }) => {
     detail: parseJsonb<Record<string, unknown> | null>(row.detail, null),
   }));
 
-  return { run: mapRun(run), steps, jev: await jevSummary(params.id) };
+  return { run, steps, jev: await jevSummary(user, params.id) };
 };
 
 export interface JevTaskSummary {
@@ -79,9 +76,9 @@ export interface JevTaskSummary {
  * run's own token counts on purpose: those mix other providers. Empty until the table exists or the
  * run made no Jev call; a missing table must not take the page down.
  */
-async function jevSummary(runId: string): Promise<JevTaskSummary[]> {
+async function jevSummary(user: TenantId, runId: string): Promise<JevTaskSummary[]> {
   try {
-    const rows = await sql()`
+    const rows = await userQuery(user)`
       SELECT
         task, mode,
         count(*)::int AS calls,
@@ -92,8 +89,8 @@ async function jevSummary(runId: string): Promise<JevTaskSummary[]> {
         max(latency_ms)::int AS max_latency_ms,
         count(*) FILTER (WHERE influenced_report)::int AS influenced,
         COALESCE(array_agg(error_code ORDER BY error_code) FILTER (WHERE error_code IS NOT NULL), '{}') AS error_codes
-      FROM jev_decisions
-      WHERE run_id = ${runId}
+      FROM public.jev_decisions
+      WHERE user_id = ${user} AND run_id = ${runId}
       GROUP BY task, mode
       ORDER BY task, mode
     `;

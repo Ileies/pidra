@@ -6,7 +6,7 @@
  */
 
 import type { TenantId } from "$pipeline/db/tenant-id";
-import { sql, userQuery } from "#lib/server/postgres.js";
+import { userQuery } from "#lib/server/postgres.js";
 import { sanitizeSnippet } from "#lib/markdown.js";
 
 export type SearchKind = "report" | "extraction" | "note";
@@ -46,28 +46,19 @@ function toTsQuery(raw: string): string | null {
 
 const HEADLINE = "StartSel=<mark>, StopSel=</mark>, MaxFragments=2, FragmentDelimiter= … , MaxWords=18, MinWords=6";
 
-type Db = ReturnType<typeof sql>;
 type Located = Pick<SearchHit, "id" | "title" | "href" | "meta">;
 type Scan = { tsQuery: string; limit: number; query: string };
-interface Source {
-  legacy(db: Db, scan: Scan): Promise<SearchHit[]>;
-  tenant(user: TenantId, scan: Scan): Promise<SearchHit[]>;
-}
+type Source = (user: TenantId, scan: Scan) => Promise<SearchHit[]>;
 
 /** One kind of hit: its own indexed query, and how a row of it becomes a `SearchHit`. */
 function source<Row extends { snippet: string; score: number }>(
   kind: SearchKind,
-  fetchLegacy: (db: Db, tsQuery: string, limit: number) => Promise<Row[]>,
-  fetchTenant: (user: TenantId, tsQuery: string, limit: number) => Promise<Row[]>,
+  fetch: (user: TenantId, tsQuery: string, limit: number) => Promise<Row[]>,
   locate: (row: Row, query: string) => Located,
 ): Source {
-  const hits = (rows: Row[], query: string) => rows.map((row) => ({
+  return async (user, { tsQuery, limit, query }) => (await fetch(user, tsQuery, limit)).map((row) => ({
     kind, snippet: row.snippet, score: row.score, ...locate(row, query),
   }));
-  return {
-    legacy: async (db, { tsQuery, limit, query }) => hits(await fetchLegacy(db, tsQuery, limit), query),
-    tenant: async (user, { tsQuery, limit, query }) => hits(await fetchTenant(user, tsQuery, limit), query),
-  };
 }
 
 type ReportRow = { id: string; snippet: string; score: number };
@@ -79,15 +70,6 @@ type NoteRow = ReportRow & { scope: string };
 const SOURCES: Record<SearchKind, Source> = {
   report: source(
     "report",
-    (db, tsQuery, limit) => db<ReportRow[]>`
-      SELECT report_date::text AS id,
-             ts_headline('simple', full_report, to_tsquery('simple', ${tsQuery}), ${HEADLINE}) AS snippet,
-             ts_rank(search_tsv, to_tsquery('simple', ${tsQuery})) AS score
-      FROM daily_reports
-      WHERE search_tsv @@ to_tsquery('simple', ${tsQuery})
-      ORDER BY score DESC, report_date DESC
-      LIMIT ${limit}
-    `,
     (user, q, limit) => userQuery(user)<ReportRow>`
       SELECT report_date::text AS id,
              ts_headline('simple', full_report, to_tsquery('simple', ${q}), ${HEADLINE}) AS snippet,
@@ -101,21 +83,6 @@ const SOURCES: Record<SearchKind, Source> = {
   ),
   extraction: source(
     "extraction",
-    (db, tsQuery, limit) => db<ExtractionRow[]>`
-      SELECT e.id::text AS id,
-             e.run_date::text AS run_date,
-             coalesce(e.extracted_json ->> 'headline', e.extracted_json ->> 'key_claim', '(no headline)') AS title,
-             r.source_name,
-             ts_headline('simple',
-               coalesce(e.extracted_json ->> 'key_claim', '') || ' ' || coalesce(e.extracted_json ->> 'action_required', ''),
-               to_tsquery('simple', ${tsQuery}), ${HEADLINE}) AS snippet,
-             ts_rank(e.search_tsv, to_tsquery('simple', ${tsQuery})) AS score
-      FROM extractions e
-      JOIN raw_items r ON r.id = e.raw_item_id
-      WHERE e.search_tsv @@ to_tsquery('simple', ${tsQuery})
-      ORDER BY score DESC, e.run_date DESC
-      LIMIT ${limit}
-    `,
     (user, q, limit) => userQuery(user)<ExtractionRow>`
       SELECT e.id::text AS id, e.run_date::text AS run_date,
              coalesce(e.extracted_json ->> 'headline', e.extracted_json ->> 'key_claim', '(no headline)') AS title,
@@ -134,15 +101,6 @@ const SOURCES: Record<SearchKind, Source> = {
   ),
   note: source(
     "note",
-    (db, tsQuery, limit) => db<NoteRow[]>`
-      SELECT id::text AS id, scope,
-             ts_headline('simple', content, to_tsquery('simple', ${tsQuery}), ${HEADLINE}) AS snippet,
-             ts_rank(search_tsv, to_tsquery('simple', ${tsQuery})) AS score
-      FROM notes
-      WHERE deleted_at IS NULL AND search_tsv @@ to_tsquery('simple', ${tsQuery})
-      ORDER BY score DESC
-      LIMIT ${limit}
-    `,
     (user, q, limit) => userQuery(user)<NoteRow>`
       SELECT id::text AS id, scope,
              ts_headline('simple', content, to_tsquery('simple', ${q}), ${HEADLINE}) AS snippet,
@@ -161,13 +119,15 @@ const SOURCES: Record<SearchKind, Source> = {
   ),
 };
 
-async function rankedSearch(query: string, options: SearchOptions, run: (s: Source, scan: Scan) => Promise<SearchHit[]>): Promise<SearchHit[]> {
-  const tsQuery = toTsQuery(query);
+/** Account comes only from the verified session. The query cannot choose or omit a scope. */
+export async function search(user: TenantId, query: string, options: SearchOptions = {}): Promise<SearchHit[]> {
+  const bounded = query.slice(0, 512);
+  const tsQuery = toTsQuery(bounded);
   if (!tsQuery) return [];
 
   const limit = Math.min(Math.max(options.limit ?? 20, 1), 50);
   const kinds = options.kinds ?? (Object.keys(SOURCES) as SearchKind[]);
-  const hits = (await Promise.all(kinds.map((kind) => run(SOURCES[kind], { tsQuery, limit, query })))).flat();
+  const hits = (await Promise.all(kinds.map((kind) => SOURCES[kind](user, { tsQuery, limit, query: bounded })))).flat();
 
   // ts_headline does not escape the source text it wraps, so a report containing raw HTML would
   // otherwise come straight back out through the palette's {@html}.
@@ -175,13 +135,4 @@ async function rankedSearch(query: string, options: SearchOptions, run: (s: Sour
     .map((hit) => ({ ...hit, snippet: sanitizeSnippet(hit.snippet) }))
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);
-}
-
-export function search(query: string, options: SearchOptions = {}): Promise<SearchHit[]> {
-  return rankedSearch(query, options, (source, scan) => source.legacy(sql(), scan));
-}
-
-/** Account comes only from the verified session. The query cannot choose or omit a scope. */
-export function searchTenant(user: TenantId, query: string, options: SearchOptions = {}): Promise<SearchHit[]> {
-  return rankedSearch(query.slice(0, 512), options, (source, scan) => source.tenant(user, scan));
 }

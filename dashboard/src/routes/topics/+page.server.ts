@@ -2,7 +2,8 @@ import { isUuid } from "$pipeline/util/ids";
 import { readForm } from "#lib/server/form.js";
 import type { Actions } from "./$types";
 import { fail } from "@sveltejs/kit";
-import { sql } from "#lib/server/postgres.js";
+import { userQuery } from "#lib/server/postgres.js";
+import { requestUser } from "#lib/server/requestUser.js";
 
 // Topic curation write (`setStatus`), online-only. The read side is `+page.ts` (mirrored).
 
@@ -15,7 +16,8 @@ export const actions: Actions = {
    * story resolved is the user's own judgement about what should stop appearing in tomorrow's
    * briefing, and this page is the only place it can be made.
    */
-  setStatus: async ({ request }) => {
+  setStatus: async ({ request, locals }) => {
+    const user = requestUser(locals);
     const form = await readForm(request);
     const id = form.text("id");
     const status = form.text("status");
@@ -26,9 +28,9 @@ export const actions: Actions = {
     if (!isUuid(id)) {
       return fail(400, { error: "Invalid topic id" });
     }
-    await sql()`UPDATE active_topics SET status = ${status},
+    await userQuery(user)`UPDATE public.active_topics SET status = ${status},
       last_updated = CASE WHEN ${status} = 'active' THEN (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date ELSE last_updated END
-      WHERE id = ${id}`;
+      WHERE user_id = ${user} AND id = ${id}`;
     return { ok: true, id, status };
   },
 };

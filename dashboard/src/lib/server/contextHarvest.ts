@@ -1,4 +1,4 @@
-import { sql, userQuery } from "#lib/server/postgres.js";
+import { userQuery } from "#lib/server/postgres.js";
 import type { TenantId } from "$pipeline/db/tenant-id";
 import { renderMarkdown } from "#lib/markdown.js";
 
@@ -51,20 +51,6 @@ interface HarvestResult {
   run: HarvestRun | null;
   doc: HarvestDoc | null;
   skipped: { startedAt: string; mode: string; reason: string }[];
-}
-
-export async function loadHarvestDocument(): Promise<HarvestResult> {
-  const db = sql();
-
-  const runs = await db<HarvestRun[]>`
-    SELECT id, mode, started_at, completed_at, items_indexed, document
-    FROM context_builder_runs
-    WHERE status = 'completed'
-    ORDER BY started_at DESC
-    LIMIT ${CANDIDATE_RUNS}
-  `;
-
-  return renderHarvest(runs);
 }
 
 export async function loadTenantHarvestDocument(user: TenantId): Promise<HarvestResult> {

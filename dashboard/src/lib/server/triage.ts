@@ -14,7 +14,8 @@
  * newsletter yields one row per story, and the delivery with its stories makes an empty one obvious.
  */
 
-import { sql } from "#lib/server/postgres.js";
+import { userQuery } from "#lib/server/postgres.js";
+import type { TenantId } from "$pipeline/db/tenant-id";
 import { parseJsonb } from "#lib/jsonb.js";
 import { parseSender, parseTitle } from "#lib/mail.js";
 import { ingestFailures, type StepAttempt } from "#lib/pipeline.js";
@@ -77,19 +78,18 @@ interface Extracted {
 }
 
 
-export async function loadTriage(date: string): Promise<{ items: TriageItem[]; summary: TriageSummary }> {
-  const db = sql();
+export async function loadTriage(user: TenantId, date: string): Promise<{ items: TriageItem[]; summary: TriageSummary }> {
 
   const [rows, dropRows, runRows] = await Promise.all([
     // Bodies stay in Postgres: the header block carries the subject and sender, and a day of
     // newsletter HTML is megabytes the page has no use for. The original is one click away on
     // the detail page.
-    db<Row[]>`
+    userQuery(user)<Row>`
       WITH items AS (
-        SELECT id, source_type, source_name, account_id, received_at,
+        SELECT id, user_id, source_type, source_name, account_id, received_at,
                split_part(raw_content, E'\n\n', 1) AS raw_header
-        FROM raw_items
-        WHERE run_date = ${date} AND source_type = ANY(${MAIL_TYPES})
+        FROM public.raw_items
+        WHERE user_id = ${user} AND run_date = ${date} AND source_type = ANY(${MAIL_TYPES})
       )
       SELECT
         i.id AS raw_item_id,
@@ -112,24 +112,26 @@ export async function loadTriage(date: string): Promise<{ items: TriageItem[]; s
         e.ai_failed,
         f.event_type AS rating
       FROM items i
-      LEFT JOIN extractions e ON e.raw_item_id = i.id
-      LEFT JOIN source_quality q ON q.source_name = i.source_name
+      LEFT JOIN public.extractions e ON e.user_id = i.user_id AND e.raw_item_id = i.id
+      LEFT JOIN public.source_quality q ON q.user_id = i.user_id AND q.source_name = i.source_name
       LEFT JOIN LATERAL (
-        SELECT event_type FROM feedback_events
-        WHERE extraction_id = e.id AND event_type IN ('explicit_plus', 'explicit_minus')
+        SELECT event_type FROM public.feedback_events
+        WHERE user_id = ${user} AND extraction_id = e.id AND event_type IN ('explicit_plus', 'explicit_minus')
         ORDER BY created_at DESC LIMIT 1
       ) f ON true
       ORDER BY i.received_at DESC NULLS LAST, i.id,
                e.included_in_report DESC NULLS LAST, e.effective_relevance DESC NULLS LAST
     `,
-    db<DropRow[]>`
+    userQuery(user)<DropRow>`
       SELECT id, account_id, source_type, source_name, subject, sender, received_at, reason
-      FROM ingest_drops
-      WHERE run_date = ${date}
+      FROM public.ingest_drops
+      WHERE user_id = ${user} AND run_date = ${date}
       ORDER BY received_at DESC NULLS LAST
     `,
     // Newest run only, matching the report page's warning; earlier attempts are history (`/runs`).
-    db`SELECT step_errors FROM pipeline_runs WHERE run_date = ${date} ORDER BY started_at DESC LIMIT 1`,
+    userQuery(user)<{ step_errors: unknown }>`
+      SELECT step_errors FROM public.pipeline_runs
+      WHERE user_id = ${user} AND run_date = ${date} ORDER BY started_at DESC LIMIT 1`,
   ]);
 
   const items: TriageItem[] = [];

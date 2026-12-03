@@ -1,8 +1,9 @@
 import { resolve } from "node:path";
 import { mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { sql } from "#lib/server/postgres.js";
+import { userQuery } from "#lib/server/postgres.js";
 import { DATA_DIR } from "$app/env/private";
+import type { TenantId } from "$pipeline/db/tenant-id";
 
 // Dashboard runs with cwd = dashboard/ - the actual tool lives one level up.
 const PROJECT_ROOT = resolve(process.cwd(), "..");
@@ -91,9 +92,13 @@ function isAlive(pid: number): boolean {
   }
 }
 
-export async function getStatus(): Promise<ContextBuilderStatus> {
+/** The newest run row shown is the account's own; the process handle and checkpoint files are one per dashboard process. */
+export async function getStatus(user: TenantId): Promise<ContextBuilderStatus> {
   const [dbRunRows, checkpoint, errors] = await Promise.all([
-    sql()`SELECT id, mode, status, started_at, completed_at, items_indexed FROM context_builder_runs ORDER BY started_at DESC LIMIT 1`,
+    userQuery(user)<DbRun>`
+      SELECT id, mode, status, started_at, completed_at, items_indexed
+      FROM public.context_builder_runs WHERE user_id = ${user}
+      ORDER BY started_at DESC, id DESC LIMIT 1`,
     readJsonFile<CheckpointState>(CHECKPOINT_PATH),
     readJsonFile<CbError[]>(ERRORS_PATH),
   ]);
@@ -114,7 +119,8 @@ export async function getStatus(): Promise<ContextBuilderStatus> {
   };
 }
 
-export function startRun(mode: "full" | "update" | null): { ok: boolean; error?: string } {
+/** The child runs for `user`: its identity seam (`PIDRA_OWNER_USER_ID`) is set from the session, never inherited. */
+export function startRun(user: TenantId, mode: "full" | "update" | null): { ok: boolean; error?: string } {
   if (child) {
     const exitCode = child.exitCode;
     if (exitCode === null) {
@@ -130,6 +136,7 @@ export function startRun(mode: "full" | "update" | null): { ok: boolean; error?:
   child = Bun.spawn({
     cmd: ["bun", ...args],
     cwd: PROJECT_ROOT,
+    env: { ...process.env, PIDRA_OWNER_USER_ID: user },
     stdout: Bun.file(LOG_PATH),
     stderr: Bun.file(LOG_PATH),
   });

@@ -2,7 +2,8 @@ import { readForm } from "#lib/server/form.js";
 import { recentDailyScores } from "#lib/server/sourceScores.js";
 import type { Actions, PageServerLoad } from "./$types";
 import { error, fail } from "@sveltejs/kit";
-import { sql } from "#lib/server/postgres.js";
+import { userQuery } from "#lib/server/postgres.js";
+import { requestUser } from "#lib/server/requestUser.js";
 import { parseJsonb } from "#lib/jsonb.js";
 import { parseSender, parseTitle } from "#lib/mail.js";
 import { deleteSource, setSourceActive } from "#lib/server/sources.js";
@@ -89,24 +90,24 @@ type QualityRow = {
   unsubscribe_url: string | null;
 };
 
-export const load: PageServerLoad = async ({ params }) => {
+export const load: PageServerLoad = async ({ params, locals }) => {
   const sourceName = params.name;
-  const db = sql();
+  const user = requestUser(locals);
 
   const [qualityRows, dailyRows, rows, statsRows, ratingRows] = await Promise.all([
-    db<QualityRow[]>`
+    userQuery(user)<QualityRow>`
       SELECT source_name, trust_score, include_rate_30d, avg_revealed_relevance, quality_trend,
              promotional_rate_30d, composite_score_30d, is_active, disabled_at, disabled_reason,
              notes, updated_at, unsubscribe_url
-      FROM source_quality WHERE source_name = ${sourceName}
+      FROM public.source_quality WHERE user_id = ${user} AND source_name = ${sourceName}
     `,
-    recentDailyScores(sourceName),
+    recentDailyScores(user, sourceName),
     // The header block is all the template needs for a title, so the bodies stay in Postgres.
-    db<ItemRow[]>`
+    userQuery(user)<ItemRow>`
       WITH deliveries AS (
-        SELECT id, received_at, run_date::text AS run_date, source_type, split_part(raw_content, E'\n\n', 1) AS raw_header
-        FROM raw_items
-        WHERE source_name = ${sourceName}
+        SELECT id, user_id, received_at, run_date::text AS run_date, source_type, split_part(raw_content, E'\n\n', 1) AS raw_header
+        FROM public.raw_items
+        WHERE user_id = ${user} AND source_name = ${sourceName}
         ORDER BY received_at DESC NULLS LAST
         LIMIT ${DELIVERY_LIMIT}
       )
@@ -126,16 +127,16 @@ export const load: PageServerLoad = async ({ params }) => {
         e.run_date::text AS extraction_run_date,
         f.event_type AS rating
       FROM deliveries d
-      LEFT JOIN extractions e ON e.raw_item_id = d.id
+      LEFT JOIN public.extractions e ON e.user_id = d.user_id AND e.raw_item_id = d.id
       LEFT JOIN LATERAL (
-        SELECT event_type FROM feedback_events
-        WHERE extraction_id = e.id AND event_type IN ('explicit_plus', 'explicit_minus')
+        SELECT event_type FROM public.feedback_events
+        WHERE user_id = ${user} AND extraction_id = e.id AND event_type IN ('explicit_plus', 'explicit_minus')
         ORDER BY created_at DESC LIMIT 1
       ) f ON true
       ORDER BY d.received_at DESC NULLS LAST, d.id, e.effective_relevance DESC NULLS LAST
     `,
     // Lifetime totals, deliberately over every row rather than only the shown page.
-    db<Record<string, unknown>[]>`
+    userQuery(user)<Record<string, unknown>>`
       SELECT
         count(DISTINCT r.id)::int AS deliveries,
         count(e.id)::int AS items,
@@ -152,16 +153,16 @@ export const load: PageServerLoad = async ({ params }) => {
         avg(e.effective_relevance)::float8 AS avg_effective_relevance,
         min(r.received_at) AS first_seen,
         max(r.received_at) AS last_seen
-      FROM raw_items r
-      LEFT JOIN extractions e ON e.raw_item_id = r.id
-      WHERE r.source_name = ${sourceName}
+      FROM public.raw_items r
+      LEFT JOIN public.extractions e ON e.user_id = r.user_id AND e.raw_item_id = r.id
+      WHERE r.user_id = ${user} AND r.source_name = ${sourceName}
     `,
-    db<{ event_type: string; n: number }[]>`
+    userQuery(user)<{ event_type: string; n: number }>`
       SELECT f.event_type, count(*)::int AS n
-      FROM feedback_events f
-      JOIN extractions e ON e.id = f.extraction_id
-      JOIN raw_items r ON r.id = e.raw_item_id
-      WHERE r.source_name = ${sourceName} AND f.event_type IN ('explicit_plus', 'explicit_minus')
+      FROM public.feedback_events f
+      JOIN public.extractions e ON e.user_id = f.user_id AND e.id = f.extraction_id
+      JOIN public.raw_items r ON r.user_id = e.user_id AND r.id = e.raw_item_id
+      WHERE f.user_id = ${user} AND r.source_name = ${sourceName} AND f.event_type IN ('explicit_plus', 'explicit_minus')
       GROUP BY f.event_type
     `,
   ]);
@@ -243,14 +244,15 @@ export const load: PageServerLoad = async ({ params }) => {
 };
 
 export const actions: Actions = {
-  toggle: async ({ request, params }) => {
+  toggle: async ({ request, params, locals }) => {
+    const user = requestUser(locals);
     const form = await readForm(request);
     const sourceName = params.name;
     const isActive = form.flag("isActive");
     const reason = (form.text("reason")) || undefined;
 
     try {
-      await setSourceActive(sourceName, isActive, reason);
+      await setSourceActive(user, sourceName, isActive, reason);
     } catch (err) {
       console.error("source toggle failed", err);
       return fail(500, { error: "Could not update the source." });
@@ -258,11 +260,12 @@ export const actions: Actions = {
     return { ok: true };
   },
 
-  delete: async ({ params }) => {
+  delete: async ({ params, locals }) => {
     const sourceName = params.name;
+    const user = requestUser(locals);
 
     try {
-      await deleteSource(sourceName);
+      await deleteSource(user, sourceName);
     } catch (err) {
       console.error("source delete failed", err);
       return fail(500, { error: "Could not delete the source." });

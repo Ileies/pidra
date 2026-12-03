@@ -1,11 +1,11 @@
 // The Jev block of /runs/[id] against real SQL: the ledger is summarised per task and mode, apart
 // from the run's own counts, and a run without Jev rows (or without the table) shows nothing.
 import { beforeEach, describe, expect, test } from "bun:test";
-import { setPrivateEnv } from "./fixtures/dashboard";
-import { useTestDatabase } from "./fixtures/database";
+import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
+import { useAppLogin } from "./fixtures/app-login";
 
 const database = await useTestDatabase();
-setPrivateEnv();
+await useAppLogin(database);
 const { load } = await import("../dashboard/src/routes/runs/[id]/+page.server");
 
 let runId = "";
@@ -21,7 +21,7 @@ const row = (subject: string, over: Record<string, unknown> = {}) => ({
   error_code: null, influenced_report: false, ...over,
 });
 const insert = (...rows: Record<string, unknown>[]) => database.sql`insert into jev_decisions ${database.sql(rows)}`;
-const loadRun = () => load({ params: { id: runId } } as never) as Promise<{ jev: any[] }>;
+const loadRun = () => load({ params: { id: runId }, locals: { session: { id: "test-session", user: BRIDGE_OWNER_ID } } } as never) as Promise<{ jev: any[] }>;
 
 describe("/runs/[id] Jev summary", () => {
   test("a run without Jev rows shows nothing", async () => {

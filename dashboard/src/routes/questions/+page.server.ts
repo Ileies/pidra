@@ -3,7 +3,8 @@ import { readForm } from "#lib/server/form.js";
 import type { PageServerLoad, Actions } from "./$types";
 import { fail } from "@sveltejs/kit";
 import { bridgeAction, jsonPost } from "#lib/server/bridge.js";
-import { sql } from "#lib/server/postgres.js";
+import { userQuery } from "#lib/server/postgres.js";
+import { requestUser } from "#lib/server/requestUser.js";
 import { parseJsonb } from "#lib/jsonb.js";
 
 /**
@@ -65,16 +66,15 @@ function shape(row: Row) {
   };
 }
 
-export const load: PageServerLoad = async () => {
-  const db = sql();
-  const columns = () => db`
-    id, kind, question, status, status_detail, merged_into, answer, sources, history,
-    first_asked::text AS first_asked, last_asked::text AS last_asked, times_asked,
-    answered_at, updated_at
-  `;
-  const open = await db<Row[]>`
-    SELECT ${columns()} FROM questions
-    WHERE status = 'open'
+export const load: PageServerLoad = async ({ locals }) => {
+  const user = requestUser(locals);
+  const open = await userQuery(user)<Row>`
+    SELECT
+      id, kind, question, status, status_detail, merged_into, answer, sources, history,
+      first_asked::text AS first_asked, last_asked::text AS last_asked, times_asked,
+      answered_at, updated_at
+    FROM public.questions
+    WHERE user_id = ${user} AND status = 'open'
     ORDER BY (kind = 'item') DESC, last_asked DESC, created_at
   `;
 

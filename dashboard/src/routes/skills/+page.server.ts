@@ -2,7 +2,8 @@ import type { Actions, PageServerLoad } from "./$types";
 import { readForm } from "#lib/server/form.js";
 import { fail } from "@sveltejs/kit";
 import { bridgeAction, bridgeFetch, jsonPost } from "#lib/server/bridge.js";
-import { sql } from "#lib/server/postgres.js";
+import { userQuery } from "#lib/server/postgres.js";
+import { requestUser } from "#lib/server/requestUser.js";
 import { parseJsonb } from "#lib/jsonb.js";
 import { LOCAL_SKILLS } from "./catalog.js";
 
@@ -26,21 +27,22 @@ interface PendingExecution {
   created_at: string;
 }
 
-export const load: PageServerLoad = async () => {
+export const load: PageServerLoad = async ({ locals }) => {
+  const user = requestUser(locals);
   // The bridge owns edits and execution, but the registered catalog is part of this checkout
   // (`./catalog.ts`), so the page can still list skills (read-only data, no toggling) while the bridge is down.
   const [skillsRes, usageRows, pendingRows] = await Promise.all([
     bridgeFetch("/skills").catch(() => null),
-    sql()`
+    userQuery(user)`
       SELECT skill_name, count(*)::int AS uses
-      FROM skill_executions
-      WHERE created_at > now() - interval '30 days' AND status <> 'pending'
+      FROM public.skill_executions
+      WHERE user_id = ${user} AND created_at > now() - interval '30 days' AND status <> 'pending'
       GROUP BY skill_name
     `,
-    sql()`
+    userQuery(user)`
       SELECT id, run_date, skill_name, parameters, status, result, triggered_by, created_at
-      FROM skill_executions
-      WHERE status = 'pending'
+      FROM public.skill_executions
+      WHERE user_id = ${user} AND status = 'pending'
       ORDER BY created_at DESC
       LIMIT 100
     `,

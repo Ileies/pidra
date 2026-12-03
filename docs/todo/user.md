@@ -20,4 +20,7 @@ Ratings are 1-10 for importance and urgency, a suggestion the owner can reorder.
 
 ## Soon
 
+- **[JUDGMENT] Parked offline drafts - 3:** Drafts of a logged-out account stay in IndexedDB until that account returns and never expire. Decide whether they should expire or be wiped on logout (a privacy call), then implementation moves to `later.md`
+- **[JUDGMENT] Direct-run report preview - 1:** `src/pipeline/run.ts` no longer prints the REPORT PREVIEW (first 500 characters) after a direct run, removed for privacy. Say whether you want it back for dev runs
+
 - **[ACCOUNT] 30-day web-search check-in - 3:** Sign up for Tavily and Exa API access (a trial is fine) so their results can be compared with Brave on the same desk queries. With a key for each, the recall, source-quality and cost comparison and the keep-or-switch call can happen

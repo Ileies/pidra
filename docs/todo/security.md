@@ -22,6 +22,7 @@ Open security work, ordered by impact; every entry was re-checked against the co
 
 - **[SECURITY] Tenant logout:** There is no tenant logout or session revoke yet; the execute-only lookup can only resolve a session. Add revoke-one and revoke-all before any tenant route goes live.
 - **[SECURITY] Setup token comparison:** `AUTH_SETUP_TOKEN` is compared with `!==` in `dashboard/src/routes/setup/+page.server.ts`, not in constant time. Compare SHA-256 digests with `timingSafeEqual`, as the SMS webhook does.
+- **[SECURITY] Recovery codes:** using one recovery code leaves the account's other unused codes valid. Decide whether a recovery login should invalidate or regenerate the rest.
 - **[INFRA] Statement timeout:** The tenant statement timeout is 10 s (`src/db/tenant.ts`, `dashboard/src/lib/server/tenantQuery.ts`); check it against the largest tenant writes before going live.
 
 ## Host, secrets and recovery

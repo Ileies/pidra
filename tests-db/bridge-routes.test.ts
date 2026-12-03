@@ -3,9 +3,11 @@
 // dashboard proxies to (questions, quick actions, notes). Stores and SQL are real; see fixtures/bridge.ts.
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { useTestDatabase } from "./fixtures/database";
+import { ALL_TABLE_GRANTS, useAppConnection } from "./fixtures/app-connection";
 import { calls, loadBridge, resetStubs, stub } from "./fixtures/bridge";
 
 const database = await useTestDatabase();
+await useAppConnection(database, ALL_TABLE_GRANTS);
 const { call } = await loadBridge();
 const { db, questions, reportActions } = await import("../src/db");
 

@@ -1,24 +1,33 @@
 // src/pipeline/told.ts against real SQL: what the reader was told on the last days, from the news
-// section and from the briefing, and how far back each is remembered. No mocks.
+// section and from the briefing, how far back each is remembered, and that it never reads another account's. No mocks.
 import { beforeEach, describe, expect, test } from "bun:test";
-import { useTestDatabase } from "./fixtures/database";
+import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
+import { superuserSql, useAppConnection } from "./fixtures/app-connection";
+import { requireTenantId } from "../src/db/tenant-id";
 
 const database = await useTestDatabase();
-const { db, extractions, rawItems } = await import("../src/db");
+await useAppConnection(database, { raw_items: ["SELECT"], extractions: ["SELECT"] });
 const { recentlyTold } = await import("../src/pipeline/told");
 
 const DAY = "2026-10-20";
+const su = superuserSql(database);
+const owner = requireTenantId(BRIDGE_OWNER_ID);
+const other = requireTenantId(crypto.randomUUID());
+await su`insert into users (id, email) values (${other}, 'other@example.test')`;
 
 beforeEach(async () => {
-  await database.sql`truncate raw_items, extractions cascade`;
+  await su`truncate raw_items, extractions cascade`;
 });
 
 let seq = 0;
-async function told(sourceType: "web_news" | "newsletter", runDate: string, json: Record<string, unknown>, included = true) {
-  const [raw] = await db.insert(rawItems).values({
-    runDate, sourceType, sourceName: sourceType === "web_news" ? "news:world" : "Letter", messageId: `m-${++seq}`, rawContent: "x", receivedAt: `${runDate}T05:00:00.000Z`,
-  }).returning({ id: rawItems.id });
-  await db.insert(extractions).values({ rawItemId: raw.id, runDate, extractedJson: json, includedInReport: included, aiFailed: false });
+async function told(sourceType: "web_news" | "newsletter", runDate: string, json: Record<string, unknown>, included = true, user: string = owner) {
+  const [raw] = await su`
+    insert into raw_items (user_id, run_date, source_type, source_name, message_id, raw_content, received_at)
+    values (${user}, ${runDate}, ${sourceType}, ${sourceType === "web_news" ? "news:world" : "Letter"}, ${`m-${++seq}`}, 'x', ${`${runDate}T05:00:00.000Z`})
+    returning id`;
+  await su`
+    insert into extractions (user_id, raw_item_id, run_date, extracted_json, included_in_report, ai_failed)
+    values (${user}, ${raw.id}, ${runDate}, ${JSON.stringify(json)}::jsonb, ${included}, false)`;
 }
 
 const news = (headline: string) => ({ headline, key_claim: `${headline}, in short`, sources: [{ url: `https://news.example.com/${encodeURIComponent(headline)}` }] });
@@ -33,7 +42,7 @@ describe("recentlyTold", () => {
     await told("web_news", "2026-10-19", news("Unseen news"), false);
     await told("web_news", DAY, news("Today"));
 
-    expect((await recentlyTold(DAY)).map((t) => t.headline)).toEqual(["News 13 days ago", "Letter 6 days ago"]);
+    expect((await recentlyTold(owner, DAY)).map((t) => t.headline)).toEqual(["News 13 days ago", "Letter 6 days ago"]);
   });
 
   test("gives recent items a summary and the older ones only a headline", async () => {
@@ -41,7 +50,7 @@ describe("recentlyTold", () => {
     await told("newsletter", "2026-10-10", letter("Ten days ago"));
     await told("web_news", "2026-10-10", news("Ten days ago too"));
 
-    const result = await recentlyTold(DAY);
+    const result = await recentlyTold(owner, DAY);
     expect(result.map((t) => [t.headline, t.summary])).toEqual([
       ["Ten days ago too", undefined],
       ["Yesterday", "Yesterday, in short"],
@@ -53,13 +62,21 @@ describe("recentlyTold", () => {
     for (let i = 0; i < 155; i++) await told("newsletter", "2026-10-15", letter(`Letter ${i}`));
     await told("web_news", "2026-10-10", news("Old news"));
 
-    const result = await recentlyTold(DAY);
+    const result = await recentlyTold(owner, DAY);
     expect(result).toHaveLength(151);
     expect(result[0]!.headline).toBe("Old news");
   });
 
   test("skips an extraction that has no headline", async () => {
     await told("newsletter", "2026-10-19", { skip_reason: "ad" });
-    expect(await recentlyTold(DAY)).toEqual([]);
+    expect(await recentlyTold(owner, DAY)).toEqual([]);
+  });
+
+  test("never remembers what another account was told", async () => {
+    await told("web_news", "2026-10-19", news("Theirs only"), true, other);
+    await told("newsletter", "2026-10-19", letter("Mine only"));
+
+    expect((await recentlyTold(owner, DAY)).map((t) => t.headline)).toEqual(["Mine only"]);
+    expect((await recentlyTold(other, DAY)).map((t) => t.headline)).toEqual(["Theirs only"]);
   });
 });

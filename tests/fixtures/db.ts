@@ -6,6 +6,4 @@ import * as schema from "../../src/db/schema";
 export const dbModule = (db: unknown) => ({
   ...schema,
   db,
-  rawItemExists: async () => false,
-  existingMessageIds: async () => new Set<string>(),
 });

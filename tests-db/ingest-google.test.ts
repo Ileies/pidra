@@ -2,13 +2,26 @@
 // re-run refreshes instead of duplicating) and the task-list title lookup. Only `googleapis` is stubbed.
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { googleapisModule, googleState, resetGoogleState } from "../tests/fixtures/googleapis";
-import { useTestDatabase } from "./fixtures/database";
+import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
+import { superuserSql, useAppConnection } from "./fixtures/app-connection";
+import { requireTenantId } from "../src/db/tenant-id";
 
 mock.module("googleapis", () => googleapisModule);
 
 const database = await useTestDatabase();
+await useAppConnection(database, { raw_items: ["SELECT", "INSERT", "UPDATE"] });
 const { db, rawItems } = await import("../src/db");
-const google = await import("../src/ingest/google");
+const rawGoogle = await import("../src/ingest/google");
+const owner = requireTenantId(BRIDGE_OWNER_ID);
+const other = requireTenantId(crypto.randomUUID());
+const su = superuserSql(database);
+await su`insert into users (id, email) values (${other}, 'other@example.test')`;
+/** The ingest functions as the owner account runs them. */
+const google = {
+  ...rawGoogle,
+  ingestGoogleCalendar: (day: string) => rawGoogle.ingestGoogleCalendar(owner, day),
+  ingestGoogleTasks: (day: string) => rawGoogle.ingestGoogleTasks(owner, day),
+};
 
 const DAY1 = "2026-10-05";
 const DAY2 = "2026-10-06";
@@ -131,6 +144,27 @@ describe("ingestGoogleTasks", () => {
   test("no lists means nothing stored", async () => {
     expect(await google.ingestGoogleTasks(DAY1)).toBe(0);
     expect(await rows()).toHaveLength(0);
+  });
+});
+
+describe("account scope", () => {
+  test("the same external id is a separate row per account, and one account's refresh never touches the other's", async () => {
+    googleState.events = [{ id: "shared", summary: "Mine", start: { date: "2026-10-07" }, end: { date: "2026-10-08" } }];
+    await rawGoogle.ingestGoogleCalendar(owner, DAY1);
+    googleState.events = [{ id: "shared", summary: "Theirs", start: { date: "2026-10-07" }, end: { date: "2026-10-08" } }];
+    await rawGoogle.ingestGoogleCalendar(other, DAY2);
+
+    const all = await su`select user_id, run_date::text as run_date, raw_content from raw_items order by run_date`;
+    expect(all.map((r: { user_id: string; run_date: string }) => [r.user_id, r.run_date])).toEqual([[owner, DAY1], [other, DAY2]]);
+    expect(JSON.parse(all[0].raw_content).title).toBe("Mine");
+    expect(JSON.parse(all[1].raw_content).title).toBe("Theirs");
+  });
+
+  test("a message id held by another source is never overwritten as a snapshot", async () => {
+    await database.sql`insert into raw_items (user_id, run_date, source_type, message_id, raw_content) values (${owner}, ${DAY1}, 'newsletter', 'calendar:e1', 'mail')`;
+    googleState.events = [{ id: "e1", summary: "Clash", start: { date: "2026-10-07" }, end: { date: "2026-10-08" } }];
+    await expect(google.ingestGoogleCalendar(DAY2)).rejects.toThrow("unrelated source");
+    expect((await database.sql`select raw_content from raw_items`)[0].raw_content).toBe("mail");
   });
 });
 

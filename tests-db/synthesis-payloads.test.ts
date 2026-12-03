@@ -1,7 +1,9 @@
 // src/pipeline/phase5-synthesis.ts against real SQL: what Section 1, Section 2 and the News editor are
 // sent, which prompt they run with and what Section 1 marks as handed over. Only `synthesize` is a mock.
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { useTestDatabase } from "./fixtures/database";
+import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
+import { superuserSql, useAppConnection } from "./fixtures/app-connection";
+import { requireTenantId } from "../src/db/tenant-id";
 
 type Any = Record<string, any>;
 type Call = { prompt: string; payload: Any; options: Any };
@@ -22,7 +24,17 @@ mock.module("../src/ai/openai", () => ({
 }));
 
 const database = await useTestDatabase();
-const { runSection1, runSection2, runNewsSection } = await import("../src/pipeline/phase5-synthesis");
+await useAppConnection(database, {
+  extractions: ["SELECT", "UPDATE"], raw_items: ["SELECT"], prompt_versions: ["SELECT"], user_settings: ["SELECT"],
+  notes: ["SELECT"], note_loads: ["SELECT", "INSERT"],
+});
+const synthesis = await import("../src/pipeline/phase5-synthesis");
+const { runSection2, runNewsSection } = synthesis;
+const owner = requireTenantId(BRIDGE_OWNER_ID);
+const other = requireTenantId(crypto.randomUUID());
+const su = superuserSql(database);
+await su`insert into users (id, email) values (${other}, 'other@example.test')`;
+const runSection1 = (ctx: Parameters<typeof synthesis.runSection1>[1], day: string) => synthesis.runSection1(owner, ctx, day);
 const { activePrompt } = await import("../src/ai/active-prompts");
 const { SECTION1_CAPACITY } = await import("../src/pipeline/section1-handoff");
 
@@ -113,6 +125,17 @@ describe("Section 1", () => {
       { date: "2026-10-03", headline: "Parliament approves the budget" },
       { date: "2026-10-04", headline: "Grid storage startup raises a round", summary: "It raised 50 million" },
     ]);
+  });
+
+  test("handoff marks and the told memory never reach another account's rows", async () => {
+    const [raw] = await su`insert into raw_items (user_id, run_date, source_type, source_name, message_id, raw_content, received_at)
+      values (${other}, '2026-10-04', 'newsletter', 'x', 'theirs-1', 'x', '2026-10-04T05:00:00Z') returning id`;
+    const [theirs] = await su`insert into extractions (user_id, raw_item_id, run_date, extracted_json, included_in_report, ai_failed)
+      values (${other}, ${raw.id}, '2026-10-04', ${{ headline: "Theirs" }}, true, false) returning id`;
+
+    await runSection1(baseCtx({ newsletterItems: [extraction(theirs.id)] }), DAY);
+    expect(calls[0].payload.already_told).toBeNull();
+    expect((await su`select synthesis_handoff from extractions where id = ${theirs.id}`)[0].synthesis_handoff).toBeNull();
   });
 
   test("a failed read of what was told costs the repeat guard, not the briefing", async () => {

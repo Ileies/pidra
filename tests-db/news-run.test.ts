@@ -4,14 +4,16 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { useTestDatabase } from "./fixtures/database";
 import {
-  contextLoads, DAY, defaultStories, HEADLINES, loadContext, modelCalls, NOW, prompts, resetNewsDesks, storedDeliveries, storedStories, stub, type Any,
+  contextLoads, DAY, defaultStories, HEADLINES, loadContext, modelCalls, NEWS_DESK_GRANTS, NOW, OWNER, prompts, resetNewsDesks, storedDeliveries, storedStories, stub, type Any,
 } from "./fixtures/news-desks";
+import { useAppConnection } from "./fixtures/app-connection";
 
 const database = await useTestDatabase();
+await useAppConnection(database, NEWS_DESK_GRANTS);
 const { runNewsDesk } = await import("../src/news/run");
 const { SEARCH_BUDGET } = await import("../src/news/config");
 
-const run = (date = DAY, now = NOW, extra: Any = {}) => runNewsDesk(date, { now, loadContext, ...extra });
+const run = (date = DAY, now = NOW, extra: Any = {}) => runNewsDesk(OWNER, date, { now, loadContext, ...extra });
 const nextMorning = new Date("2026-10-06T05:00:00Z");
 const tellsWorldStory = (desk: string, over: Any = {}) => [{ ...defaultStories(desk)[0], headline: HEADLINES.world, ...over }];
 const duplicateOfByDesk = async () => Object.fromEntries((await storedStories(database)).map((r) => [r.json.desk, r.json.validation.duplicateOf]));

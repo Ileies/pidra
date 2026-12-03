@@ -4,6 +4,7 @@
 // `loadLongTermContext`'s fallback past a patch document (the 2026-09-11 incident). The db is a mock.
 import { beforeEach, expect, mock, test } from "bun:test";
 import * as schema from "../src/db/schema";
+import { requireTenantId } from "../src/db/tenant-id";
 import { dbModule } from "./fixtures/db";
 
 type Run = { document: unknown; outputPath?: string | null; completedAt: Date | null };
@@ -31,7 +32,12 @@ const db = {
 };
 
 mock.module("../src/db", () => dbModule(db));
-const { pickSections, loadLongTermContext, shareLongTermContext } = await import("../src/pipeline/long-term-context?long-term-context-test");
+// The scoped transaction is the mock itself: row filtering by account is covered against real SQL in tests-db.
+mock.module("../src/db/tenant", () => ({ withPipelineUser: async (_user: unknown, work: (tx: unknown) => unknown) => work(db) }));
+const { pickSections, loadLongTermContext: load, shareLongTermContext: share } = await import("../src/pipeline/long-term-context?long-term-context-test");
+const user = requireTenantId("00000000-0000-4000-8000-0000000000aa");
+const loadLongTermContext = () => load(user);
+const shareLongTermContext = () => share(user);
 
 const FULL = [
   "Preamble the builder never writes but a model might.",

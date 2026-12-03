@@ -2,7 +2,8 @@
 // client (the only network edges of a news desk run), installed on import, and the helpers around them.
 // Import this before `src/news/*`. Set fields on `stub` in a test; `resetNewsDesks()` restores them.
 import { mock } from "bun:test";
-import type { TestDatabase } from "./database";
+import { BRIDGE_OWNER_ID, type TestDatabase } from "./database";
+import { requireTenantId } from "../../src/db/tenant-id";
 
 export type Any = Record<string, any>;
 export type ModelCall = { kind: "queries" | "final"; desk: string; input: Any; options: Any };
@@ -101,6 +102,14 @@ mock.module("../../src/search/brave", () => ({
   braveSearch: (query: string, _count: number, options: Any) => brave("news", query, options),
   braveContext: (query: string, options: Any) => brave("context", query, options),
 }));
+
+/** The account a desk run is for, and the tables its stores, prompts and notes read through the app login. */
+export const OWNER = requireTenantId(BRIDGE_OWNER_ID);
+export const NEWS_DESK_GRANTS = {
+  raw_items: ["SELECT", "INSERT"], extractions: ["SELECT", "INSERT"], notes: ["SELECT"], note_loads: ["SELECT", "INSERT"],
+  prompt_versions: ["SELECT"], user_settings: ["SELECT"], jev_decisions: ["SELECT", "INSERT"],
+  pipeline_runs: ["SELECT"], pipeline_run_steps: ["SELECT", "INSERT", "UPDATE"],
+} as const;
 
 export const loadContext = async () => {
   contextLoads.push(1);

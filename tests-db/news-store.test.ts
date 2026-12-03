@@ -1,11 +1,27 @@
 // src/news/store.ts against real SQL: a desk's delivery and stories are stored whole or not at all,
 // and a desk stored by an earlier run is reused. No mocks.
 import { beforeEach, describe, expect, test } from "bun:test";
-import { useTestDatabase } from "./fixtures/database";
+import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
+import { superuserSql, useAppConnection } from "./fixtures/app-connection";
+import { requireTenantId } from "../src/db/tenant-id";
 
 const database = await useTestDatabase();
+await useAppConnection(database, {
+  raw_items: ["SELECT", "INSERT"], extractions: ["SELECT", "INSERT"], notes: ["SELECT", "INSERT"], note_loads: ["SELECT", "INSERT"],
+});
 const { db, notes, rawItems } = await import("../src/db");
-const store = await import("../src/news/store");
+const rawStore = await import("../src/news/store");
+const owner = requireTenantId(BRIDGE_OWNER_ID);
+const other = requireTenantId(crypto.randomUUID());
+const su = superuserSql(database);
+await su`insert into users (id, email) values (${other}, 'other@example.test')`;
+/** The store as the owner account uses it. */
+const store = {
+  persist: (...args: Parameters<typeof rawStore.persist> extends [unknown, ...infer R] ? R : never) => rawStore.persist(owner, ...args),
+  lastScanEnd: (day: string) => rawStore.lastScanEnd(owner, day),
+  loadReusedDesks: (desks: Parameters<typeof rawStore.loadReusedDesks>[1], day: string) => rawStore.loadReusedDesks(owner, desks, day),
+  priorities: rawStore.priorities,
+};
 const { DESKS, NEWS_SOURCE_TYPE, deskMessageId } = await import("../src/news/config");
 
 const DAY = "2026-10-05";
@@ -117,6 +133,27 @@ describe("persist", () => {
     await expect(store.persist(answer("world", []), [candidate("world", "Fine story"), bad], DAY, WINDOW)).rejects.toThrow();
     expect(await db.select().from(rawItems)).toHaveLength(0);
     expect(await extractionRows()).toHaveLength(0);
+  });
+});
+
+describe("account scope", () => {
+  test("another account's desks and scans are invisible, and the same desk and date can be stored for both", async () => {
+    expect(await persistDesk("world", ["Mine"])).toBe(1);
+    const theirs = candidate("world", "Theirs");
+    expect(await rawStore.persist(other, answer("world", [theirs.story]), [theirs], DAY, WINDOW)).toBe(1);
+
+    const [mineStored, theirsStored] = await Promise.all([
+      store.loadReusedDesks([...DESKS], DAY), rawStore.loadReusedDesks(other, [...DESKS], DAY),
+    ]);
+    expect(mineStored.candidates.map((c) => c.story.headline)).toEqual(["Mine"]);
+    expect(theirsStored.candidates.map((c) => c.story.headline)).toEqual(["Theirs"]);
+    expect(await su`select user_id from raw_items order by user_id`).toHaveLength(2);
+
+    expect(await rawStore.lastScanEnd(other, "2026-10-06")).not.toBeNull();
+    await su`delete from extractions where user_id = ${other}`;
+    await su`delete from raw_items where user_id = ${other}`;
+    expect(await rawStore.lastScanEnd(other, "2026-10-06")).toBeNull();
+    expect((await store.lastScanEnd("2026-10-06"))).not.toBeNull();
   });
 });
 

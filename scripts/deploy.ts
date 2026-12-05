@@ -275,13 +275,19 @@ else {
   else {
     try {
       const { SQL } = await import("bun");
+      const { ownerUserId } = await import("../src/db/owner");
+      const owner = ownerUserId();
       const sql = new SQL(dbUrl.href);
-      const runs = await sql`
-        select started_at,
-               document is not null as has_document,
-               coalesce(document->>'fullContext' ~ '(^|\n)# [1-5]\.', false) as has_sections
-        from context_builder_runs where status = 'completed'
-        order by started_at desc limit ${CANDIDATE_RUNS}`;
+      // Row security is forced, so the read is scoped to the owner explicitly (no ambient role setting).
+      const runs = await sql.begin(async (tx) => {
+        await tx`select set_config('app.user_id', ${owner}, true)`;
+        return tx`
+          select started_at,
+                 document is not null as has_document,
+                 coalesce(document->>'fullContext' ~ '(^|\n)# [1-5]\.', false) as has_sections
+          from context_builder_runs where user_id = ${owner}::uuid and status = 'completed'
+          order by started_at desc limit ${CANDIDATE_RUNS}`;
+      });
       await sql.close();
       const winner = runs.findIndex((r: { has_sections: boolean }) => r.has_sections);
       if (runs.length === 0) report(false, "no completed Context Builder run");

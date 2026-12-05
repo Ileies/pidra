@@ -6,7 +6,8 @@ import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CutoverError, maskEmail, parseCutoverArgs, runCutover, type CutoverOptions } from "../scripts/migrations/cutover";
-import { applyOwnerBridge, removeOwnerBridge, verifyOwnerBridge } from "../scripts/migrations/owner-bridge";
+import { applyOwnerBridge, bridgeState, removeOwnerBridge, verifyOwnerBridge } from "../scripts/migrations/owner-bridge";
+import { parseRemoveBridgeArgs, runRemoveBridge, type RemoveBridgeOptions } from "../scripts/migrations/remove-bridge";
 import { createOwnedDatabase, createProdLikeRoles, grantBridgeParameter, loadAsOwner, uniqueProdRoles, urlAs, type ProdRoles } from "../scripts/migrations/prod-like";
 import { assertThrowawayUrl } from "../scripts/lib/test-postgres";
 import { LEGACY_TENANT_TABLES } from "../src/db/tenant-catalog";
@@ -245,5 +246,75 @@ describe("arguments and output", () => {
     expect(() => parseCutoverArgs([...base, "--dry-run"], {})).toThrow("CUTOVER_DATABASE_URL");
     expect(() => parseCutoverArgs(["--dry-run", "--owner-email", "a@b.invalid", "--bridge-roles", "x"], { CUTOVER_DATABASE_URL: "u" })).toThrow("--expect-db");
     expect(() => parseCutoverArgs([...base, "--dry-run", "--url", "x"], { CUTOVER_DATABASE_URL: "u" })).toThrow("Unknown");
+  });
+});
+
+describe("remove-bridge", () => {
+  /** A cut-over database with the bridge on, like production today, and the options to remove it. */
+  async function bridged() {
+    const env = await fresh();
+    const { ownerId } = await runCutover(env.login, env.options);
+    const options: RemoveBridgeOptions = {
+      expectDb: env.db, expectUser: env.roles.owner, expectSessionUser: env.roles.login, ownerId,
+      bridgeRoles: env.options.bridgeRoles, dryRun: false, log: () => {},
+    };
+    return { env, ownerId, options };
+  }
+  const failure = async (p: Promise<unknown>) => { try { await p; return null; } catch (e) { return (e as Error).message; } };
+  const scoped = async (env: Env, ownerId: string) => env.su.begin(async (tx) => {
+    await tx`SELECT set_config('app.user_id', ${ownerId}, true)`;
+    return (await tx`SELECT count(*)::int AS n FROM daily_reports`)[0].n;
+  });
+
+  test("dry run reports and rolls back, apply drops defaults and pins, and a second run does nothing", async () => {
+    const { env, ownerId, options } = await bridged();
+    const lines: string[] = [];
+    const dry = await runRemoveBridge(env.login, { ...options, dryRun: true, log: (l) => lines.push(l) });
+    expect(dry).toMatchObject({ committed: false, changed: true });
+    expect(lines.join("\n")).toContain("DRY RUN");
+    expect(await verifyOwnerBridge(env.su, ownerId, options.bridgeRoles)).toEqual([]);
+
+    const done = await runRemoveBridge(env.login, options);
+    expect(done).toMatchObject({ committed: true, changed: true });
+    expect(done.counts.daily_reports).toBe(30);
+    const state = await bridgeState(env.su, options.bridgeRoles);
+    expect(state).toEqual({ tables: [], pinned: {} });
+    expect(await scoped(env, ownerId)).toBe(30);
+
+    // A fresh connection is no longer pinned: it sees no rows and cannot insert without naming an account.
+    const next = new SQL(env.urlFor(env.roles.login), { max: 1 });
+    try {
+      expect((await next`SELECT coalesce(current_setting('app.user_id', true), '') AS v`)[0].v).toBe("");
+      expect((await next`SELECT count(*)::int AS n FROM daily_reports`)[0].n).toBe(0);
+      expect(await failure(next`INSERT INTO notes (scope, content) VALUES ('personal', 'x')`)).not.toBeNull();
+    } finally { await next.close(); }
+
+    expect(await runRemoveBridge(env.login, options)).toMatchObject({ committed: false, changed: false });
+  });
+
+  test("refuses another owner id, a running pipeline, the wrong database and a missing grant, changing nothing", async () => {
+    const { env, ownerId, options } = await bridged();
+    const intact = async () => expect(await verifyOwnerBridge(env.su, ownerId, options.bridgeRoles)).toEqual([]);
+    expect(await failure(runRemoveBridge(env.login, { ...options, ownerId: crypto.randomUUID() }))).toContain("different account");
+    expect(await failure(runRemoveBridge(env.login, { ...options, expectDb: "wrong" }))).toContain("not the expected");
+    expect(await failure(runRemoveBridge(env.login, { ...options, ownerId: "nope" }))).toContain("UUID");
+    await env.su`UPDATE pipeline_runs SET status = 'running' WHERE id = (SELECT id FROM pipeline_runs LIMIT 1)`.catch(() => {});
+    const running = (await env.su`SELECT count(*)::int AS n FROM pipeline_runs WHERE status = 'running'`)[0].n;
+    if (running > 0) expect(await failure(runRemoveBridge(env.login, options))).toContain("still running");
+    await intact();
+    await env.su`UPDATE pipeline_runs SET status = 'completed' WHERE status = 'running'`;
+    for (const r of [env.roles.login, env.roles.owner]) await admin.unsafe(`REVOKE SET ON PARAMETER app.user_id FROM ${r}`);
+    expect(await failure(runRemoveBridge(env.login, options))).toContain("superuser must first run");
+    await intact();
+  });
+
+  test("parses only explicit, complete arguments", () => {
+    const base = ["--expect-db", "pidra", "--owner-id", crypto.randomUUID(), "--bridge-roles", "pidra,ileies"];
+    const ok = parseRemoveBridgeArgs([...base, "--dry-run"], { REMOVE_BRIDGE_DATABASE_URL: "postgres://x/y" });
+    expect(ok.options).toMatchObject({ expectDb: "pidra", expectUser: "pidra", expectSessionUser: "pidra", dryRun: true, bridgeRoles: ["pidra", "ileies"] });
+    expect(() => parseRemoveBridgeArgs(base, { REMOVE_BRIDGE_DATABASE_URL: "u" })).toThrow("exactly one");
+    expect(() => parseRemoveBridgeArgs([...base, "--dry-run"], {})).toThrow("REMOVE_BRIDGE_DATABASE_URL");
+    expect(() => parseRemoveBridgeArgs(["--dry-run", "--bridge-roles", "x", "--owner-id", "y"], { REMOVE_BRIDGE_DATABASE_URL: "u" })).toThrow("--expect-db");
+    expect(() => parseRemoveBridgeArgs([...base, "--dry-run", "--url", "x"], { REMOVE_BRIDGE_DATABASE_URL: "u" })).toThrow("Unknown");
   });
 });

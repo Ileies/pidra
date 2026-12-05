@@ -11,6 +11,8 @@
     "db:rehearse-tenant": "bun --no-env-file scripts/migrations/rehearse.ts",
     "db:cutover": "bun --no-env-file scripts/migrations/cutover.ts",
     "db:rehearse-prod-copy": "bun --no-env-file scripts/migrations/prod-copy-rehearsal.ts",
+    "db:remove-bridge": "bun --no-env-file scripts/migrations/remove-bridge.ts",
+    "db:rehearse-remove-bridge": "bun --no-env-file scripts/migrations/remove-bridge-rehearsal.ts",
     "test:db:bridge": "PIDRA_TEST_LAYOUT=owner-bridge bun run scripts/check-db-tests.ts",
     "test": "bun test ./tests",
     "test:db": "bun run scripts/check-db-tests.ts",

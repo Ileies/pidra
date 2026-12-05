@@ -129,6 +129,18 @@ export async function removeOwnerBridge(sql: SQL, roles: readonly string[]): Pro
   });
 }
 
+/** What is left of the bridge: legacy tables whose user_id still defaults from the GUC, and the given roles that are
+ * still pinned (role -> owner id). Both empty means the bridge is gone. */
+export async function bridgeState(sql: SQL, roles: readonly string[]): Promise<{ tables: string[]; pinned: Record<string, string> }> {
+  validate(roles);
+  const defaults = await bridgeableDefaults(sql);
+  const settings = await roleSettings(sql);
+  return {
+    tables: LEGACY_TENANT_TABLES.filter((t) => isBridgeDefault(defaults.get(t) ?? null)),
+    pinned: Object.fromEntries(roles.filter((r) => settings.has(r)).map((r) => [r, settings.get(r)!])),
+  };
+}
+
 /** Problems found, empty when the bridge is complete: every legacy default present and every role pinned to the owner. */
 export async function verifyOwnerBridge(sql: SQL, ownerId: string, roles: readonly string[]): Promise<string[]> {
   validate(roles, ownerId);

@@ -63,7 +63,7 @@ test("after the final migration every account table forces owner-scoped RLS with
     const open = tables.filter((t: { rls: boolean; forced: boolean }) => !t.rls || !t.forced).map((t: { name: string }) => t.name);
     expect(open).toEqual([...CURRENT_PLATFORM_TABLES, "schema_migrations"].sort());
     const policies = await db`SELECT tablename, policyname, cmd, qual, with_check, roles::text AS roles
-      FROM pg_policies WHERE schemaname = 'public' AND tablename <> 'users' AND policyname <> 'resolver_one_digest'`;
+      FROM pg_policies WHERE schemaname = 'public' AND tablename <> 'users' AND policyname NOT IN ('resolver_one_digest','resolver_one_credential','directory_credentials','directory_grants')`;
     const scoped = [...LEGACY_TENANT_TABLES, ...SCOPED_TENANT_TABLES].sort();
     expect(policies.map((p: { tablename: string }) => p.tablename).sort()).toEqual(scoped);
     for (const p of policies) {

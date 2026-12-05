@@ -7,7 +7,7 @@
  * Layouts. Default: the template comes from `drizzle-kit export` (the tenant shape the code declares) and
  * every connection is the harness superuser. Owner bridge: `PIDRA_TEST_LAYOUT=owner-bridge bun run test:db`
  * builds the template as production will look after the cutover instead: the immutable legacy fixture, migrations
- * 0001-0013 without 0005 and the owner bridge, applied by `runCutover` as a login acting as a non-superuser table
+ * 0001-0014 without 0005 and 0014 and the owner bridge, applied by `runCutover` as a login acting as a non-superuser table
  * owner. Test files then connect as that owner (`adminUrl` names it), so forced RLS is enforced and legacy
  * code runs owner-scoped; `superuserUrl` stays available for harness work. Tests that build their own
  * superuser-only fixtures (roles, other databases) fail in this layout and are expected to.
@@ -17,6 +17,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { runCutover } from "../migrations/cutover";
+import { readMigrations } from "../migrations/runner";
 import { createOwnedDatabase, createProdLikeRoles, grantBridgeParameter, loadAsOwner, PROD_LOGIN_ROLE, PROD_OWNER_ROLE, urlAs } from "../migrations/prod-like";
 
 export const TEMPLATE = "tpl";
@@ -138,6 +139,28 @@ async function buildOwnerBridgeTemplate(superuserUrl: string): Promise<void> {
   } finally { await login.close(); }
 }
 
+/** The two no-login roles every default-layout clone's `pidra_auth` functions belong to (cluster-wide, harness only). */
+export const TEST_SESSION_ROLES = { definer: "pidra_test_session_definer", execute: "pidra_test_session_execute" } as const;
+
+/**
+ * Migrations 0005 and 0014 on the default-layout template, so the dashboard's session and passkey
+ * lookups (`pidra_auth.*`) exist in every clone like in production. Tests connect as the harness
+ * superuser, which may execute them; a test that wants the real least-privilege path grants
+ * `TEST_SESSION_ROLES.execute` to its own login.
+ */
+async function installSessionLookup(template: SQL): Promise<void> {
+  const files = (await readMigrations()).filter((m) => m.version === 5 || m.version === 14);
+  await template.begin(async (tx) => {
+    for (const role of Object.values(TEST_SESSION_ROLES)) {
+      await tx.unsafe(`CREATE ROLE ${role} NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION`);
+    }
+    await tx`SELECT set_config('pidra.migration_enforce', 'on', true),
+                    set_config('pidra.migration_session_definer', ${TEST_SESSION_ROLES.definer}, true),
+                    set_config('pidra.migration_session_execute', ${TEST_SESSION_ROLES.execute}, true)`;
+    for (const file of files) await tx.unsafe(file.sql);
+  });
+}
+
 /** `template: false` starts a bare cluster (no `tpl`) for tooling that restores its own data, like the prod-copy rehearsal. */
 export async function startTestPostgres(opts: { template?: boolean } = {}): Promise<TestPostgres> {
   sweepStale();
@@ -174,6 +197,7 @@ export async function startTestPostgres(opts: { template?: boolean } = {}): Prom
     await template.unsafe(await exportDdl());
     // DDL kept out of the Drizzle schema on purpose (the generated search columns); see the file.
     await template.unsafe(await Bun.file(join(ROOT, "src/db/search-columns.sql")).text());
+    await installSessionLookup(template);
     await template.close();
     return { adminUrl: superuserUrl, superuserUrl, binDir: bin, stop };
   } catch (err) {

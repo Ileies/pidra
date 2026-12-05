@@ -83,11 +83,11 @@ describe("cutover", () => {
     const report = await runCutover(env.login, env.options);
     expect(report.committed).toBe(true);
     expect(report.applied.length).toBe(12);
-    expect(report.skipped).toEqual(["0005_single_session_lookup.sql"]);
+    expect(report.skipped).toEqual(["0005_single_session_lookup.sql", "0014_account_lookup.sql"]);
     const ledger = await env.su`SELECT version FROM schema_migrations ORDER BY version`;
     expect(ledger.map((r) => r.version)).toEqual([1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13]);
-    const [skip] = await env.su`SELECT version, reason FROM schema_migration_skips`;
-    expect(skip.version).toBe(5);
+    const skips = await env.su`SELECT version FROM schema_migration_skips ORDER BY version`;
+    expect(skips.map((r) => r.version)).toEqual([5, 14]);
     expect((await env.su`SELECT 1 FROM pg_namespace WHERE nspname = 'pidra_auth'`).length).toBe(0);
     expect(await verifyOwnerBridge(env.su, report.ownerId, env.options.bridgeRoles)).toEqual([]);
 
@@ -115,7 +115,7 @@ describe("cutover", () => {
     expect(await refusal(runCutover(env.login, { ...env.options, expectUser: "pidra" }))).toContain("current_user");
     expect(await refusal(runCutover(env.login, { ...env.options, expectSessionUser: "ileies" }))).toContain("session_user");
     expect(await refusal(runCutover(env.login, { ...env.options, skip: [] }))).toContain("--skip=5");
-    expect(await refusal(runCutover(env.login, { ...env.options, skip: [5, 6] }))).toContain("Only migration 5");
+    expect(await refusal(runCutover(env.login, { ...env.options, skip: [5, 6] }))).toContain("Only migrations 5 and 14");
     const root = new SQL(urlAs(superuserUrl, "test", env.db), { max: 1 });
     try {
       expect(await refusal(runCutover(root, { ...env.options, expectUser: "test", expectSessionUser: "test" }))).toContain("superuser");
@@ -145,7 +145,7 @@ describe("cutover", () => {
     const dir = await mkdtemp(join(tmpdir(), "pidra-cutover-"));
     try {
       await cp(new URL("../migrations", import.meta.url), dir, { recursive: true });
-      await writeFile(join(dir, "0014_sabotage.sql"), "ALTER TABLE public.notes DISABLE ROW LEVEL SECURITY;\n");
+      await writeFile(join(dir, "0015_sabotage.sql"), "ALTER TABLE public.notes DISABLE ROW LEVEL SECURITY;\n");
       const message = await refusal(runCutover(env.login, { ...env.options, migrationsDir: dir }));
       expect(message).toContain("Post-check failed");
       expect(message).toContain("forced row security");
@@ -160,9 +160,9 @@ describe("cutover", () => {
     const dir = await mkdtemp(join(tmpdir(), "pidra-cutover-"));
     try {
       await cp(new URL("../migrations", import.meta.url), dir, { recursive: true });
-      await writeFile(join(dir, "0014_broken.sql"), "SELECT 1 / 0 AS secret_value_marker;\n");
+      await writeFile(join(dir, "0015_broken.sql"), "SELECT 1 / 0 AS secret_value_marker;\n");
       const message = await refusal(runCutover(env.login, { ...env.options, migrationsDir: dir }));
-      expect(message).toContain("0014_broken.sql");
+      expect(message).toContain("0015_broken.sql");
       expect(message).toContain("SQLSTATE 22012");
       expect(message).not.toContain("secret_value_marker");
       expect(await shape(env.su, env.roles)).toEqual(untouched);

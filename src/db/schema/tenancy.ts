@@ -1,4 +1,4 @@
-// Identity table and the owner-column helpers; the schema matches the database after migrations 0001-0013.
+// Identity table and the owner-column helpers; the schema matches the database after migrations 0001-0014.
 import { sql } from "drizzle-orm";
 import { check, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { pk, timestamptz } from "./columns";

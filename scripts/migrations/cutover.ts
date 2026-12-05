@@ -1,5 +1,5 @@
 // Production cutover: one transaction that moves the live single-owner database onto the tenant layout
-// (migrations 0001-0013 minus --skip) and applies the owner bridge. Not the fixture rehearsal.
+// (migrations 0001-0014 minus --skip) and applies the owner bridge. Not the fixture rehearsal.
 //
 //   CUTOVER_DATABASE_URL=postgres://... bun --no-env-file scripts/migrations/cutover.ts \
 //     --expect-db pidra --expect-session-user ileies --owner-email <email> \
@@ -17,8 +17,9 @@ import { guardedSql, readMigrations } from "./runner";
 
 const ROLE = /^[a-z][a-z0-9_]{0,62}$/;
 const LOCK_KEY: [number, number] = [73482910, 12470]; // same key as the fixture runner
-/** Only the session lookup may be skipped: 0006-0013 were checked not to reference pidra_auth or its roles. */
-const SKIPPABLE = new Set([5]);
+/** Only the session lookup may be skipped (0005, and 0014 which builds on its schema and roles):
+ * 0006-0013 were checked not to reference pidra_auth or its roles. `--skip=5` implies 14. */
+const SKIPPABLE = new Set([5, 14]);
 /** Table row counts that must survive untouched: every legacy table plus the platform counter. */
 const COUNTED = [...LEGACY_TENANT_TABLES, "brave_daily_usage"] as const;
 
@@ -86,7 +87,7 @@ function validate(o: CutoverOptions): void {
   if (!o.expectDb || !ROLE.test(o.expectUser) || !ROLE.test(o.expectSessionUser)) throw new CutoverError("Expected database and roles must be given explicitly");
   if (!/^[^\s@\0]+@[^\s@\0]+\.[^\s@\0]+$/.test(o.ownerEmail)) throw new CutoverError("Owner email is not a plausible address");
   if (!o.bridgeRoles.length || !o.bridgeRoles.every((r) => ROLE.test(r))) throw new CutoverError("Bridge roles must be a list of role names");
-  if (!o.skip.every((v) => SKIPPABLE.has(v))) throw new CutoverError("Only migration 5 may be skipped");
+  if (!o.skip.every((v) => SKIPPABLE.has(v))) throw new CutoverError("Only migrations 5 and 14 may be skipped");
   if (!o.skip.includes(5)) throw new CutoverError("Migration 0005 needs two isolated NOLOGIN roles this cutover cannot create: pass --skip=5 explicitly");
 }
 
@@ -126,8 +127,10 @@ async function expectedKeysPresent(tx: SQL): Promise<string[]> {
   return bad;
 }
 
-export async function runCutover(sql: SQL, o: CutoverOptions): Promise<CutoverReport> {
-  validate(o);
+export async function runCutover(sql: SQL, options: CutoverOptions): Promise<CutoverReport> {
+  validate(options);
+  // 0014 needs 0005's schema and roles, so skipping 0005 skips it too.
+  const o = { ...options, skip: [...new Set([...options.skip, 14])] };
   const log = o.log ?? ((line: string) => console.log(line));
   const files = await readMigrations(o.migrationsDir);
   const pending = files.filter((f) => !o.skip.includes(f.version));

@@ -182,7 +182,7 @@ async function main(): Promise<void> {
     say("apply:");
     const report = await runCutover(login, { ...options, dryRun: false });
     say(`apply took ${((performance.now() - t) / 1000).toFixed(1)}s, committed=${report.committed}`);
-    check(report.committed && report.applied.length === 12 && report.skipped.length === 1, "applied 12 migrations, skipped 0005");
+    check(report.committed && report.applied.length === 12 && report.skipped.length === 2, "applied 12 migrations, skipped 0005 and 0014");
     const second = await expectError(() => runCutover(login, { ...quiet, dryRun: false }));
     check(typeof second === "string" && second.includes("already exists"), "a second cutover is refused");
     const [nine] = await probe`SELECT count(*)::int AS n FROM pg_namespace WHERE nspname = 'pidra_auth'`;

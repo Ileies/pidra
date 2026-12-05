@@ -87,18 +87,20 @@ export function takeChallenge(nonce: string): string | null {
   return challenges.take(nonce) ?? null;
 }
 
-// --- passkey-verified cookie value (opaque nonce -> which credential passed) ---
+// --- passkey-verified cookie value (opaque nonce -> which account's credential passed) ---
 
 interface PkvEntry {
   credentialId: string;
+  /** The account the verified passkey belongs to: the PIN step checks this account's PIN and mints its session. */
+  user: TenantId;
   attempts: number;
 }
 
 const pkvStore = new ExpiringMap<PkvEntry>();
 
-export function issuePkv(credentialId: string): string {
+export function issuePkv(credentialId: string, user: TenantId): string {
   const nonce = randomToken();
-  pkvStore.set(nonce, { credentialId, attempts: 0 }, PKV_TTL_MS);
+  pkvStore.set(nonce, { credentialId, user, attempts: 0 }, PKV_TTL_MS);
   return nonce;
 }
 

@@ -1,4 +1,5 @@
 import type { RequestHandler } from "./$types";
+import { accessGrants } from "#lib/server/pipelineAuth.js";
 import {
   ipLocked,
   recordIpFailure,
@@ -9,16 +10,16 @@ import {
   claimPinCheck,
   releasePinCheck,
   verifyPin,
-  createSession,
+  rpConfig,
   PKV_COOKIE,
   SESSION_COOKIE,
   SESSION_UI_COOKIE,
   setAuthCookie,
 } from "#lib/server/auth.js";
 import { readJson } from "#lib/server/form.js";
-import { ownerUserId } from "$pipeline/db/owner";
+import { SESSION_TTL_MS } from "#lib/server/session-token.js";
 
-/** Login step 3: the PIN, only reachable with a still-live passkey-verified cookie. */
+/** Login step 3: the PIN of the account whose passkey just verified, only reachable with a still-live passkey-verified cookie. */
 export const POST: RequestHandler = async (event) => {
   const { request,cookies,getClientAddress,locals } = event;
   if (locals.fixtureTenantLogin) {
@@ -35,8 +36,8 @@ export const POST: RequestHandler = async (event) => {
 
   try {
     const body = await readJson<{ pin: unknown }>(request);
-    // Single-owner phase: the passkey step that issued `nonce` can only have matched the owner.
-    const user = ownerUserId();
+    // The account is the one the passkey step verified, never anything this request says.
+    const { user } = entry;
     const ok = await verifyPin(user, typeof body.pin === "string" ? body.pin : "");
     if (checkPkv(nonce) !== entry) return expired();
     if (!ok) {
@@ -48,8 +49,12 @@ export const POST: RequestHandler = async (event) => {
     consumePkv(nonce);
     clearIpFailures(ip);
     cookies.delete(PKV_COOKIE, { path: "/" });
-    const token = await createSession(user, request.headers.get("user-agent"));
-    const maxAge = 60 * 60 * 24 * 30;
+    // Rechecks the passkey under the account lock: a recovery that revoked it meanwhile mints nothing.
+    const token = await (await accessGrants()).createSessionAfterPasskey(
+      user, entry.credentialId, rpConfig().rpID, request.headers.get("user-agent"), new Date(Date.now() + SESSION_TTL_MS),
+    );
+    if (!token) return expired();
+    const maxAge = SESSION_TTL_MS / 1000;
     setAuthCookie(cookies, SESSION_COOKIE, token, maxAge);
     setAuthCookie(cookies, SESSION_UI_COOKIE, "1", maxAge, false);
     return Response.json({ ok: true });

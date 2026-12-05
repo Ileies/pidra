@@ -5,7 +5,7 @@
  */
 import { afterAll } from "bun:test";
 import { SQL } from "bun";
-import { assertThrowawayUrl, BRIDGE_OWNER_ID, TEMPLATE, testLayout } from "../../scripts/lib/test-postgres";
+import { assertThrowawayUrl, BRIDGE_OWNER_ID, TEMPLATE, TEST_SESSION_ROLES, testLayout } from "../../scripts/lib/test-postgres";
 
 export { BRIDGE_OWNER_ID };
 
@@ -47,6 +47,8 @@ export async function useTestDatabase(options: { owner?: boolean } = {}): Promis
     await sql.unsafe(`create role ${appRole} login nosuperuser nobypassrls`);
     await sql.unsafe(`grant all on all tables in schema public to ${appRole}`);
     await sql.unsafe(`grant all on all sequences in schema public to ${appRole}`);
+    // Like production's app role: the execute-only session and passkey lookups, no table access through them.
+    await sql.unsafe(`grant ${TEST_SESSION_ROLES.execute} to ${appRole} with inherit true, set false`);
     const appLogin = new URL(url.href);
     appLogin.username = appRole;
     appUrl = appLogin.href;

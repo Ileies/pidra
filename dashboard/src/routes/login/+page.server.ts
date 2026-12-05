@@ -13,6 +13,9 @@ import { ownerUserId } from "$pipeline/db/owner";
  */
 export const load: PageServerLoad = async ({ locals }) => {
   if (locals?.fixtureTenantLogin) return {fixtureSignIn:true,fixtureBeta:!!locals.fixtureBetaAccounts};
-  // No session yet: single-owner phase, so only the owner's credentials decide.
-  if (!(await hasCredentials(ownerUserId(), rpConfig().rpID))) redirect(303, "/setup");
+  // First install only: an owner without a passkey sends the reader to the `/setup` bootstrap. The
+  // sign-in itself names no account (a passkey finds it), so a deployment without PIDRA_OWNER_USER_ID
+  // simply skips this redirect instead of failing the page.
+  const owner = process.env.PIDRA_OWNER_USER_ID ? ownerUserId() : null;
+  if (owner && !(await hasCredentials(owner, rpConfig().rpID))) redirect(303, "/setup");
 };

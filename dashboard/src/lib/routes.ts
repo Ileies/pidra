@@ -227,6 +227,15 @@ export const ROUTES: RouteDef[] = [
     hidden: true,
   },
   {
+    href: "/admin",
+    id: "/admin",
+    label: "Accounts",
+    surface: "global",
+    group: "system",
+    icon: ICON.auth,
+    hidden: true,
+  },
+  {
     href: "/settings/email-accounts",
     id: "/settings/email-accounts",
     label: "Email accounts",

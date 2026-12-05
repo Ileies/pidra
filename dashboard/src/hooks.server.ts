@@ -27,7 +27,7 @@ if (!building && !dev) installShutdownHandlers();
  * although not truly public: it self-gates inside the route (setup token before any credential
  * exists, `locals.session` after).
  */
-const PUBLIC_EXACT = new Set(["/login", "/setup", "/privacy", "/terms", "/manifest.webmanifest", "/service-worker.js", "/api/health"]);
+const PUBLIC_EXACT = new Set(["/login", "/join", "/setup", "/privacy", "/terms", "/manifest.webmanifest", "/service-worker.js", "/api/health"]);
 const PUBLIC_PREFIXES = ["/_app/", "/icons/", "/api/auth/"];
 
 function isPublic(pathname: string): boolean {

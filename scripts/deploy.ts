@@ -174,11 +174,33 @@ const remoteRootFailure = (async (): Promise<string | null> => {
   return hasEnv === "yes" ? null : `${HOST}:${REMOTE_ROOT}/.env does not exist - wrong host or --remote-root, or the server is not provisioned`;
 })();
 
-const [localFailure, remoteFailure] = await Promise.all([localCheckFailure, remoteRootFailure]);
-for (const failure of [localFailure, remoteFailure]) {
+// The dashboard resolves every session and passkey through `pidra_auth.*` (migrations 0005 and 0014):
+// deployed against a database without them, no request would get past the login gate. Checked in
+// Postgres from here (the workstation login acts as the app role), never assumed.
+const sessionLookupFailure = (async (): Promise<string | null> => {
+  if (DRY) return null;
+  const dbUrl = process.env.DATABASE_URL;
+  if (!dbUrl) return "DATABASE_URL is not set, so the session lookup could not be checked";
+  const { SQL } = await import("bun");
+  const sql = new SQL(dbUrl, { max: 1 });
+  try {
+    const [row] = await sql`select
+      coalesce(bool_and(has_function_privilege(current_user, p.oid, 'EXECUTE')), false) and count(*) = 5 as ready
+      from pg_proc p where p.pronamespace = to_regnamespace('pidra_auth')`;
+    return row?.ready === true ? null
+      : "the database has no usable session lookup (pidra_auth, migrations 0005 and 0014): apply it first, see docs/operations.md \"Per-account sign-in\"";
+  } catch (err) {
+    return `the session lookup could not be checked: ${describeError(err)}`;
+  } finally {
+    await sql.close();
+  }
+})();
+
+const [localFailure, remoteFailure, lookupFailure] = await Promise.all([localCheckFailure, remoteRootFailure, sessionLookupFailure]);
+for (const failure of [localFailure, remoteFailure, lookupFailure]) {
   if (failure) console.error(`\n\x1b[31m✗ ${failure}\x1b[0m`);
 }
-if (localFailure || remoteFailure) process.exit(1);
+if (localFailure || remoteFailure || lookupFailure) process.exit(1);
 
 if (!DRY) {
   if (!flag("skip-check")) {

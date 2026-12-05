@@ -3,7 +3,7 @@
 // signature check is stubbed; every state decision around it is the dashboard's own.
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { makeEvent, setPrivateEnv } from "./fixtures/dashboard";
-import { addAccount, BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
+import { BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
 import { requireTenantId } from "../src/db/tenant-id";
 
 const verifier = {
@@ -53,6 +53,9 @@ beforeEach(async () => {
 });
 
 describe("POST /api/auth/pin/verify", () => {
+  // The PIN step rechecks that the passkey it was started with still exists.
+  beforeEach(async () => { await addCredential("cred-1"); });
+
   const attempt = (pin: unknown, nonce: string | undefined, ip: string, extra: Parameters<typeof makeEvent>[0] = {}) =>
     pinVerify(makeEvent({ json: pin === undefined ? undefined : { pin }, cookies: nonce ? { [auth.PKV_COOKIE]: nonce } : {}, ip, ...extra }));
 
@@ -66,7 +69,7 @@ describe("POST /api/auth/pin/verify", () => {
 
   test("the right PIN after the passkey opens a session: hashed row, httpOnly cookie, readable UI cookie, nonce spent", async () => {
     await auth.setPin(owner, "123456");
-    const nonce = auth.issuePkv("cred-1");
+    const nonce = auth.issuePkv("cred-1", owner);
     const event = makeEvent({ json: { pin: "123456" }, cookies: { [auth.PKV_COOKIE]: nonce }, ip: freshIp(), headers: { "user-agent": "TestBrowser/1" } });
     expect(await json(await pinVerify(event))).toEqual({ status: 200, body: { ok: true } });
 
@@ -84,9 +87,9 @@ describe("POST /api/auth/pin/verify", () => {
 
   test("a wrong or missing PIN is a 401 that makes no session", async () => {
     await auth.setPin(owner, "123456");
-    const nonce = auth.issuePkv("cred-1");
+    const nonce = auth.issuePkv("cred-1", owner);
     for (const pin of ["654321", "", undefined, null, 12345, {}, "123456 "]) {
-      expect(await json(await attempt(pin, auth.issuePkv("cred-1"), freshIp()))).toEqual({ status: 401, body: { error: "Incorrect PIN." } });
+      expect(await json(await attempt(pin, auth.issuePkv("cred-1", owner), freshIp()))).toEqual({ status: 401, body: { error: "Incorrect PIN." } });
     }
     const garbled = await pinVerify(makeEvent({ body: "{oops", cookies: { [auth.PKV_COOKIE]: nonce }, ip: freshIp() }));
     expect(garbled.status).toBe(401);
@@ -95,7 +98,7 @@ describe("POST /api/auth/pin/verify", () => {
 
   test("five wrong PINs burn the passkey step, so even the right PIN then fails", async () => {
     await auth.setPin(owner, "123456");
-    const nonce = auth.issuePkv("cred-1");
+    const nonce = auth.issuePkv("cred-1", owner);
     const ip = freshIp();
     for (let i = 0; i < 5; i++) expect((await attempt("000000", nonce, ip)).status).toBe(401);
     expect(await json(await attempt("123456", nonce, ip))).toEqual({ status: 401, body: { error: "Passkey step expired. Start over." } });
@@ -104,7 +107,7 @@ describe("POST /api/auth/pin/verify", () => {
 
   test("parallel requests on one passkey step are serialized: one in-flight PIN check, at most one session", async () => {
     await auth.setPin(owner, "123456");
-    const nonce = auth.issuePkv("cred-1");
+    const nonce = auth.issuePkv("cred-1", owner);
     const results = await Promise.all([1, 2, 3, 4].map(() => attempt("123456", nonce, freshIp())));
     expect(results.filter((res) => res.status === 200)).toHaveLength(1);
     expect(await sessionCount()).toBe(1);
@@ -113,20 +116,20 @@ describe("POST /api/auth/pin/verify", () => {
   test("ten failures from one address lock it out for everything, the right PIN included; other addresses are unaffected", async () => {
     await auth.setPin(owner, "123456");
     const ip = freshIp();
-    for (let i = 0; i < 10; i++) await attempt("000000", auth.issuePkv("cred-1"), ip);
+    for (let i = 0; i < 10; i++) await attempt("000000", auth.issuePkv("cred-1", owner), ip);
 
-    expect(await json(await attempt("123456", auth.issuePkv("cred-1"), ip))).toEqual({ status: 429, body: { error: "Too many attempts. Try again later." } });
+    expect(await json(await attempt("123456", auth.issuePkv("cred-1", owner), ip))).toEqual({ status: 429, body: { error: "Too many attempts. Try again later." } });
     expect((await webauthnChallenge(makeEvent({ ip }))).status).toBe(429);
     expect((await webauthnVerify(makeEvent({ ip, json: { nonce: "n", response: { id: "x" } } }))).status).toBe(429);
-    expect((await attempt("123456", auth.issuePkv("cred-1"), freshIp())).status).toBe(200);
+    expect((await attempt("123456", auth.issuePkv("cred-1", owner), freshIp())).status).toBe(200);
   });
 
   test("a successful login wipes the address's failure count", async () => {
     await auth.setPin(owner, "123456");
     const ip = freshIp();
-    for (let i = 0; i < 9; i++) await attempt("000000", auth.issuePkv("cred-1"), ip);
-    expect((await attempt("123456", auth.issuePkv("cred-1"), ip)).status).toBe(200);
-    for (let i = 0; i < 9; i++) await attempt("000000", auth.issuePkv("cred-1"), ip);
+    for (let i = 0; i < 9; i++) await attempt("000000", auth.issuePkv("cred-1", owner), ip);
+    expect((await attempt("123456", auth.issuePkv("cred-1", owner), ip)).status).toBe(200);
+    for (let i = 0; i < 9; i++) await attempt("000000", auth.issuePkv("cred-1", owner), ip);
     expect(auth.ipLocked(ip)).toBe(false);
   });
 });
@@ -154,7 +157,7 @@ describe("the passkey step", () => {
     expect(stored.counter).toBe(9);
     const [pkv] = event.cookies.sets;
     expect(pkv).toMatchObject({ name: auth.PKV_COOKIE, options: { httpOnly: true, secure: true, maxAge: 300 } });
-    expect(auth.checkPkv(pkv!.value)).toEqual({ credentialId: stored.id, attempts: 0 });
+    expect(auth.checkPkv(pkv!.value)).toEqual({ credentialId: "cred-a", user: owner, attempts: 0 });
     expect(event.cookies.sets.map((c) => c.name)).toEqual([auth.PKV_COOKIE]);
     expect(await sessionCount()).toBe(0);
     for (let i = 0; i < 5; i++) auth.recordIpFailure(ip);
@@ -178,22 +181,6 @@ describe("the passkey step", () => {
     verifier.authenticate = async () => ({ verified: false });
     expect((await verify({ nonce: challenge(), response: assertion() })).status).toBe(401);
     expect((await verify({ nonce: "nonce-1", response: assertion() })).status).toBe(400);
-  });
-
-  test("a second account's passkey and PIN never log in: the pre-login steps look only inside the owner's rows", async () => {
-    const second = requireTenantId(crypto.randomUUID());
-    await addAccount(database, second, "second@example.test");
-    await auth.addCredential(second, { credentialId: "cred-second", rpId: "example.test", publicKey: "cHVibGlj", counter: 3 });
-    await auth.setPin(second, "123456");
-
-    const ip = freshIp();
-    expect((await verify({ nonce: challenge(), response: assertion("cred-second") }, ip)).status).toBe(401);
-    expect(verifyCalls).toHaveLength(0);
-
-    const step = auth.issuePkv("cred-second");
-    const pin = await pinVerify(makeEvent({ json: { pin: "123456" }, cookies: { [auth.PKV_COOKIE]: step }, ip }));
-    expect(pin.status).toBe(401);
-    expect(await sessionCount()).toBe(0);
   });
 
   test("an unknown credential, one of another relying party, a failed check and a throwing check are all 401s that count against the address", async () => {

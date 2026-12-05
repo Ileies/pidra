@@ -93,7 +93,7 @@ export async function fixtureVerifyPasskey({ request, cookies, getClientAddress 
       return invalidPasskey(ip);
     }
     clearIpFailures(ip);
-    setAuthCookie(cookies, PKV_COOKIE, issuePkv(PKV_TAG + candidate + ":" + user), pkvMaxAge);
+    setAuthCookie(cookies, PKV_COOKIE, issuePkv(PKV_TAG + candidate + ":" + user, user), pkvMaxAge);
     return ok();
   } catch {
     // Neither database/authenticator errors nor fixture pointers are safe response details.

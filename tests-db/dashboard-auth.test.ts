@@ -65,15 +65,16 @@ describe("sessions", () => {
     expect(await auth.listSessions(owner)).toEqual([]);
   });
 
-  test("another account's sessions are invisible, unrevocable and cannot be validated as the owner", async () => {
+  test("another account's sessions are invisible and unrevocable, and each cookie resolves to its own account", async () => {
     const mine = await auth.createSession(owner, "mine");
     const theirs = await auth.createSession(other, "theirs");
 
     expect((await auth.listSessions(owner)).map((s) => s.userAgent)).toEqual(["mine"]);
     expect((await auth.listSessions(other)).map((s) => s.userAgent)).toEqual(["theirs"]);
-    // The pre-login lookup only ever looks inside the owner's sessions.
-    expect(await auth.validateSession(theirs)).toBeNull();
+    // The pre-login lookup resolves one exact cookie to the account that owns it, never across accounts.
+    expect(await auth.validateSession(theirs)).toMatchObject({ user: other });
     expect(await auth.validateSession(mine)).toMatchObject({ user: owner });
+    expect(await auth.validateSession(sha256(mine))).toBeNull();
 
     expect(await auth.revokeSessionById(other, sha256(mine))).toBe(false);
     expect(await auth.revokeSessionById(owner, mine)).toBe(false);
@@ -84,18 +85,15 @@ describe("sessions", () => {
   });
 
   test("last_seen_at is rewritten at most once a day", async () => {
-    const token = await auth.createSession(owner, null);
-    const seen = async () => (await database.sql`select last_seen_at::text as at from auth_sessions`)[0]!.at as string;
-
-    await database.sql`update auth_sessions set last_seen_at = now() - interval '2 hours'`;
-    const recent = await seen();
-    await auth.validateSession(token);
-    expect(await seen()).toBe(recent);
-
-    await database.sql`update auth_sessions set last_seen_at = now() - interval '2 days'`;
-    const stale = await seen();
-    await auth.validateSession(token);
-    expect(await seen()).not.toBe(stale);
+    // A fresh session per phase: this process asks about one session at most hourly.
+    const seen = async (token: string) => (await database.sql`select last_seen_at::text as at from auth_sessions where id = ${sha256(token)}`)[0]!.at as string;
+    for (const [age, rewritten] of [["2 hours", false], ["2 days", true]] as const) {
+      const token = await auth.createSession(owner, null);
+      await database.sql`update auth_sessions set last_seen_at = now() - ${age}::interval where id = ${sha256(token)}`;
+      const before = await seen(token);
+      await auth.validateSession(token);
+      expect((await seen(token)) !== before).toBe(rewritten);
+    }
   });
 
   test("the list holds live sessions only, the most recently seen first", async () => {
@@ -241,16 +239,16 @@ describe("the challenge", () => {
 });
 
 describe("the passkey-verified cookie", () => {
-  test("names the credential that passed, and is refused for an unknown or missing nonce", () => {
-    const nonce = auth.issuePkv("cred-1");
-    expect(auth.checkPkv(nonce)).toEqual({ credentialId: "cred-1", attempts: 0 });
+  test("names the credential and account that passed, and is refused for an unknown or missing nonce", () => {
+    const nonce = auth.issuePkv("cred-1", owner);
+    expect(auth.checkPkv(nonce)).toEqual({ credentialId: "cred-1", user: owner, attempts: 0 });
     expect(auth.checkPkv(undefined)).toBeNull();
     expect(auth.checkPkv("")).toBeNull();
     expect(auth.checkPkv("made-up")).toBeNull();
   });
 
   test("five wrong PINs kill it, four do not", () => {
-    const nonce = auth.issuePkv("cred-1");
+    const nonce = auth.issuePkv("cred-1", owner);
     for (let i = 0; i < 4; i++) auth.recordPkvAttempt(nonce);
     expect(auth.checkPkv(nonce)).not.toBeNull();
     auth.recordPkvAttempt(nonce);
@@ -259,11 +257,11 @@ describe("the passkey-verified cookie", () => {
   });
 
   test("is consumed on success and expires after five minutes", () => {
-    const used = auth.issuePkv("cred-1");
+    const used = auth.issuePkv("cred-1", owner);
     auth.consumePkv(used);
     expect(auth.checkPkv(used)).toBeNull();
 
-    const aging = auth.issuePkv("cred-2");
+    const aging = auth.issuePkv("cred-2", owner);
     advance(5 * MINUTE - 1000);
     expect(auth.checkPkv(aging)).not.toBeNull();
     advance(5 * MINUTE + 1000);

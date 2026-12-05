@@ -33,7 +33,8 @@
     "news:dry": "bun run scripts/news-dry-run.ts",
     "actions:dry": "bun run scripts/actions-dry-run.ts",
     "questions:dry": "bun run scripts/questions-dry-run.ts",
-    "jev:baseline": "bun run scripts/jev-baseline.ts"
+    "jev:baseline": "bun run scripts/jev-baseline.ts",
+    "account": "bun run scripts/accounts.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.3.14",

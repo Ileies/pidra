@@ -30,6 +30,8 @@
     { href: "/settings/newsletters", title: "Newsletter sources", hint: "RSS feeds, errors, and email sender rules" },
   ];
 
+  const ADMIN_LINK = { href: "/admin", title: "Accounts", hint: "Invite a reader, issue a recovery link" };
+
   // The language fields save on change, through `/api/settings`: this page has no server load
   // (it is mirrored), so the stored values are fetched here and the selects stay disabled until
   // they arrive, or while offline.
@@ -40,11 +42,20 @@
   let languages = $state<Languages | null>(null);
   const languageDisabled = $derived(!languages || offline.isOffline);
 
+  // Who is signed in: fetched like the languages, so this page stays server-load free. An admin also
+  // gets the account list link. Offline the line is simply absent.
+  let account = $state<{ email: string; role: "user" | "admin" } | null>(null);
+
   onMount(async () => {
     try {
       languages = await netJson<Languages>("/api/settings");
     } catch {
       // Offline or slow: the selects stay disabled, and the rest of the page is unaffected.
+    }
+    try {
+      account = await netJson<{ email: string; role: "user" | "admin" }>("/api/account");
+    } catch {
+      // Same: no account line while offline.
     }
   });
 
@@ -145,8 +156,11 @@
 
     <Card as="section" class="px-4 sm:px-5 py-4 flex flex-col gap-3">
       <h2 class="text-sm font-semibold text-surface-100">Account</h2>
+      {#if account}
+        <p class="text-xs text-surface-400">Signed in as <span class="text-surface-200 break-all">{account.email}</span></p>
+      {/if}
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {#each ACCOUNT_LINKS as link (link.href)}
+        {#each account?.role === "admin" ? [...ACCOUNT_LINKS, ADMIN_LINK] : ACCOUNT_LINKS as link (link.href)}
           <a
             href={link.href}
             class="tap flex flex-col gap-1 rounded-lg border border-surface-700 bg-surface-950 px-4 py-3 no-underline text-sm text-surface-200 hover:bg-surface-800"
@@ -163,7 +177,11 @@
           class="tap flex w-full flex-col gap-1 rounded-lg border border-surface-700 bg-surface-950 px-4 py-3 text-left text-sm text-surface-200 hover:bg-surface-800 disabled:opacity-50"
         >
           <span>Log out</span>
-          {#if offline.isOffline}<span class="text-xs text-surface-400">Needs the connection</span>{/if}
+          {#if offline.isOffline}
+            <span class="text-xs text-surface-400">Needs the connection</span>
+          {:else if account}
+            <span class="text-xs text-surface-400 break-all">{account.email}</span>
+          {/if}
         </button>
       </div>
     </Card>

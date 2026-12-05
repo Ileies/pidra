@@ -1,18 +1,49 @@
 /**
  * The account-scoped tables behind login: `auth_credentials`, `auth_pin` and `auth_sessions`, the
  * single writer for them (re-exported by `auth.ts`, which every caller imports). Every function
- * takes the account as `user`: before a session exists the caller passes `ownerUserId()`, the
- * single-owner seam; after authentication `locals.session.user`. Never a request value.
+ * takes the account as `user`: before a session exists it comes from the two pre-authentication
+ * lookups below (`resolveCredentialUser`, the session resolver), which return exactly one account
+ * for exactly one proof; after authentication it is `locals.session.user`. Never a request value.
  */
 
-import { userQuery } from "#lib/server/postgres.js";
-import { ownerUserId } from "$pipeline/db/owner";
-import type { TenantId } from "$pipeline/db/tenant-id";
+import { sql, userQuery } from "#lib/server/postgres.js";
+import { requireTenantId, type TenantId } from "$pipeline/db/tenant-id";
 import { hashToken, randomToken, SESSION_TTL_MS } from "./session-token";
+import { resolveTenantSession } from "./session-resolution";
 
 export class AuthError extends Error {}
 
 const SESSION_TOUCH_MIN_INTERVAL_MS = 24 * 60 * 60 * 1000; // only rewrite once a day
+const SESSION_TOUCH_PROCESS_INTERVAL_MS = 60 * 60 * 1000; // and this process asks at most hourly per session
+const lastTouchAsked = new Map<string, number>();
+
+// --- account lookup before authentication ---
+
+/**
+ * The account owning a passkey, for the login's discoverable-credential step: the execute-only
+ * `pidra_auth.resolve_credential` (migration 0014) answers for one exact credential id and relying
+ * party, active verified accounts only. A candidate, not an authentication: the assertion still has
+ * to verify against that account's stored key. A database failure throws; it never reads as "unknown".
+ */
+export async function resolveCredentialUser(credentialId: string, rpId: string): Promise<TenantId | null> {
+  if (typeof credentialId !== "string" || credentialId.length === 0 || credentialId.length > 1364) return null;
+  const rows = await sql().begin("read only", async (tx) => {
+    await tx`SET LOCAL statement_timeout = '2s'`;
+    return tx<{ user_id: string }[]>`SELECT user_id FROM pidra_auth.resolve_credential(${credentialId}::text, ${rpId}::text)`;
+  });
+  return rows[0] ? requireTenantId(rows[0].user_id) : null;
+}
+
+export interface AccountRow {
+  email: string;
+  role: "user" | "admin";
+}
+
+/** The signed-in account's own row (`own_account_read`). Null only if the row vanished since the session was resolved. */
+export async function getAccount(user: TenantId): Promise<AccountRow | null> {
+  const [row] = await userQuery(user)<AccountRow>`SELECT email, role FROM public.users WHERE id = ${user}`;
+  return row ?? null;
+}
 
 // --- credentials ---
 
@@ -166,26 +197,28 @@ export async function createSession(user: TenantId, userAgent: string | null): P
 }
 
 /**
- * Validates the raw cookie value; touches `last_seen_at` at most once a day. Runs before any
- * account is known, so it looks only inside the single owner's sessions (`ownerUserId()`).
+ * Validates the raw cookie value on every request. The account is not known yet, so the cookie goes
+ * to the execute-only `pidra_auth.resolve_session` (`session-resolution.ts`), which answers for one
+ * exact digest of an active, verified account and nothing else. `last_seen_at` is touched at most
+ * once a day (and asked about at most hourly per session per process). A database failure throws
+ * `SessionValidationUnavailable`: an outage must not read as logout.
  */
 export async function validateSession(rawToken: string | undefined): Promise<{ id: string; user: TenantId } | null> {
-  if (!rawToken) return null;
-  const user = ownerUserId();
+  const resolved = await resolveTenantSession(rawToken);
+  if (!resolved || !rawToken) return null;
+  const user = resolved.user;
   const id = await hashToken(rawToken);
-  const [row] = await userQuery(user)<SessionRow>`
-    SELECT id, created_at AS "createdAt", expires_at AS "expiresAt",
-           last_seen_at AS "lastSeenAt", user_agent AS "userAgent"
-    FROM public.auth_sessions
-    WHERE user_id = ${user} AND id = ${id} AND expires_at > now()
-    LIMIT 1
-  `;
-  if (!row) return null;
-  const lastSeen = row.lastSeenAt ? new Date(row.lastSeenAt).getTime() : 0;
-  if (Date.now() - lastSeen > SESSION_TOUCH_MIN_INTERVAL_MS) {
-    await userQuery(user)`UPDATE public.auth_sessions SET last_seen_at = now() WHERE user_id = ${user} AND id = ${id}`;
+  const now = Date.now();
+  if (now - (lastTouchAsked.get(id) ?? 0) > SESSION_TOUCH_PROCESS_INTERVAL_MS) {
+    if (lastTouchAsked.size >= 5000) lastTouchAsked.clear();
+    lastTouchAsked.set(id, now);
+    await userQuery(user)`
+      UPDATE public.auth_sessions SET last_seen_at = now()
+      WHERE user_id = ${user} AND id = ${id}
+        AND (last_seen_at IS NULL OR last_seen_at < now() - make_interval(secs => ${SESSION_TOUCH_MIN_INTERVAL_MS / 1000}::float8))
+    `;
   }
-  return { id: row.id, user };
+  return { id, user };
 }
 
 export async function revokeSessionByToken(user: TenantId, rawToken: string): Promise<void> {
@@ -209,4 +242,15 @@ export async function listSessions(user: TenantId): Promise<SessionRow[]> {
     WHERE user_id = ${user} AND expires_at > now()
     ORDER BY last_seen_at DESC NULLS LAST, id
   `;
+}
+
+/**
+ * What a new passkey of this account is registered under: the e-mail as the visible name and the
+ * account id (16 bytes) as the WebAuthn user handle, so a discoverable passkey is labelled with the
+ * right account in the password manager and two accounts never share a user handle.
+ */
+export async function passkeyIdentity(user: TenantId): Promise<{ userName: string; userDisplayName: string; userID: Uint8Array<ArrayBuffer> } | null> {
+  const account = await getAccount(user);
+  if (!account) return null;
+  return { userName: account.email, userDisplayName: account.email, userID: Uint8Array.from(Buffer.from(user.replaceAll("-", ""), "hex")) };
 }

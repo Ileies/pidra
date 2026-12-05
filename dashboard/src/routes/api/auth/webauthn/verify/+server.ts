@@ -7,6 +7,7 @@ import {
   clearIpFailures,
   rpConfig,
   takeChallenge,
+  resolveCredentialUser,
   findLoginCredential,
   advanceLoginCounter,
   issuePkv,
@@ -14,9 +15,13 @@ import {
   setAuthCookie,
 } from "#lib/server/auth.js";
 import { readJson } from "#lib/server/form.js";
-import { ownerUserId } from "$pipeline/db/owner";
 
-/** Login step 2: the passkey assertion. Success only starts the PIN step - no session yet. */
+/**
+ * Login step 2: the passkey assertion. The login page does not name an account: a discoverable
+ * passkey answers, and its credential id finds the account (`resolveCredentialUser`). That account
+ * is only a candidate until the assertion verifies against its own stored key. Success starts the
+ * PIN step for that account - no session yet.
+ */
 export const POST: RequestHandler = async (event) => {
   const { request,cookies,getClientAddress,locals } = event;
   if (locals.fixtureTenantLogin) {
@@ -31,10 +36,9 @@ export const POST: RequestHandler = async (event) => {
   if (!challenge || !body.response) return Response.json({ error: "Challenge expired. Try again." }, { status: 400 });
 
   const { rpID, origin } = rpConfig();
-  // Single-owner phase: the passkey is looked up inside the owner's credentials only.
-  const user = ownerUserId();
-  const credential = await findLoginCredential(user, body.response.id, rpID);
-  if (!credential) {
+  const user = typeof body.response.id === "string" ? await resolveCredentialUser(body.response.id, rpID) : null;
+  const credential = user ? await findLoginCredential(user, body.response.id, rpID) : null;
+  if (!user || !credential) {
     recordIpFailure(ip);
     return Response.json({ error: "Unrecognised passkey." }, { status: 401 });
   }
@@ -58,6 +62,6 @@ export const POST: RequestHandler = async (event) => {
   }
 
   clearIpFailures(ip);
-  setAuthCookie(cookies, PKV_COOKIE, issuePkv(credential.id), 300);
+  setAuthCookie(cookies, PKV_COOKIE, issuePkv(credential.credentialId, user), 300);
   return Response.json({ ok: true });
 };

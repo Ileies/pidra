@@ -6,7 +6,7 @@ Not in scope for the first beta: Google Calendar and Tasks for beta users (needs
 
 ## A. A second person can log in (about 3)
 
-1. Per-account session lookup: migration 0005 resolver. Needs one superuser step on pronix (`sudo -u postgres`) and two no-login roles. Owner approval required before running it.
+1. Per-account session lookup: migration 0005 resolver plus 0014 (credential and account lookup). Needs one superuser step on pronix (`sudo -u postgres`) and two no-login roles. Status: tooling and tests done (`scripts/migrations/session-lookup.ts`, `docs/operations.md` "Per-account sign-in"); not yet run in production, awaiting the owner's explicit approval.
 2. Passkey login that finds the account from the passkey itself (discoverable credentials), so the login page looks the same. The owner's current passkey keeps working. Replaces `ownerUserId()` in `webauthn/verify`, `pin/verify`, `createSession`, `validateSession`.
 3. Invites: create an account and an invite link, the invitee registers their own passkey. A command first, then a small admin page.
 4. Recovery: add a second passkey from settings, plus a recovery link the admin issues.

@@ -47,7 +47,10 @@ System:
 - `/settings/email-accounts` - live IMAP/SMTP accounts as a card list. Add and edit share one `Sheet` form with Save/Cancel in the pinned `footer`; the sheet closes only on success and shows a failed save inline in the footer (the native dialog sits in the top layer and covers the toast). Delete lives at the bottom of the sheet body.
 - `/settings/newsletters` - live RSS feeds; a feed's latest fetch error sits below its URL, and removing the row stops polling it.
 - `/settings/newsletters/rules` - live sender rules routing a sender to a newsletter source before extraction; exact addresses win over domains.
-- `/login`, `/setup` (passkey and PIN management), `/privacy`, `/terms` - public pages outside the nav (`/privacy` and `/terms` are prerendered).
+- `/login`, `/setup` (passkey and PIN management), `/privacy`, `/terms` - public pages outside the nav (`/privacy` and `/terms` are prerendered). `/login` names no account: the passkey finds it (`docs/security.md`, "Identity and sessions"), and it redirects to `/setup` only when `PIDRA_OWNER_USER_ID` is set and the owner has no credential yet.
+- `/join` - public, outside the nav and registered online-only. Redeems an invite or recovery code from the URL fragment (`/join#<code>`): registers a passkey and a 6 to 10 digit PIN and signs the invitee in. Its server load is data-free so the offline suite shows the offline notice. Backed by `lib/server/joinAccess.ts`, `POST /api/auth/join/challenge` and `/api/auth/join/verify`; failed attempts count against the per-IP lockout.
+- `/admin` - admin role only (404 for everyone else), hidden from the nav and online-only. Lists accounts and issues an invite or a recovery link; the link is returned once.
+- `GET /api/account` - the signed-in account's e-mail and role.
 
 ### `/settings`
 
@@ -57,6 +60,7 @@ Mirrored offline like the rest of the page, except the language fields, which ne
 - **Install-prompt plumbing**: Chrome fires `beforeinstallprompt` once, ~100 ms after load and before hydration, so a small inline script in `app.html` stashes it on `window.__pidraInstallPrompt` and `pwa.start()` in the root layout (`$lib/pwa.svelte.ts`) picks it up. The script's sha256 is `INLINE_INSTALL_PROMPT_HASH` in `hooks.server.ts` (report-only CSP): change the script and the hash goes with it. `app.html` has a second hashed inline script that applies the stored theme before first paint (`INLINE_THEME_HASH`, same rule).
 - **Installed-app detection** (`getInstalledRelatedApps`, which needs `related_applications` in the manifest) runs only from the card, never while offline, and is abandoned after 3 s: it makes the browser re-fetch the manifest with no way to cancel, so the blackhole suite treats `/manifest.webmanifest` as a browser-owned request.
 - **Preferences**: a Theme select (Dark default, Light, System) stored per device in `localStorage` key `pidra:theme` and managed by `$lib/theme.svelte.ts` (`loadTheme` from the root layout, `setTheme` from here). It works offline and touches no API or DB. The content-language select (what briefing, questions and chat are written in; applies from the next briefing) saves on change with a toast, and is disabled until the stored values load and while offline. The interface-language select is permanently disabled ("Translations coming soon") until Paraglide lands (`docs/todo/later.md`). Both go through `GET`/`PATCH /api/settings`, validated against `src/config/languages.ts`.
+- **Account**: "Signed in as <e-mail>" and the e-mail again under Log out (from `GET /api/account`), plus an Accounts tile to `/admin` for admins only.
 - Then links to account and source configuration.
 
 ## Navigation
@@ -70,7 +74,7 @@ Rendered from the registry; registry order is the order everywhere.
 
 ## Account scoping
 
-Every route and form action takes its account from `requestUser(locals)` (`dashboard/src/lib/server/requestUser.ts`): the session user that `hooks.server.ts` verified, never a body, param or cookie value. Stores run through `userQuery` (`tenantQuery.ts`) with that user, and there is no separate legacy handler any more (the `tenant-*` twins of the settings, auth and snapshot-ref modules were merged into the plain modules and deleted). Only the steps before a session exists use the owner seam, `ownerUserId()` from `PIDRA_OWNER_USER_ID` (`docs/operations.md`, "Account identity"): passkey lookup, PIN check, `createSession` and `validateSession`.
+Every route and form action takes its account from `requestUser(locals)` (`dashboard/src/lib/server/requestUser.ts`): the session user that `hooks.server.ts` verified, never a body, param or cookie value. Stores run through `userQuery` (`tenantQuery.ts`) with that user, and there is no separate legacy handler any more (the `tenant-*` twins of the settings, auth and snapshot-ref modules were merged into the plain modules and deleted). Login and `validateSession` find the account from the passkey and the cookie, not from `ownerUserId()`; that owner seam (`PIDRA_OWNER_USER_ID`, `docs/operations.md`, "Account identity") is left only in the `/setup` first-install bootstrap and the login page's first-install redirect. The dashboard imports the Drizzle-backed `src/auth` modules lazily (`lib/server/pipelineAuth.ts`), because `src/db` reads `DATABASE_URL` at import and the production build's route analysis has none.
 
 - `/api/pipeline/status` always returns the tenant shape: no `step_errors` text, and dates starting `0000-` are rejected with 400.
 - The offline snapshot is built per account from one `assemble(user)` and cached per account; the mirror's extraction `sender` is computed in SQL.

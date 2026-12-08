@@ -9,6 +9,7 @@ const privateEnv: Record<string, string | undefined> = {
   AUTH_ORIGIN: "https://example.test",
   AUTH_SETUP_TOKEN: "setup-token-for-tests",
   SKILLS_BRIDGE_URL: "http://bridge.test",
+  PIDRA_BRIDGE_SECRET: "dashboard-test-bridge-secret-0123456789abcdef0123",
   CONFIG_ENCRYPTION_KEY: "ab".repeat(32),
   DATA_DIR: "data",
 };

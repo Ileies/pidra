@@ -7,6 +7,10 @@ import { BRIDGE_OWNER_ID } from "./database";
 
 export class AudioError extends HttpError {}
 
+/** The shared dashboard-to-bridge secret the app under test is configured with (read per request). */
+export const BRIDGE_SECRET = "test-bridge-secret-0123456789abcdef0123456789abcdef";
+process.env.PIDRA_BRIDGE_SECRET = BRIDGE_SECRET;
+
 type Fn = (...args: any[]) => any;
 
 export const calls: [string, unknown[]][] = [];
@@ -49,12 +53,14 @@ export async function loadBridge() {
   const server = (await import("../../src/server/index")).default;
   return {
     server,
-    /** `as` is the account the dashboard would name in `X-Pidra-User` (default: the owner); `null` sends none. */
-    call: (path: string, init: RequestInit & { json?: unknown; as?: string | null } = {}) => {
-      const { json, as = BRIDGE_OWNER_ID, ...rest } = init;
+    /** `as` is the account the dashboard would name in `X-Pidra-User` (default: the owner); `null` sends none.
+     *  `secret` is the `X-Pidra-Bridge-Secret` (default: the right one); `null` sends none. */
+    call: (path: string, init: RequestInit & { json?: unknown; as?: string | null; secret?: string | null } = {}) => {
+      const { json, as = BRIDGE_OWNER_ID, secret = BRIDGE_SECRET, ...rest } = init;
       const headers = new Headers(rest.headers);
       if (json !== undefined) headers.set("content-type", "application/json");
       if (as !== null) headers.set("X-Pidra-User", as);
+      if (secret !== null) headers.set("X-Pidra-Bridge-Secret", secret);
       return server.fetch(new Request(`http://bridge.test${path}`, { ...rest, headers, body: json === undefined ? rest.body : JSON.stringify(json) }));
     },
   };

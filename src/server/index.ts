@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { requireAccount } from "./account";
+import { requireAccount, requireBridgeSecret } from "./account";
 import { onError } from "./http";
 import { actions } from "./routes/actions";
 import { audio } from "./routes/audio";
@@ -15,11 +15,13 @@ import { sms } from "./routes/sms";
 
 // The skills bridge: Hono app (Bun server), entry point of the bridge process. The dashboard calls it
 // server-side; the one public-facing route is POST /webhook/sms. Routes live in ./routes/*, errors
-// are mapped to HTTP status by `onError` (./http.ts). Every route but the account-free ones acts for the
-// account named in `X-Pidra-User` (./account.ts). See docs/security.md and docs/operations.md.
+// are mapped to HTTP status by `onError` (./http.ts). Every route but the account-free ones needs the
+// shared `X-Pidra-Bridge-Secret` and acts for the account named in `X-Pidra-User` (./account.ts).
+// See docs/security.md and docs/operations.md.
 const app = new Hono();
 
 app.use("/api/*", cors({ origin: ["http://localhost:5173", "http://localhost:4173"] }));
+app.use("*", requireBridgeSecret);
 app.use("*", requireAccount);
 app.onError(onError);
 

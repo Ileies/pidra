@@ -56,6 +56,26 @@ describe("bridgeProxy", () => {
     expect(accountOf(sent[1]!)).toBeNull();
   });
 
+  test("sends the shared secret on every account call, overriding a caller-supplied one, and the health probe sends none", async () => {
+    const secretOf = (call: Sent) => new Headers(call.init.headers).get("X-Pidra-Bridge-Secret");
+    await bridge.bridgeProxy(USER, "/x");
+    await bridge.bridgeProxy(USER, "/x", { headers: { "X-Pidra-Bridge-Secret": "forged" } });
+    await bridge.bridgeHealth();
+    expect(secretOf(sent[0]!)).toBe("dashboard-test-bridge-secret-0123456789abcdef0123");
+    expect(secretOf(sent[1]!)).toBe("dashboard-test-bridge-secret-0123456789abcdef0123");
+    expect(secretOf(sent[2]!)).toBeNull();
+  });
+
+  test("with no secret configured no secret header goes out, so the bridge refuses the call", async () => {
+    setPrivateEnv({ PIDRA_BRIDGE_SECRET: undefined });
+    try {
+      await bridge.bridgeProxy(USER, "/x", { headers: { "X-Pidra-Bridge-Secret": "forged" } });
+      expect(new Headers(sent[0]!.init.headers).get("X-Pidra-Bridge-Secret")).toBeNull();
+    } finally {
+      setPrivateEnv({ PIDRA_BRIDGE_SECRET: "dashboard-test-bridge-secret-0123456789abcdef0123" });
+    }
+  });
+
   test("copies only the headers it was told to, and sets its own fixed ones", async () => {
     upstream = () => new Response("a", { headers: { "content-type": "audio/mpeg", "x-keep": "1", "x-secret": "internal", "set-cookie": "a=b" } });
     const res = await bridge.bridgeProxy(USER, "/x", {}, { copyHeaders: ["x-keep"], headers: { "Cache-Control": "no-store" } });

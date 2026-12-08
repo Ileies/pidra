@@ -3,7 +3,7 @@
 // and a second account neither sees nor changes the first one's rows. Fixture: fixtures/bridge.ts.
 import { beforeEach, describe, expect, test } from "bun:test";
 import { addAccount, useTestDatabase } from "./fixtures/database";
-import { calls, loadBridge, resetStubs } from "./fixtures/bridge";
+import { BRIDGE_SECRET, calls, loadBridge, resetStubs } from "./fixtures/bridge";
 
 const database = await useTestDatabase();
 const { call } = await loadBridge();
@@ -26,6 +26,44 @@ const ACCOUNT_ROUTES: [string, string][] = [
   ["GET", "/api/report-audio/2026-10-05"], ["POST", "/api/report-audio/2026-10-05/0123456789abcdef"],
   ["POST", "/api/context/corrections"], ["POST", `/api/context/corrections/${ID}/revert`],
 ];
+
+describe("a request proves it comes from the dashboard", () => {
+  test("every account route is a 401 without the secret or with a wrong one, even with a valid account, and nothing ran", async () => {
+    for (const secret of [null, "", "wrong", `${BRIDGE_SECRET}x`, BRIDGE_SECRET.slice(1)]) {
+      for (const [method, path] of ACCOUNT_ROUTES) {
+        const res = await call(path, { method, secret, json: method === "GET" ? undefined : { message: "hi", ids: [ID] } });
+        expect([secret, method, path, res.status]).toEqual([secret, method, path, 401]);
+        expect(await res.json()).toEqual({ error: "Unauthorized" });
+      }
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test("the secret is checked before the account, so a caller without it learns nothing about accounts", async () => {
+    const res = await call("/api/notes", { secret: null, as: null });
+    expect([res.status, await res.json()]).toEqual([401, { error: "Unauthorized" }]);
+  });
+
+  test("with the secret unset or shorter than 32 characters the bridge refuses everything account-bound", async () => {
+    const configured = process.env.PIDRA_BRIDGE_SECRET;
+    try {
+      for (const value of [undefined, "", "short-secret"]) {
+        if (value === undefined) delete process.env.PIDRA_BRIDGE_SECRET; else process.env.PIDRA_BRIDGE_SECRET = value;
+        const res = await call("/api/notes", { secret: value ?? "" });
+        expect([value, res.status]).toEqual([value, 401]);
+        expect(((await res.json()) as { error: string }).error).toContain("PIDRA_BRIDGE_SECRET");
+        expect((await call("/api/notes", { secret: value ?? BRIDGE_SECRET })).status).toBe(401);
+      }
+    } finally {
+      process.env.PIDRA_BRIDGE_SECRET = configured;
+    }
+  });
+
+  test("the right secret is accepted, and the account-free routes never need it", async () => {
+    expect((await call("/api/notes")).status).toBe(200);
+    for (const path of ["/api/health", "/api/assistant/surfaces"]) expect((await call(path, { secret: null, as: null })).status).toBe(200);
+  });
+});
 
 describe("a request names its account", () => {
   test("every account route is a 401 without the header, and nothing ran", async () => {

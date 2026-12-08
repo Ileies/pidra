@@ -7,6 +7,7 @@
   import ConfirmButton from "#lib/components/ConfirmButton.svelte";
   import Badge from "#lib/components/Badge.svelte";
   import Card from "#lib/components/Card.svelte";
+  import EmptyState from "#lib/components/EmptyState.svelte";
   import Field from "#lib/components/Field.svelte";
   import Sheet from "#lib/components/Sheet.svelte";
   import { fmtDateTimeShort } from "#lib/format.js";
@@ -66,6 +67,11 @@
   </form>
   <!-- A grid, not a single stretched column : these cards are short, so one column at
        `app` width left most of the row empty. -->
+  {#if feeds.length === 0}
+    <EmptyState title="No feeds yet." hint="Add a feed address above to have it read from the next briefing on. The welcome page lists a few good ones to start with.">
+      <a href="/welcome" class="text-xs text-primary-300 hover:text-primary-200">Pick from the starter list &rarr;</a>
+    </EmptyState>
+  {/if}
   <ul class="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 items-start gap-3">
     {#each feeds as feed (feed.sourceName)}
       <Card as="li" class="p-4">

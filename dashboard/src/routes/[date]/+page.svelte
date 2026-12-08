@@ -315,6 +315,7 @@
 				polling={pipeline.polling}
 				liveStatus={pipeline.liveStatus}
 				readOnly={localProfileMode}
+				firstRun={data.firstRun}
 				bind:triggering
 			/>
 		{/if}

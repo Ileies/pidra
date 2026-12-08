@@ -25,9 +25,11 @@
     liveStatus: string | null;
     triggering: boolean;
     readOnly?: boolean;
+    /** The account has never had a briefing on any day: a new account, so say how to get the first one. */
+    firstRun?: boolean;
   }
 
-  let { date, pipelineRun, polling, liveStatus, triggering = $bindable(), readOnly = false }: Props = $props();
+  let { date, pipelineRun, polling, liveStatus, triggering = $bindable(), readOnly = false, firstRun = false }: Props = $props();
   const scoped = useProfilePipelineStatus(() => readOnly ? date : null);
   const stagedRun = $derived(scoped.result?.run);
 </script>
@@ -44,13 +46,22 @@
     </p>
   {:else if !readOnly && pipelineRun?.status === "failed"}
     <ErrorCard step={pipelineRun.failedStep} durationMs={pipelineRun.durationMs} attempts={pipelineRun.stepErrors} />
+  {:else if firstRun && !readOnly}
+    <div class="flex flex-col items-center gap-2 max-w-prose">
+      <p class="text-surface-100">Your first briefing has not been made yet.</p>
+      <p class="text-xs text-surface-400">
+        It is written from your mail, your sources and the news. It reads better once PIDRA knows a
+        little about you, so set up your account first, or run it right away.
+      </p>
+      <a href="/welcome" class="text-sm text-primary-400 no-underline hover:text-primary-300">Set up your account →</a>
+    </div>
   {:else}
     <p>No report for {fmtDate(date)}.</p>
   {/if}
 
   <!-- A run that failed or produced nothing is exactly when the reader wants to know what did
        arrive, so the link is here too and not only on the stats bar. -->
-  {#if !readOnly}
+  {#if !readOnly && !firstRun}
     <a href="/{date}/triage" class="text-xs text-primary-400 no-underline hover:text-primary-300">
       See what was ingested on this day →
     </a>
@@ -69,7 +80,7 @@
       }}
     >
       <button type="submit" disabled={offline.isOffline} class="btn btn-lg btn-primary">
-        {pipelineRun?.status === "failed" ? "Retry" : "Run pipeline now"}
+        {pipelineRun?.status === "failed" ? "Retry" : firstRun ? "Run my first briefing" : "Run pipeline now"}
       </button>
     </form>
     {#if offline.isOffline}

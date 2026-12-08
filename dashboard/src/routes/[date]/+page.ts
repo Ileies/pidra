@@ -63,5 +63,7 @@ export const load: PageLoad = async ({ params, depends }) => {
     nextDate: index > 0 ? sorted[index - 1] : null,
     latestDate: sorted[0] ?? null,
     mirrorEmpty: empty,
+    /** The account has no briefing on any day (and has synced): a new account, not a missing day. */
+    firstRun: !empty && dates.length === 0,
   };
 };

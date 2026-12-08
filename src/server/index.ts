@@ -7,6 +7,7 @@ import { audio } from "./routes/audio";
 import { chat } from "./routes/chat";
 import { context } from "./routes/context";
 import { notes } from "./routes/notes";
+import { onboarding } from "./routes/onboarding";
 import { pipeline } from "./routes/pipeline";
 import { questions } from "./routes/questions";
 import { skills } from "./routes/skills";
@@ -24,7 +25,7 @@ app.onError(onError);
 
 app.get("/api/health", (c) => c.json({ status: "ok" }));
 
-for (const routes of [skills, audio, sms, pipeline, questions, notes, actions, chat, context]) {
+for (const routes of [skills, audio, sms, pipeline, questions, notes, actions, chat, context, onboarding]) {
   app.route("/", routes);
 }
 

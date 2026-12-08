@@ -11,6 +11,7 @@ export const ONLINE_ONLY: Readonly<Record<string, { label: string; reason: strin
   "/setup": { label: "Passkey", reason: "Registering a passkey or changing the PIN needs a live connection." },
   "/join": { label: "Join", reason: "Redeeming an invite or recovery link needs a live connection to check the code and save the passkey." },
   "/admin": { label: "Accounts", reason: "The account list and one-time links are live state and are never kept on a device." },
+  "/welcome": { label: "Welcome", reason: "Setting up a new account saves settings and sources on the server, so it needs a live connection." },
   "/sources": { label: "Sources", reason: "Source trust scores are a live query against the pipeline's own tables." },
   "/sources/[name]": { label: "Sources", reason: "A source's delivery history is a live query against the pipeline's own tables." },
   "/skills": { label: "Skills", reason: "The approval queue and execution log are live state, not something a cache can represent honestly." },

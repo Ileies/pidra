@@ -14,7 +14,7 @@ await addAccount(database, SECOND, "second@example.com");
 
 beforeEach(async () => {
   resetStubs();
-  await database.sql`truncate notes cascade`;
+  await database.sql`truncate notes, questions cascade`;
 });
 
 const ACCOUNT_ROUTES: [string, string][] = [
@@ -71,6 +71,21 @@ describe("two accounts through the bridge", () => {
     expect((await call(`/api/notes/${mine.id}`, { method: "DELETE", as: SECOND })).status).toBe(404);
     expect(await (await call(`/api/notes/${mine.id}/history`, { as: SECOND })).json()).toEqual([]);
     expect((await database.sql`select content from notes where id = ${mine.id}`)[0]!.content).toBe("the owner's note");
+  });
+
+  test("starter questions are seeded for the named account only, once, and never over one it already has", async () => {
+    const seed = async (as?: string) => (await (await call("/api/onboarding/starter-questions", { method: "POST", as })).json()) as { added: number; total: number };
+    const rows = async () => (await database.sql`select user_id, kind, status from questions order by question`) as { user_id: string; kind: string; status: string }[];
+
+    expect(await seed(SECOND)).toEqual({ added: 4, total: 4 });
+    expect(await seed(SECOND)).toEqual({ added: 0, total: 4 });
+    expect((await rows()).every((q) => q.user_id === SECOND && q.kind === "context" && q.status === "open")).toBe(true);
+
+    // A dismissed starter question is not asked again, and the owner still gets a full set of its own.
+    await database.sql`update questions set status = 'dismissed' where question like 'Which city%'`;
+    expect(await seed(SECOND)).toEqual({ added: 0, total: 4 });
+    expect(await seed()).toEqual({ added: 4, total: 4 });
+    expect(await database.sql`select 1 from question_events where event = 'asked'`).toHaveLength(8);
   });
 
   test("model turns, the pipeline run and audio act for the named account", async () => {

@@ -40,6 +40,7 @@
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (!challenge || busy) return;
+    const { kind } = challenge;
     if (pin !== pinConfirm) { error = "The PINs don't match."; return; }
     error = null;
     busy = true;
@@ -50,7 +51,8 @@
       );
       code = "";
       done = result.signedIn ? "signed-in" : "saved";
-      if (result.signedIn) await goto("/", { invalidateAll: true });
+      // A new account has nothing set up yet: the checklist first. A recovery signs an existing one back in.
+      if (result.signedIn) await goto(kind === "invite" ? "/welcome" : "/", { invalidateAll: true });
     } catch (err) {
       const name = err instanceof Error ? err.name : "";
       error = name === "NotAllowedError" || name === "AbortError" ? "Passkey prompt closed. Tap to try again." : errMessage(err);

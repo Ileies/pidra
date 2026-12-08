@@ -25,6 +25,7 @@
   let loggingOut = $state(false);
 
   const ACCOUNT_LINKS = [
+    { href: "/welcome", title: "Set up your account", hint: "Language, mail, news sources, starter questions" },
     { href: "/setup", title: "Passkey and PIN", hint: "Register a device, change the PIN" },
     { href: "/settings/email-accounts", title: "Email accounts", hint: "IMAP/SMTP accounts the pipeline reads" },
     { href: "/settings/newsletters", title: "Newsletter sources", hint: "RSS feeds, errors, and email sender rules" },

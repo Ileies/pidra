@@ -13,7 +13,7 @@ import { bridgeAction } from "#lib/server/bridge.js";
  * unaffected by `ssr`; they always execute on the server when a form submits.
  */
 export const actions: Actions = {
-  runPipeline: () => bridgeAction("/api/pipeline/run", { method: "POST" }, () => ({ triggered: true })),
+  runPipeline: ({ locals }) => bridgeAction(requestUser(locals), "/api/pipeline/run", { method: "POST" }, () => ({ triggered: true })),
 
   /**
    * Rating from inside the report (C4). `feedback_events` only filled up if the reader took a

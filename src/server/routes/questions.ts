@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import { HttpError } from "../../util/errors";
-import { ownerUserId } from "../../db/owner";
 import { answerQuestion, dismissQuestion, getAnsweredQuestion, reopenQuestion } from "../../questions/store";
 import { processAnswer } from "../../questions/process-answer";
+import { bridgeUser } from "../account";
 import { bodyOf, uuidParam } from "../http";
 
 export const questions = new Hono();
@@ -14,7 +14,7 @@ const RUNNING_FRESH_MS = 15 * 60_000;
 questions.post("/api/questions/:id/:op", uuidParam(), async (c) => {
   const id = c.req.param("id");
   const op = c.req.param("op");
-  const user = ownerUserId();
+  const user = bridgeUser(c);
 
   if (op === "answer") {
     const { answer } = await bodyOf<{ answer: unknown }>(c);

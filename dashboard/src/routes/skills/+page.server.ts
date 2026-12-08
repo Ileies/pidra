@@ -32,7 +32,7 @@ export const load: PageServerLoad = async ({ locals }) => {
   // The bridge owns edits and execution, but the registered catalog is part of this checkout
   // (`./catalog.ts`), so the page can still list skills (read-only data, no toggling) while the bridge is down.
   const [skillsRes, usageRows, pendingRows] = await Promise.all([
-    bridgeFetch("/skills").catch(() => null),
+    bridgeFetch(user, "/skills").catch(() => null),
     userQuery(user)`
       SELECT skill_name, count(*)::int AS uses
       FROM public.skill_executions
@@ -71,12 +71,13 @@ export const load: PageServerLoad = async ({ locals }) => {
 };
 
 export const actions: Actions = {
-  update: async ({ request }) => {
+  update: async ({ request, locals }) => {
     const form = await readForm(request);
     const skillName = form.text("skillName");
     if (!skillName) return fail(400, { error: "skillName required" });
 
     return bridgeAction(
+      requestUser(locals),
       `/skills/${encodeURIComponent(skillName)}`,
       { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: form.flag("enabled") }) },
       () => ({ ok: true }),
@@ -88,7 +89,7 @@ export const actions: Actions = {
    * row here: confirming actually runs the skill, and `executeSkill` is the only path a skill may
    * run through (`docs/skills.md`).
    */
-  resolve: async ({ request }) => {
+  resolve: async ({ request, locals }) => {
     const form = await readForm(request);
     const id = form.text("id");
     const decision = form.text("decision");
@@ -98,6 +99,7 @@ export const actions: Actions = {
     if (decision !== "confirm" && decision !== "reject") return fail(400, { error: "Invalid decision" });
 
     return bridgeAction(
+      requestUser(locals),
       `/api/skills/executions/${encodeURIComponent(id)}/${decision}`,
       jsonPost({ reason }),
       (body: { status?: string; result?: string; reason?: string }) => ({

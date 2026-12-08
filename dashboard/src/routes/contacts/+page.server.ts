@@ -2,6 +2,7 @@ import type { Actions } from "./$types";
 import { readForm } from "#lib/server/form.js";
 import { fail } from "@sveltejs/kit";
 import { bridgeAction, jsonPost } from "#lib/server/bridge.js";
+import { requestUser } from "#lib/server/requestUser.js";
 
 /**
  * The sender directory's one write (`update`). The read side is `+page.ts`.
@@ -18,7 +19,7 @@ const EDITABLE = ["name", "relationship", "priority", "contextNotes"] as const;
 const PRIORITIES = ["critical", "high", "normal", "low"];
 
 export const actions: Actions = {
-  update: async ({ request }) => {
+  update: async ({ request, locals }) => {
     const form = await readForm(request);
     const identifier = form.text("identifier");
     if (!identifier) return fail(400, { error: "Missing contact identifier" });
@@ -40,6 +41,7 @@ export const actions: Actions = {
       `${identifier} is ${fields.name ?? "unnamed"}${fields.relationship ? `, ${fields.relationship}` : ""}.`;
 
     return bridgeAction(
+      requestUser(locals),
       "/api/context/corrections",
       jsonPost({ target_kind: "contact", target_key: identifier, operation: "amend", statement, fields, source: "dashboard" }),
       (body: { applied?: string }) => ({ ok: true, message: body.applied ?? "Contact updated." }),

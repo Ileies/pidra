@@ -2,9 +2,9 @@ import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { sendMessage, streamMessage, type TurnContextInput } from "../../ai/chat";
 import { SURFACES, SURFACES_LIST } from "../../ai/surfaces";
-import { ownerUserId } from "../../db/owner";
 import { isUuid } from "../../util/ids";
 import { errMessage } from "../../util/text";
+import { bridgeUser } from "../account";
 import { bodyOf } from "../http";
 
 interface ChatRequest {
@@ -24,12 +24,13 @@ function chatRequestError(body: Partial<ChatRequest>): string | null {
 export const chat = new Hono();
 
 chat.post("/api/chat", async (c) => {
+  const user = bridgeUser(c);
   const body = await bodyOf<ChatRequest>(c);
   const invalid = chatRequestError(body);
   if (invalid) return c.json({ error: invalid }, 400);
 
   try {
-    return c.json(await sendMessage(ownerUserId(), body.message!.trim(), body.conversation_id, body.context, body.origin ?? "page"));
+    return c.json(await sendMessage(user,body.message!.trim(), body.conversation_id, body.context, body.origin ?? "page"));
   } catch (err) {
     return c.json({ error: errMessage(err) }, 500);
   }
@@ -51,6 +52,7 @@ chat.get("/api/assistant/surfaces", (c) =>
  * as they execute, which is what keeps a flex-tier turn from looking like a hung spinner.
  */
 chat.post("/api/assistant/chat", async (c) => {
+  const user = bridgeUser(c);
   const body = await bodyOf<ChatRequest>(c);
   const invalid = chatRequestError(body);
   if (invalid) return c.json({ error: invalid }, 400);
@@ -62,7 +64,7 @@ chat.post("/api/assistant/chat", async (c) => {
     }, 15_000);
 
     try {
-      for await (const event of streamMessage(ownerUserId(), body.message!.trim(), body.conversation_id, body.context, body.origin ?? "widget")) {
+      for await (const event of streamMessage(user,body.message!.trim(), body.conversation_id, body.context, body.origin ?? "widget")) {
         await stream.writeSSE({ event: event.type, data: JSON.stringify(event) });
       }
     } catch (err) {

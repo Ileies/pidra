@@ -3,6 +3,7 @@
 // Call `loadBridge()` after `useTestDatabase()`.
 import { mock } from "bun:test";
 import { HttpError } from "../../src/util/errors";
+import { BRIDGE_OWNER_ID } from "./database";
 
 export class AudioError extends HttpError {}
 
@@ -48,10 +49,12 @@ export async function loadBridge() {
   const server = (await import("../../src/server/index")).default;
   return {
     server,
-    call: (path: string, init: RequestInit & { json?: unknown } = {}) => {
-      const { json, ...rest } = init;
+    /** `as` is the account the dashboard would name in `X-Pidra-User` (default: the owner); `null` sends none. */
+    call: (path: string, init: RequestInit & { json?: unknown; as?: string | null } = {}) => {
+      const { json, as = BRIDGE_OWNER_ID, ...rest } = init;
       const headers = new Headers(rest.headers);
       if (json !== undefined) headers.set("content-type", "application/json");
+      if (as !== null) headers.set("X-Pidra-User", as);
       return server.fetch(new Request(`http://bridge.test${path}`, { ...rest, headers, body: json === undefined ? rest.body : JSON.stringify(json) }));
     },
   };

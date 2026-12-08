@@ -1,16 +1,34 @@
 import { SKILLS_BRIDGE_URL } from "$app/env/private";
 import { fail, type ActionFailure } from "@sveltejs/kit";
 import { errMessage } from "$pipeline/util/text";
+import type { TenantId } from "$pipeline/db/tenant-id";
 
 /**
  * The skills bridge: loopback-only, always on the host that runs the dashboard. Every write that
  * must go through `executeSkill()` or a `src/**` store is forwarded here, so the dashboard never
  * writes those tables itself.
+ *
+ * Every call names the account it acts for: the bridge takes it from `X-Pidra-User` (the session
+ * user, `requestUser(locals)`, never a value the request supplied) and answers 401 without one.
  */
 export const API = SKILLS_BRIDGE_URL;
 
-export function bridgeFetch(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(`${API}${path}`, init);
+/** Must match `ACCOUNT_HEADER` in `src/server/account.ts`. */
+const ACCOUNT_HEADER = "X-Pidra-User";
+
+function asUser(user: TenantId, init: RequestInit = {}): RequestInit {
+  const headers = new Headers(init.headers);
+  headers.set(ACCOUNT_HEADER, user);
+  return { ...init, headers };
+}
+
+export function bridgeFetch(user: TenantId, path: string, init?: RequestInit): Promise<Response> {
+  return fetch(`${API}${path}`, asUser(user, init));
+}
+
+/** The health probe is the one account-free bridge route. */
+export function bridgeHealth(init?: RequestInit): Promise<Response> {
+  return fetch(`${API}/api/health`, init);
 }
 
 /** A POST init carrying a JSON body (`{}` when there is none). */
@@ -38,9 +56,9 @@ export interface ProxyOptions {
  * Forward a request to the bridge and hand back its answer unchanged. For `+server.ts` routes: a
  * dead bridge is a 502 naming the target, not a generic fetch error in a toast.
  */
-export async function bridgeProxy(path: string, init: RequestInit = {}, options: ProxyOptions = {}): Promise<Response> {
+export async function bridgeProxy(user: TenantId, path: string, init: RequestInit = {}, options: ProxyOptions = {}): Promise<Response> {
   try {
-    const res = await bridgeFetch(path, init);
+    const res = await bridgeFetch(user, path, init);
     const headers = new Headers(options.headers);
     for (const name of ["Content-Type", ...(options.copyHeaders ?? [])]) {
       const value = res.headers.get(name);
@@ -59,13 +77,14 @@ export async function bridgeProxy(path: string, init: RequestInit = {}, options:
  * row id a list page needs to put the error on the right row).
  */
 export async function bridgeAction<Body, Result, Extra extends Record<string, unknown> = {}>(
+  user: TenantId,
   path: string,
   init: RequestInit,
   onOk: (body: Body) => Result,
   extra?: Extra,
 ): Promise<Result | ActionFailure<{ error: string } & Extra>> {
   try {
-    const res = await bridgeFetch(path, init);
+    const res = await bridgeFetch(user, path, init);
     const body = (await res.json().catch(() => ({}))) as Body;
     if (!res.ok) return fail(res.status, { ...extra, error: (body as { error?: string }).error ?? "The skills bridge returned an error." } as { error: string } & Extra);
     return onOk(body);

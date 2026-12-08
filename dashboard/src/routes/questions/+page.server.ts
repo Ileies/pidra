@@ -6,6 +6,7 @@ import { bridgeAction, jsonPost } from "#lib/server/bridge.js";
 import { userQuery } from "#lib/server/postgres.js";
 import { requestUser } from "#lib/server/requestUser.js";
 import { parseJsonb } from "#lib/jsonb.js";
+import type { TenantId } from "$pipeline/db/tenant-id";
 
 /**
  * The question queue, one question at a time.
@@ -81,19 +82,19 @@ export const load: PageServerLoad = async ({ locals }) => {
   return { open: open.map(shape) };
 };
 
-function bridge(id: string, op: string, body?: unknown) {
+function bridge(user: TenantId, id: string, op: string, body?: unknown) {
   if (!isUuid(id)) return fail(400, { id, error: "Invalid question id" });
-  return bridgeAction(`/api/questions/${id}/${op}`, jsonPost(body), () => ({ id, op }), { id });
+  return bridgeAction(user, `/api/questions/${id}/${op}`, jsonPost(body), () => ({ id, op }), { id });
 }
 
 export const actions: Actions = {
-  answer: async ({ request }) => {
+  answer: async ({ request, locals }) => {
     const form = await readForm(request);
     const id = form.text("id");
     const answer = form.text("answer");
     if (!answer) return fail(400, { id, error: "Write an answer first, or dismiss the question." });
-    return bridge(id, "answer", { answer });
+    return bridge(requestUser(locals), id, "answer", { answer });
   },
-  dismiss: async ({ request }) => bridge((await readForm(request)).text("id"), "dismiss"),
-  reopen: async ({ request }) => bridge((await readForm(request)).text("id"), "reopen"),
+  dismiss: async ({ request, locals }) => bridge(requestUser(locals), (await readForm(request)).text("id"), "dismiss"),
+  reopen: async ({ request, locals }) => bridge(requestUser(locals), (await readForm(request)).text("id"), "reopen"),
 };

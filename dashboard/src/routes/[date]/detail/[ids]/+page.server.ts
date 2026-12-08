@@ -23,12 +23,12 @@ export const actions: Actions = {
     return { rated: extractionId, eventType };
   },
 
-  deepen: async ({ params }) => {
+  deepen: async ({ params, locals }) => {
     const { date, ids } = params;
     const idList = parseIds(ids);
     if (idList.length === 0) return fail(400, { error: "No valid item IDs" });
 
-    return bridgeAction("/api/deepen", jsonPost({ ids: idList, date }), (body: { text: string }) => ({
+    return bridgeAction(requestUser(locals), "/api/deepen", jsonPost({ ids: idList, date }), (body: { text: string }) => ({
       deepDiveHtml: renderMarkdown(body.text),
     }));
   },

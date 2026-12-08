@@ -1,0 +1,84 @@
+// The skills bridge acts for the account the dashboard names in `X-Pidra-User` and for nobody else:
+// no header or a malformed one is a 401 on every account route, the account-free routes stay open,
+// and a second account neither sees nor changes the first one's rows. Fixture: fixtures/bridge.ts.
+import { beforeEach, describe, expect, test } from "bun:test";
+import { addAccount, useTestDatabase } from "./fixtures/database";
+import { calls, loadBridge, resetStubs } from "./fixtures/bridge";
+
+const database = await useTestDatabase();
+const { call } = await loadBridge();
+
+const SECOND = "22222222-2222-4222-8222-222222222222";
+const ID = "00000000-0000-4000-8000-000000000001";
+await addAccount(database, SECOND, "second@example.com");
+
+beforeEach(async () => {
+  resetStubs();
+  await database.sql`truncate notes cascade`;
+});
+
+const ACCOUNT_ROUTES: [string, string][] = [
+  ["GET", "/api/notes"], ["POST", "/api/notes"], ["PATCH", `/api/notes/${ID}`], ["DELETE", `/api/notes/${ID}`],
+  ["POST", `/api/notes/${ID}/restore`], ["GET", `/api/notes/${ID}/history`], ["POST", `/api/notes/revisions/${ID}/revert`],
+  ["POST", `/api/questions/${ID}/dismiss`], ["POST", `/api/actions/${ID}/run`],
+  ["GET", "/skills"], ["PATCH", "/skills/add_todo_item"], ["POST", `/api/skills/executions/${ID}/confirm`],
+  ["POST", "/api/pipeline/run"], ["POST", "/api/deepen"], ["POST", "/api/chat"], ["POST", "/api/assistant/chat"],
+  ["GET", "/api/report-audio/2026-10-05"], ["POST", "/api/report-audio/2026-10-05/0123456789abcdef"],
+  ["POST", "/api/context/corrections"], ["POST", `/api/context/corrections/${ID}/revert`],
+];
+
+describe("a request names its account", () => {
+  test("every account route is a 401 without the header, and nothing ran", async () => {
+    for (const [method, path] of ACCOUNT_ROUTES) {
+      const res = await call(path, { method, as: null, json: method === "GET" ? undefined : { message: "hi", ids: [ID] } });
+      expect([method, path, res.status]).toEqual([method, path, 401]);
+      expect(await res.json()).toEqual({ error: "The request names no account" });
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test("a malformed, nil or empty account is refused the same way", async () => {
+    for (const as of ["", "   ", "owner", "not-a-uuid", "00000000-0000-0000-0000-000000000000", `${SECOND}x`]) {
+      expect((await call("/api/notes", { as })).status).toBe(401);
+    }
+  });
+
+  test("health, the surface registry and the SMS webhook need no account", async () => {
+    expect((await call("/api/health", { as: null })).status).toBe(200);
+    expect((await call("/api/assistant/surfaces", { as: null })).status).toBe(200);
+    expect((await call("/webhook/sms", { method: "POST", as: null, json: {} })).status).not.toBe(404);
+  });
+});
+
+describe("two accounts through the bridge", () => {
+  const create = async (content: string, as?: string) => {
+    const res = await call("/api/notes", { method: "POST", as, json: { content, scope: "personal" } });
+    expect(res.status).toBe(201);
+    return (await res.json()) as { id: string };
+  };
+
+  test("each account lists only its own notes", async () => {
+    await create("the owner's note");
+    await create("the second account's note", SECOND);
+    const text = async (as?: string) => ((await (await call("/api/notes", { as })).json()) as { content: string }[]).map((n) => n.content);
+    expect(await text()).toEqual(["the owner's note"]);
+    expect(await text(SECOND)).toEqual(["the second account's note"]);
+  });
+
+  test("another account's note id is a 404 to edit and delete and has no history", async () => {
+    const mine = await create("the owner's note");
+    expect((await call(`/api/notes/${mine.id}`, { method: "PATCH", as: SECOND, json: { content: "hijacked" } })).status).toBe(404);
+    expect((await call(`/api/notes/${mine.id}`, { method: "DELETE", as: SECOND })).status).toBe(404);
+    expect(await (await call(`/api/notes/${mine.id}/history`, { as: SECOND })).json()).toEqual([]);
+    expect((await database.sql`select content from notes where id = ${mine.id}`)[0]!.content).toBe("the owner's note");
+  });
+
+  test("model turns, the pipeline run and audio act for the named account", async () => {
+    await call("/api/chat", { method: "POST", as: SECOND, json: { message: "hello" } });
+    await call("/api/deepen", { method: "POST", as: SECOND, json: { ids: [ID] } });
+    await call("/api/pipeline/run", { method: "POST", as: SECOND });
+    await call("/api/report-audio/2026-10-05", { as: SECOND });
+    const first = Object.fromEntries(calls.map(([name, args]) => [name, args[0]]));
+    expect(first).toEqual({ sendMessage: SECOND, deepen: SECOND, runPipeline: SECOND, audioManifest: SECOND });
+  });
+});

@@ -1,7 +1,7 @@
 import { isUuid } from "$pipeline/util/ids";
 import { readForm } from "#lib/server/form.js";
 import type { Actions, PageServerLoad } from "./$types";
-import { fail } from "@sveltejs/kit";
+import { fail, type RequestEvent } from "@sveltejs/kit";
 import { bridgeAction } from "#lib/server/bridge.js";
 import { userQuery } from "#lib/server/postgres.js";
 import { requestUser } from "#lib/server/requestUser.js";
@@ -57,14 +57,14 @@ export const load: PageServerLoad = async ({ locals }) => {
   };
 };
 
-async function bridge(request: Request, op: "reopen" | "reprocess") {
+async function bridge({ request, locals }: RequestEvent, op: "reopen" | "reprocess") {
   const id = (await readForm(request)).text("id");
   if (!isUuid(id)) return fail(400, { id, error: "Invalid question id" });
 
-  return bridgeAction(`/api/questions/${id}/${op}`, { method: "POST" }, () => ({ id, op }), { id });
+  return bridgeAction(requestUser(locals), `/api/questions/${id}/${op}`, { method: "POST" }, () => ({ id, op }), { id });
 }
 
 export const actions: Actions = {
-  reopen: ({ request }) => bridge(request, "reopen"),
-  reprocess: ({ request }) => bridge(request, "reprocess"),
+  reopen: (event) => bridge(event, "reopen"),
+  reprocess: (event) => bridge(event, "reprocess"),
 };

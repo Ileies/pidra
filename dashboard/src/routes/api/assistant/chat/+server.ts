@@ -1,6 +1,7 @@
 import { errMessage } from "$pipeline/util/text";
 import type { RequestHandler } from "./$types";
 import { bridgeFetch, unreachableMessage } from "#lib/server/bridge.js";
+import { requestUser } from "#lib/server/requestUser.js";
 import { isShuttingDown, registerStream } from "#lib/server/shutdown.js";
 
 // The turn loop runs on the skills bridge, because that is where the skill registry lives. This
@@ -17,7 +18,8 @@ function frame(event: string, payload: Record<string, unknown>): Uint8Array {
 const RESTART_MESSAGE =
   "The dashboard restarted and cut this turn short. Reopen the conversation to see what it saved.";
 
-export const POST: RequestHandler = async ({ request }) => {
+export const POST: RequestHandler = async ({ request, locals }) => {
+  const user = requestUser(locals);
   // A turn started now would be killed seconds later, halfway through whatever skills it decided
   // to call. Refusing is the honest answer; the widget puts the draft back on a failed turn.
   if (isShuttingDown()) {
@@ -31,7 +33,7 @@ export const POST: RequestHandler = async ({ request }) => {
   const upstream = new AbortController();
 
   try {
-    const res = await bridgeFetch("/api/assistant/chat", {
+    const res = await bridgeFetch(user, "/api/assistant/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body,

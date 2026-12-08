@@ -2,6 +2,7 @@
 // forward, the SSE relay with its shutdown behaviour, and the form actions that call the bridge.
 // The bridge itself is a stubbed `fetch`; nothing here touches a database or a real network.
 import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import type { TenantId } from "../src/db/tenant-id";
 import { makeEvent, setPrivateEnv } from "./fixtures/dashboard";
 
 setPrivateEnv();
@@ -30,39 +31,53 @@ const down = () => { upstream = () => { throw new Error("connect ECONNREFUSED");
 const bodyOf = (call: Sent) => JSON.parse(String(call.init.body));
 const text = async (res: Response) => ({ status: res.status, text: await res.text(), headers: res.headers });
 
+/** The signed-in account every call below acts for: the bridge must be told it, from the session only. */
+const USER = "33333333-3333-4333-8333-333333333333" as TenantId;
+const session = { id: "s1", user: USER };
+const accountOf = (call: Sent) => new Headers(call.init.headers).get("X-Pidra-User");
+
 describe("bridgeProxy", () => {
   test("hands the answer back unchanged: status, body and content type; JSON when the bridge named none", async () => {
     upstream = () => new Response("plain", { status: 418, headers: { "content-type": "text/plain" } });
-    const res = await bridge.bridgeProxy("/x");
+    const res = await bridge.bridgeProxy(USER, "/x");
     expect(await text(res)).toMatchObject({ status: 418, text: "plain" });
     expect(res.headers.get("content-type")).toBe("text/plain");
 
     upstream = () => new Response("{}", { headers: {} });
-    expect((await bridge.bridgeProxy("/x")).headers.get("content-type")).toContain("application/json");
+    expect((await bridge.bridgeProxy(USER, "/x")).headers.get("content-type")).toContain("application/json");
     expect(sent[0]!.url).toBe("http://bridge.test/x");
+  });
+
+  test("names the account on every call, keeps the caller's own headers, and the health probe names none", async () => {
+    await bridge.bridgeProxy(USER, "/x", { headers: { "Content-Type": "application/json", "X-Pidra-User": "someone-else" } });
+    expect(sent[0]!.init.headers).toBeInstanceOf(Headers);
+    expect([accountOf(sent[0]!), new Headers(sent[0]!.init.headers).get("content-type")]).toEqual([USER, "application/json"]);
+    await bridge.bridgeHealth();
+    expect(accountOf(sent[1]!)).toBeNull();
   });
 
   test("copies only the headers it was told to, and sets its own fixed ones", async () => {
     upstream = () => new Response("a", { headers: { "content-type": "audio/mpeg", "x-keep": "1", "x-secret": "internal", "set-cookie": "a=b" } });
-    const res = await bridge.bridgeProxy("/x", {}, { copyHeaders: ["x-keep"], headers: { "Cache-Control": "no-store" } });
+    const res = await bridge.bridgeProxy(USER, "/x", {}, { copyHeaders: ["x-keep"], headers: { "Cache-Control": "no-store" } });
     expect([res.headers.get("x-keep"), res.headers.get("x-secret"), res.headers.get("set-cookie"), res.headers.get("cache-control")]).toEqual(["1", null, null, "no-store"]);
   });
 
   test("a dead bridge is a 502 naming the target, not a thrown error", async () => {
     down();
-    const res = await bridge.bridgeProxy("/x");
+    const res = await bridge.bridgeProxy(USER, "/x");
     expect(res.status).toBe(502);
     expect(((await res.json()) as any).error).toBe("The skills bridge is not reachable (http://bridge.test): connect ECONNREFUSED");
   });
 });
 
 describe("bridgeAction", () => {
-  const act = (extra?: Record<string, unknown>) => bridge.bridgeAction("/x", bridge.jsonPost({ a: 1 }), (body: any) => ({ done: body.value }), extra);
+  const act = (extra?: Record<string, unknown>) => bridge.bridgeAction(USER, "/x", bridge.jsonPost({ a: 1 }), (body: any) => ({ done: body.value }), extra);
 
   test("an ok answer goes through onOk; a refusal becomes a failure with the bridge's own message and the extra data", async () => {
     upstream = () => Response.json({ value: 7 });
     expect(await act()).toEqual({ done: 7 });
-    expect(sent[0]!.init).toMatchObject({ method: "POST", headers: { "Content-Type": "application/json" } });
+    expect(sent[0]!.init.method).toBe("POST");
+    expect([new Headers(sent[0]!.init.headers).get("content-type"), accountOf(sent[0]!)]).toEqual(["application/json", USER]);
     expect(bodyOf(sent[0]!)).toEqual({ a: 1 });
 
     upstream = () => Response.json({ error: "This question is already answered" }, { status: 409 });
@@ -79,7 +94,7 @@ describe("bridgeAction", () => {
 });
 
 describe("the forwarding routes", () => {
-  const post = async (path: string, init: Parameters<typeof makeEvent>[0] = {}, method = "POST") => (await route(path))[method](makeEvent({ method, ...init }));
+  const post = async (path: string, init: Parameters<typeof makeEvent>[0] = {}, method = "POST") => (await route(path))[method](makeEvent({ method, session, ...init }));
 
   test("a quick action only runs, dismisses or restores, with its id encoded into the path", async () => {
     expect((await post("api/actions/[id]/[op]", { params: { id: "x", op: "delete" } })).status).toBe(404);
@@ -87,6 +102,18 @@ describe("the forwarding routes", () => {
     await post("api/actions/[id]/[op]", { params: { id: "../skills/x", op: "run" } });
     expect(sent[0]!.url).toBe("http://bridge.test/api/actions/..%2Fskills%2Fx/run");
     expect(sent[0]!.init.method).toBe("POST");
+  });
+
+  test("every forwarding route acts for the session's account, whatever the request body or headers claim", async () => {
+    const claim = { headers: { "X-Pidra-User": "44444444-4444-4444-8444-444444444444" }, json: { message: "hi", user: "44444444-4444-4444-8444-444444444444" } };
+    await post("api/chat", claim);
+    await post("api/actions/[id]/[op]", { ...claim, params: { id: "a1", op: "run" } });
+    await post("api/report-audio/[date]", { params: { date: "2026-10-05" } }, "GET");
+    await post("api/assistant/surfaces", {}, "GET");
+    expect(sent.map(accountOf)).toEqual([USER, USER, USER, USER]);
+    const signedOut = async () => (await route("api/chat")).POST(makeEvent({ json: { message: "hi" }, session: null }));
+    await expect(signedOut()).rejects.toMatchObject({ status: 401 });
+    expect(sent).toHaveLength(4);
   });
 
   test("chat needs a text message, sends it trimmed with only the known fields and a page origin", async () => {
@@ -100,7 +127,7 @@ describe("the forwarding routes", () => {
 
   test("a note write is passed on with its method, path, query and body, and a read or delete carries no body", async () => {
     const notes = async (method: string, path: string | undefined, search = "", body?: string) =>
-      (await route("api/notes/[...path]"))[method](makeEvent({ method, path: `/api/notes${search}`, params: { path: path ?? "" }, body }));
+      (await route("api/notes/[...path]"))[method](makeEvent({ method, session, path: `/api/notes${search}`, params: { path: path ?? "" }, body }));
 
     await notes("POST", undefined, "", '{"content":"x"}');
     await notes("PATCH", "abc", "", '{"scope":"intel"}');
@@ -116,7 +143,8 @@ describe("the forwarding routes", () => {
       ["POST", "http://bridge.test/api/notes/abc/restore", null],
     ]);
     expect(new Headers(sent[0]!.init.headers).get("content-type")).toBe("application/json");
-    expect(sent[2]!.init.headers).toBeUndefined();
+    expect(new Headers(sent[2]!.init.headers).get("content-type")).toBeNull();
+    expect(sent.map(accountOf)).toEqual([USER, USER, USER, USER, USER]);
   });
 
   test("report audio checks the date and the 16-hex chapter key before it asks, and streams the mp3 with its headers", async () => {
@@ -160,7 +188,7 @@ describe("the forwarding routes", () => {
 });
 
 describe("the assistant stream relay", () => {
-  const chat = async (json: unknown = { message: "hi" }) => (await route("api/assistant/chat")).POST(makeEvent({ json }));
+  const chat = async (json: unknown = { message: "hi" }) => (await route("api/assistant/chat")).POST(makeEvent({ json, session }));
   const sse = (...frames: string[]) => new Response(frames.join(""), { headers: { "content-type": "text/event-stream" } });
 
   test("passes the event stream through with streaming headers", async () => {
@@ -171,6 +199,7 @@ describe("the assistant stream relay", () => {
     expect(await res.text()).toBe("event: tool\ndata: {}\n\nevent: done\ndata: {}\n\n");
     expect(sent[0]!.url).toBe("http://bridge.test/api/assistant/chat");
     expect(sent[0]!.init.body).toBe('{"message":"hi"}');
+    expect(accountOf(sent[0]!)).toBe(USER);
   });
 
   test("a validation failure from the bridge comes back as the JSON it was, not as a stream", async () => {
@@ -222,7 +251,7 @@ describe("the assistant stream relay", () => {
 
 describe("the question and skill form actions", () => {
   const UUID = "11111111-1111-4111-8111-111111111111";
-  const form = (fields: Record<string, string>) => { const data = new FormData(); for (const [k, v] of Object.entries(fields)) data.set(k, v); return makeEvent({ body: data }); };
+  const form = (fields: Record<string, string>) => { const data = new FormData(); for (const [k, v] of Object.entries(fields)) data.set(k, v); return makeEvent({ body: data, session }); };
 
   test("an answer needs an id that is a UUID and some text, and is sent to that question only", async () => {
     expect(await questions.actions.answer(form({ id: UUID, answer: "  " }) as any)).toMatchObject({ status: 400 });

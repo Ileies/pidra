@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { recordCorrection, revertCorrection, type Operation, type TargetKind } from "../../context/corrections";
-import { ownerUserId } from "../../db/owner";
+import { bridgeUser } from "../account";
 import { bodyOf, uuidParam } from "../http";
 
 export const context = new Hono();
@@ -18,7 +18,7 @@ context.post("/api/context/corrections", async (c) => {
     source: string;
   }>(c);
 
-  const result = await recordCorrection(ownerUserId(), {
+  const result = await recordCorrection(bridgeUser(c),{
     targetKind: String(body.target_kind ?? "") as TargetKind,
     targetKey: String(body.target_key ?? ""),
     operation: String(body.operation ?? "amend") as Operation,
@@ -32,4 +32,4 @@ context.post("/api/context/corrections", async (c) => {
 });
 
 context.post("/api/context/corrections/:id/revert", uuidParam(), async (c) =>
-  c.json({ ok: true, message: await revertCorrection(ownerUserId(), c.req.param("id")) }));
+  c.json({ ok: true, message: await revertCorrection(bridgeUser(c),c.req.param("id")) }));

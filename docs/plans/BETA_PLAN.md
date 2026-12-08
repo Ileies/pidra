@@ -1,6 +1,6 @@
 # Private beta plan (2026-12-05)
 
-Goal: invited people can log in to their own account on pidra.de and get their own morning briefing. Status today: data isolation is done and live (every table and code path is per account, the owner bridge is removed). Everything a user touches is still owner-only: login, sessions, the 06:30 pipeline and the bridge routes. Estimates are working sessions.
+Goal: invited people can log in to their own account on pidra.de and get their own morning briefing. Status today: data isolation is done and live (every table and code path is per account, the owner bridge is removed). What a user touches is mostly per account in code (login, sessions, the bridge routes); the 06:30 pipeline is still owner-only. Estimates are working sessions.
 
 Not in scope for the first beta: Google Calendar and Tasks for beta users (needs Google's OAuth verification, an external wait). Beta users get mail, newsletters and news.
 
@@ -18,7 +18,7 @@ Visible result: an invited person gets their own empty account. Not built and no
 
 1. Onboarding for an empty account: language, email account, newsletter sources, starter questions.
 2. Empty states on every page.
-3. Per-user chat and actions: the bridge routes act as the owner, so the dashboard must hand the logged-in account to the bridge.
+3. Per-user chat and actions. Done in code: the dashboard names the verified account in `X-Pidra-User` on every bridge call and the bridge answers 401 without it (`docs/security.md`, `docs/operations.md` "Account identity"). Not covered: the SMS webhook still acts as the owner, and a manual pipeline run or Context Builder start by a non-owner is uncapped (C2).
 
 Visible result: the invitee can set themselves up.
 

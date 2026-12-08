@@ -6,8 +6,8 @@ Not in scope for the first beta: Google Calendar and Tasks for beta users (needs
 
 ## A. A second person can log in (about 3)
 
-1. Per-account session lookup: migration 0005 resolver plus 0014 (credential and account lookup). Needs one superuser step on pronix (`sudo -u postgres`) and two no-login roles. Status: tooling and tests done (`scripts/migrations/session-lookup.ts`, `docs/operations.md` "Per-account sign-in"); not yet run in production, awaiting the owner's explicit approval.
-2. Passkey login that finds the account from the passkey itself (discoverable credentials), so the login page looks the same. The owner's current passkey keeps working. Done in code: `webauthn/verify`, `pin/verify`, `createSession` and `validateSession` no longer use `ownerUserId()`. Awaiting the production apply from item 1; the deploy preflight refuses until it is done.
+1. Per-account session lookup: migration 0005 resolver plus 0014 (credential and account lookup). Needs one superuser step on pronix (`sudo -u postgres`) and two no-login roles. Applied in production 2026-12-08 (`scripts/migrations/session-lookup.ts`, `docs/operations.md` "Per-account sign-in").
+2. Passkey login that finds the account from the passkey itself (discoverable credentials), so the login page looks the same. The owner's current passkey keeps working. Done in code: `webauthn/verify`, `pin/verify`, `createSession` and `validateSession` no longer use `ownerUserId()`. The production apply from item 1 is done, so only `bun run deploy` is left (its preflight now passes).
 3. Invites: create an account and an invite link, the invitee registers their own passkey. Done in code: `bun run account invite|recover|list`, the admin-only `/admin` page and the public `/join` page (`docs/operations.md` "Per-account sign-in", `docs/dashboard.md`).
 4. Recovery: add a second passkey from settings, plus a recovery link the admin issues. Done in code: `/setup` adds a second passkey and changes the PIN, and a recovery link replaces passkeys and PIN and signs every session out.
 5. Show the signed-in account (email) in settings and next to logout. Done in code (`GET /api/account`).

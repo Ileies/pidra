@@ -25,6 +25,8 @@
   import { MIRRORED_ROUTES } from "#lib/offline/tiers.js";
   import { navOrigin } from "#lib/navOrigin.svelte.js";
   import { startClient } from "#lib/startClient.js";
+  import { appLock } from "#lib/appLock.svelte.js";
+  import AppLockOverlay from "#lib/components/AppLock.svelte";
 
   import { localProfileMode } from "#lib/offline/profile-mode.js";
   import LocalProfileShell from "#lib/offline/LocalProfileShell.svelte";
@@ -49,6 +51,12 @@
     void page.url;
     return browser && document.cookie.split("; ").includes("pidra_ui=1");
   });
+
+  // The app lock (`$lib/appLock.svelte.ts`): while it shows, the whole app is inert and invisible
+  // underneath, not unmounted, so a chat turn or the player survives the lock. `hooks.server.ts`
+  // hides a signed-in document with `data-applock` until this has decided.
+  const lockShown = $derived(loggedIn && appLock.enabled && (appLock.locked || appLock.covered));
+  $effect(() => document.documentElement.removeAttribute("data-applock"));
 
   // A mirrored page whose load found the mirror empty: first launch, or right after "Clear offline
   // data". Decided from the load's own answer, so the first frame is already the right one.
@@ -118,6 +126,7 @@
 {:else if localProfileMode}
   <LocalProfileShell {children} />
 {:else}
+<div class="contents" class:invisible={lockShown} inert={lockShown}>
 <!-- Navbar lives here, above the swapped-out page, so navigating never unmounts the header. -->
 <div {@attach publishHeaderHeight} class="flex flex-col {fullHeight ? 'h-dvh' : 'min-h-dvh'}">
   <!-- Only a server load is worth a bar: a mirrored page renders from IndexedDB in milliseconds,
@@ -168,4 +177,8 @@
 <!-- Every global key binding lives in one component, which is how the Ctrl+K collision between
      search and the assistant stays settled rather than re-emerging. -->
 <Shortcuts onOpenSearch={() => (searchOpen = true)} onToggleAssistant={() => assistant.toggle()} />
+</div>
+{#if lockShown}
+  <AppLockOverlay />
+{/if}
 {/if}

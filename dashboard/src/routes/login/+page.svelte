@@ -6,6 +6,7 @@
   import { errMessage } from "$pipeline/util/text";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
+  import { appLock } from "#lib/appLock.svelte.js";
   import { dev } from "$app/env";
   import { toasts } from "#lib/toast.svelte.js";
   import { startAuthentication } from "@simplewebauthn/browser";
@@ -65,6 +66,7 @@
         location.assign(redirectTo);
         return;
       }
+      await appLock.markSignedIn(pin);
       await goto(redirectTo, { invalidateAll: true });
     } catch (err) {
       error = errMessage(err);

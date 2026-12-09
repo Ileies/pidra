@@ -515,3 +515,10 @@
     transform: translateX(400%);
   }
 }
+
+/* App lock (`hooks.server.ts` sets `data-applock` on the document of a signed-in request): hides
+   server-rendered content until the root layout has hydrated and decided, so an SSR page never
+   flashes before the PIN prompt. The layout removes the attribute; the overlay opts back in. */
+html[data-applock] body {
+  visibility: hidden;
+}

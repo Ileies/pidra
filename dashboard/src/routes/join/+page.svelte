@@ -4,6 +4,7 @@
   // ever holds it. Registers a passkey and a PIN, then signs in (`/api/auth/join/*`, `joinAccess.ts`).
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
+  import { appLock } from "#lib/appLock.svelte.js";
   import { startRegistration } from "@simplewebauthn/browser";
   import type { PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/browser";
   import { jsonInit } from "#lib/http.js";
@@ -52,7 +53,10 @@
       code = "";
       done = result.signedIn ? "signed-in" : "saved";
       // A new account has nothing set up yet: the checklist first. A recovery signs an existing one back in.
-      if (result.signedIn) await goto(kind === "invite" ? "/welcome" : "/", { invalidateAll: true });
+      if (result.signedIn) {
+        await appLock.markSignedIn(pin);
+        await goto(kind === "invite" ? "/welcome" : "/", { invalidateAll: true });
+      }
     } catch (err) {
       const name = err instanceof Error ? err.name : "";
       error = name === "NotAllowedError" || name === "AbortError" ? "Passkey prompt closed. Tap to try again." : errMessage(err);

@@ -190,6 +190,7 @@ export async function runLayout(browser: Browser, upstream: string, routes: Layo
       const context = await browser.newContext({ viewport, deviceScaleFactor: 1, serviceWorkers: "block" });
       // The navbar shows from this cookie alone (see `runLane` in `run.ts`).
       await context.addCookies([{ name: "pidra_ui", value: "1", url: proxy.origin }]);
+      await context.addInitScript(() => localStorage.setItem("pidra:app-lock", "off")); // these suites test the offline layer, not the PIN lock
       const page = await context.newPage();
       try {
         for (const route of routes) {

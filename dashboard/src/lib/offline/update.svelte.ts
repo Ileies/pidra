@@ -5,6 +5,7 @@
  * Message contract with `service-worker.ts`: `pidra:skip-waiting`.
  */
 
+import { appLock } from "#lib/appLock.svelte.js";
 import { reachability } from "./net.js";
 
 /** How often a foregrounded app asks whether a new worker exists. The browser's own check only
@@ -50,7 +51,10 @@ class AppUpdate {
   apply(): void {
     const waiting = this.#registration?.waiting;
     if (!waiting) return;
-    navigator.serviceWorker.addEventListener("controllerchange", () => location.reload(), { once: true });
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      appLock.keepUnlockedForReload(); // the reload is the app's own, not an open
+      location.reload();
+    }, { once: true });
     waiting.postMessage({ type: "pidra:skip-waiting" });
   }
 }

@@ -21,6 +21,7 @@ async function attempt(browser: Browser, upstream: string, fast: boolean): Promi
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: "allow" });
   try {
     await context.addCookies([{ name: "pidra_ui", value: "1", url: proxy.origin }]);
+    await context.addInitScript(() => localStorage.setItem("pidra:app-lock", "off")); // these suites test the offline layer, not the PIN lock
     let page = await context.newPage();
     const deadline = performance.now() + 30_000;
     await page.goto(`${proxy.origin}/`);

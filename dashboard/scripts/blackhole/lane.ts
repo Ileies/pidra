@@ -75,6 +75,7 @@ export async function runLane(browser: Awaited<ReturnType<typeof chromium.launch
   // pages must never wait on one), so the browser needs it set the same way a real login would -
   // must match `SESSION_UI_COOKIE` in `src/lib/server/auth.ts`.
   await context.addCookies([{ name: "pidra_ui", value: "1", url: proxy.origin }]);
+  await context.addInitScript(() => localStorage.setItem("pidra:app-lock", "off")); // these suites test the offline layer, not the PIN lock
   const open = () => context.newPage();
 
   const step = async (name: string, fn: (deadline: number) => Promise<void>, page: Page, within = DESIGNED_WITHIN_MS, designed = true) => {

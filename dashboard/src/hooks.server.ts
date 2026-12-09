@@ -134,7 +134,17 @@ export const handle: Handle = async ({ event, resolve }) => {
 
   // Server-rendered loads are replayed on hydration with headers filtered; `x-pidra` must survive
   // or the client would read its own replayed answer as "not pronix".
-  const response = await resolve(event, { filterSerializedResponseHeaders: (name) => name === "x-pidra" });
+  // A signed-in document starts hidden (`data-applock`, app.css) until the root layout hydrates and
+  // either shows the app lock or clears it, so server-rendered content never flashes before the PIN.
+  let markLocked = !!event.locals.session;
+  const response = await resolve(event, {
+    filterSerializedResponseHeaders: (name) => name === "x-pidra",
+    transformPageChunk: ({ html }) => {
+      if (!markLocked || !html.includes("<html ")) return html;
+      markLocked = false; // the root element is in the first chunk only
+      return html.replace("<html ", "<html data-applock ");
+    },
+  });
   // `x-pidra-shell` marks the HTML of a mirrored route (ssr = false, so one document for all);
   // the worker caches the newest as its offline boot document.
   const shell =

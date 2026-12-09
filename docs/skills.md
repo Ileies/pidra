@@ -39,10 +39,13 @@ All skill calls (REST bridge, pipeline, chat, quick actions) go through `execute
 
 1. the `skill_executions` audit row;
 2. the enabled check (a skill disabled on `/skills` is rejected);
-3. the surface policy, when the caller supplies a surface (see `docs/architecture-rules.md`, "The assistant's capabilities are per page"); a rejection is logged, not swallowed;
-4. the risk gating above.
+3. the owner-only gate: `OWNER_ONLY_SKILLS` (`src/skills/loader.ts`) are the skills that act through credentials held in the process environment (the five calendar skills, the five to-do skills, `send_email`); any account but the owner (`isOwnerAccount`) gets a logged `rejected` outcome, whatever the surface or risk level;
+4. the surface policy, when the caller supplies a surface (see `docs/architecture-rules.md`, "The assistant's capabilities are per page"); a rejection is logged, not swallowed;
+5. the risk gating above.
 
-A parked `high` call is settled by `resolvePendingSkill()` in the same file: it re-checks disabled and `critical` at confirmation time (not the surface), and the write is attributed to the owner (`actor: "user"`).
+A skill that spends the shared Brave quota (`run_web_search`, in `BUDGETED_SKILLS`) runs under the account's daily allowance for a non-owner (`docs/operations.md`, "Per-account daily allowances"); a spent allowance is a `failed` outcome.
+
+A parked `high` call is settled by `resolvePendingSkill()` in the same file: it re-checks the owner-only gate, disabled and `critical` at confirmation time (not the surface), and the write is attributed to the owner (`actor: "user"`).
 
 Never call `skill.execute()` directly from a new caller.
 

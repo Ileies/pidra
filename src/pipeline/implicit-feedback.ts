@@ -5,6 +5,7 @@ import { google } from "googleapis";
 import { googleAuth } from "../ingest/google-client";
 import { extractions, rawItems, feedbackEvents, pipelineRuns } from "../db";
 import type { TenantId } from "../db/tenant-id";
+import { isOwnerAccount } from "../db/owner";
 import { withPipelineUser } from "../db/tenant";
 import { eq, and, sql } from "drizzle-orm";
 
@@ -33,6 +34,9 @@ function extractKeywords(json: unknown): string[] {
 }
 
 export async function runImplicitFeedback(user: TenantId, runDate: string): Promise<void> {
+  // The calendar and task lists it compares against are the owner's Google account, read with
+  // environment credentials: another account has no downstream signal to learn from.
+  if (!isOwnerAccount(user)) return;
   console.log(`[ImplicitFeedback] Checking calendar/todo overlap for ${runDate}`);
 
   // When the day's briefing started is the lower bound for "newly added" events/tasks. Midnight

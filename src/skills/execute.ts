@@ -3,7 +3,9 @@ import { and, eq } from "drizzle-orm";
 import { skillExecutions } from "../db/schema";
 import { withPipelineUser } from "../db/tenant";
 import type { TenantId } from "../db/tenant-id";
-import { getSkill, type Skill, type SkillContext } from "./loader";
+import { isOwnerAccount } from "../db/owner";
+import { BudgetExceeded, withAccountBudget } from "../usage/account-budget";
+import { getSkill, OWNER_ONLY_SKILLS, type Skill, type SkillContext } from "./loader";
 import { getEffectiveSkill } from "./overrides";
 import { isSkillAllowed, SURFACES, type Surface } from "../ai/surfaces";
 import { timeZoneOrUtc, utcDay } from "../util/time";
@@ -49,6 +51,22 @@ async function reject(user: TenantId, id: string, message: string): Promise<Exec
   return { status: "rejected", message, executionId: id };
 }
 
+/** Skills that spend the shared Brave quota: they run under the account's daily allowance. */
+const BUDGETED_SKILLS: ReadonlySet<string> = new Set(["run_web_search"]);
+
+/** `runSkill`, under the account's allowance when the skill spends the shared quota. A spent allowance is a `failed` outcome. */
+async function runBudgeted(skill: Skill, parameters: Record<string, unknown>, ctx: SkillContext): Promise<ExecutionOutcome> {
+  if (!BUDGETED_SKILLS.has(skill.name)) return runSkill(skill, parameters, ctx);
+  try {
+    return await withAccountBudget(ctx.user, "request", () => runSkill(skill, parameters, ctx));
+  } catch (err) {
+    if (!(err instanceof BudgetExceeded)) throw err;
+    const message = `${skill.name} did not run: ${err.message}`;
+    await settle(ctx.user, ctx.executionId, "failed", message);
+    return { status: "failed", message, executionId: ctx.executionId };
+  }
+}
+
 /** Runs the skill and records how it went. A throwing skill is a `failed` outcome, not an error. */
 async function runSkill(skill: Skill, parameters: Record<string, unknown>, ctx: SkillContext): Promise<ExecutionOutcome> {
   try {
@@ -91,6 +109,11 @@ export async function executeSkill(
   // Disabled from /skills: checked first, whatever the risk level.
   if (effective && !effective.enabled) return reject(user, execRow.id, `${skillName} is disabled`);
 
+  // Environment credentials are the owner's alone, whatever the risk level or surface.
+  if (OWNER_ONLY_SKILLS.has(skillName) && !isOwnerAccount(user)) {
+    return reject(user, execRow.id, `${skillName} is not available for this account`);
+  }
+
   // Surface policy before risk level; the rejection is logged so a too-tight policy shows on /skills.
   if (options.surface && !isSkillAllowed(options.surface, skillName)) {
     return reject(user, execRow.id, `${skillName} is not available on the ${options.surface} page (allowed there: ${SURFACES[options.surface].skills.join(", ")})`);
@@ -112,7 +135,7 @@ export async function executeSkill(
     console.log(`[Skills] Medium-risk skill executed: ${skillName} - triggered_by=${triggeredBy}`);
   }
 
-  return runSkill(skill, parameters, {
+  return runBudgeted(skill, parameters, {
     user,
     executionId: execRow.id,
     triggeredBy,
@@ -152,13 +175,16 @@ export async function resolvePendingSkill(
     return { status: "unknown_skill", message, executionId };
   }
 
+  if (OWNER_ONLY_SKILLS.has(skillName) && !isOwnerAccount(user)) {
+    return reject(user, executionId, `${skillName} is not available for this account`);
+  }
   const effective = await getEffectiveSkill(user, skillName);
   if (effective && !effective.enabled) return reject(user, executionId, `${skillName} has been disabled since this call was queued`);
   if ((effective?.risk_level ?? skill.risk_level) === "critical") {
     return reject(user, executionId, `${skillName} is now critical and cannot be run, even with confirmation`);
   }
 
-  return runSkill(skill, (row.parameters ?? {}) as Record<string, unknown>, {
+  return runBudgeted(skill, (row.parameters ?? {}) as Record<string, unknown>, {
     user,
     executionId,
     triggeredBy: row.triggeredBy ?? "manual",

@@ -17,6 +17,7 @@
 import { activePrompt } from "../../ai/active-prompts";
 import { extractJson, usageTally } from "../../ai/openai";
 import { calendarTimeZone } from "../../ingest/google";
+import { isOwnerAccount } from "../../db/owner";
 import { recordLoads } from "../../notes/loads";
 import type { TenantId } from "../../db/tenant-id";
 import { isTargeted, matchesItem, selectStepNotes } from "../../notes/select";
@@ -107,6 +108,8 @@ async function decide(actions: ModelAction[], refs: Refs): Promise<{ proposals: 
 
 /** The proposals for a run, offered and discarded alike. Makes no call on a day without candidates. */
 export async function proposeQuickActions(user: TenantId, ctx: ActionInputs, runDate: string): Promise<QuickActionsResult> {
+  // Every action is a calendar or task skill, which acts through the owner's Google credentials.
+  if (!isOwnerAccount(user)) return { proposals: [], tokensIn: 0, tokensOut: 0, aiCalls: 0 };
   const mails = await candidateMails(user, runDate);
   if (mails.length === 0) {
     console.log("[Actions] No personal mail to act on");

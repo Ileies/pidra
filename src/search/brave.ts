@@ -7,6 +7,7 @@ import { lt, sql } from "drizzle-orm";
 import { retry } from "../util/retry";
 import { recordSearch } from "../util/trace";
 import { utcDay } from "../util/time";
+import { reserveBraveCall } from "../usage/account-budget";
 
 const BASE_URL = "https://api.search.brave.com/res/v1";
 const MIN_INTERVAL_MS = 1100;
@@ -31,6 +32,8 @@ function reserveRequest(): Promise<void> {
   const turn = queue.then(async () => {
     const delay = Math.max(0, nextRequestAt - Date.now());
     if (delay) await Bun.sleep(delay);
+    // The account's own allowance first (inside `withAccountBudget`), then the shared platform quota.
+    reserveBraveCall();
     await reserveDailyCall();
     nextRequestAt = Date.now() + MIN_INTERVAL_MS;
   });

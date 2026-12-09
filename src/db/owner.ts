@@ -13,3 +13,14 @@ export function ownerUserId(): TenantId {
   if (!raw) throw new Error("PIDRA_OWNER_USER_ID is not set");
   return requireTenantId(raw.trim());
 }
+
+/**
+ * Whether `user` is the owner account. Credentials that live in the process environment (Google
+ * Calendar and Tasks, Keep, GitHub, the system mailbox, the news home) belong to the owner alone:
+ * code that reaches for one asks this first, so another account never reads or acts through them.
+ * Unlike `ownerUserId()` it never throws: with no owner configured, nobody is the owner.
+ */
+export function isOwnerAccount(user: TenantId): boolean {
+  const raw = process.env.PIDRA_OWNER_USER_ID?.trim().toLowerCase();
+  return !!raw && raw === user;
+}

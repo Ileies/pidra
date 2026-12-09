@@ -2,6 +2,7 @@ import { errMessage } from "../util/text";
 import { google, type calendar_v3 } from "googleapis";
 import { googleAuth } from "./google-client";
 import type { TenantId } from "../db/tenant-id";
+import { isOwnerAccount } from "../db/owner";
 import { timeZoneOrUtc } from "../util/time";
 import { CALENDAR_SOURCE, calendarSnapshotRow, primaryCalendarWindow, toCalendarEvent, type CalendarEvent } from "./calendar-events";
 import { upsertRawSnapshot, type SnapshotRow } from "./raw-snapshot";
@@ -123,6 +124,8 @@ export async function listCalendarEvents(
 
 /** Snapshots the next 7 days of primary-calendar events (max 50). Returns how many were stored. */
 export async function ingestGoogleCalendar(user: TenantId, runDate: string): Promise<number> {
+  // The credentials are the owner's, from the environment: another account has no Google source yet.
+  if (!isOwnerAccount(user)) return 0;
   const calendar = getCalendarClient();
 
   const response = await calendar.events.list(primaryCalendarWindow(new Date()));
@@ -136,6 +139,7 @@ export async function ingestGoogleCalendar(user: TenantId, runDate: string): Pro
 
 /** Snapshots every open task across all lists. Returns how many were stored. */
 export async function ingestGoogleTasks(user: TenantId, runDate: string): Promise<number> {
+  if (!isOwnerAccount(user)) return 0;
   const tasks = getTasksClient();
 
   const listsResponse = await tasks.tasklists.list({ maxResults: 20 });

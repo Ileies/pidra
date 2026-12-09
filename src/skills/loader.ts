@@ -127,3 +127,14 @@ export function getSkill(name: string): Skill | undefined {
 export function listSkills(): Skill[] {
   return [...registry.values()];
 }
+
+/**
+ * Skills that act through credentials held in the process environment (the owner's Google Calendar
+ * and Tasks, the system mailbox). Only the owner account may run them: `executeSkill` rejects the
+ * call for any other account, so a second reader's chat can never touch the owner's calendar.
+ */
+export const OWNER_ONLY_SKILLS: ReadonlySet<string> = new Set([
+  "add_calendar_event", "delete_calendar_event", "get_calendar_event", "list_calendar_events", "update_calendar_event",
+  "add_todo_item", "complete_todo_item", "delete_todo_item", "list_todo_items", "update_todo_item",
+  "send_email",
+]);

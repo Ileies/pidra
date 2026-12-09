@@ -10,6 +10,8 @@
  */
 
 import type { PromptSection } from "../ai/active-prompts";
+import { isOwnerAccount } from "../db/owner";
+import type { TenantId } from "../db/tenant-id";
 
 export type DeskId = "world" | "home" | "beat" | "field" | "talk" | "serendipity";
 
@@ -169,4 +171,17 @@ export function newsWindow(now: Date, lastScanEnd: Date | null): NewsWindow {
   const latest = now.getTime() - MIN_WINDOW_HOURS * HOUR;
   const from = lastScanEnd ? Math.min(Math.max(lastScanEnd.getTime(), earliest), latest) : latest;
   return { start: new Date(from).toISOString(), end: now.toISOString() };
+}
+
+/**
+ * The environment the desks read for `user`. The home location (`NEWS_HOME_*`, `NEWS_ALSO_COUNTRIES`)
+ * is the owner's own and there is no per-account home yet, so another account runs without the home
+ * desk (switched off rather than reported as unconfigured: nothing is missing that they could set).
+ */
+export function newsEnvFor(user: TenantId, env: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
+  if (isOwnerAccount(user)) return env;
+  const spec = env.NEWS_DESKS?.trim().toLowerCase();
+  const wanted = spec && spec !== "off" && spec !== "none" ? spec.split(",").map((s) => s.trim()).filter(Boolean) : DESKS.map((d) => d.id);
+  const desks = spec === "off" || spec === "none" ? spec : wanted.filter((id) => id !== "home").join(",") || "off";
+  return { ...env, NEWS_HOME_COUNTRY: undefined, NEWS_HOME_CITY: undefined, NEWS_HOME_REGION: undefined, NEWS_ALSO_COUNTRIES: undefined, NEWS_DESKS: desks };
 }

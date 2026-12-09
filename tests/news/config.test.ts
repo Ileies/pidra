@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { enabledDesks, homeConfig, newsWindow, SEARCH_BUDGET } from "../../src/news/config";
+import { afterAll, describe, expect, test } from "bun:test";
+import { enabledDesks, homeConfig, newsEnvFor, newsWindow, SEARCH_BUDGET } from "../../src/news/config";
 import { WINDOW } from "../fixtures/news";
 
 /** What the news desks are configured to cover, and which window they search. */
@@ -54,5 +54,34 @@ describe("newsWindow", () => {
   test("never more than three days, never less than one", () => {
     expect(newsWindow(now, new Date("2026-09-01T00:00:00Z")).start).toBe("2026-09-22T04:30:00.000Z");
     expect(newsWindow(now, new Date("2026-09-25T02:00:00Z")).start).toBe("2026-09-24T04:30:00.000Z");
+  });
+});
+
+describe("the news home belongs to the owner", () => {
+  const OWNER = "00000000-0000-4000-8000-0000000000a1";
+  const OTHER = "11111111-1111-4111-8111-111111111111";
+  const env = { NEWS_HOME_COUNTRY: "FR", NEWS_HOME_CITY: "Lyon", NEWS_ALSO_COUNTRIES: "BE" };
+  const before = process.env.PIDRA_OWNER_USER_ID;
+  afterAll(() => { process.env.PIDRA_OWNER_USER_ID = before; });
+
+  test("the owner reads the environment as it is", () => {
+    process.env.PIDRA_OWNER_USER_ID = OWNER;
+    expect(newsEnvFor(OWNER as never, env)).toBe(env);
+  });
+
+  test("another account gets no home and no home desk, without an 'unconfigured' failure", () => {
+    process.env.PIDRA_OWNER_USER_ID = OWNER;
+    const theirs = newsEnvFor(OTHER as never, env);
+    expect(homeConfig(theirs)).toBeNull();
+    const plan = enabledDesks(theirs);
+    expect(plan.desks.map((d) => d.id)).toEqual(["world", "beat", "field", "talk", "serendipity"]);
+    expect(plan.unconfigured).toEqual([]);
+  });
+
+  test("it keeps the desks the deployment narrowed to, minus home, and 'off' stays off", () => {
+    process.env.PIDRA_OWNER_USER_ID = OWNER;
+    expect(enabledDesks(newsEnvFor(OTHER as never, { ...env, NEWS_DESKS: "home,world" })).desks.map((d) => d.id)).toEqual(["world"]);
+    expect(enabledDesks(newsEnvFor(OTHER as never, { ...env, NEWS_DESKS: "home" })).desks).toEqual([]);
+    expect(enabledDesks(newsEnvFor(OTHER as never, { ...env, NEWS_DESKS: "off" })).desks).toEqual([]);
   });
 });

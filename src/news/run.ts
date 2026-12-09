@@ -22,7 +22,7 @@ import { loadLongTermContext, type LongTermContext } from "../pipeline/long-term
 import { span } from "../util/trace";
 import { decideGate } from "../pipeline/gate";
 import {
-  DESKS, NEWS_SOURCE_TYPE, deskSource, enabledDesks, homeConfig, newsWindow,
+  DESKS, NEWS_SOURCE_TYPE, deskSource, enabledDesks, homeConfig, newsEnvFor, newsWindow,
   type Desk, type DeskId, type HomeConfig, type NewsWindow,
 } from "./config";
 import { shadowNewsJev } from "./jev-shadow";
@@ -173,8 +173,9 @@ export async function runNewsDesk(
   runDate: string,
   { now = new Date(), dryRun = false, loadContext = () => loadLongTermContext(user) }: RunOptions = {},
 ): Promise<NewsDeskOutcome> {
-  const plan = enabledDesks();
-  const home = homeConfig();
+  const env = newsEnvFor(user);
+  const plan = enabledDesks(env);
+  const home = homeConfig(env);
   const outcome: NewsDeskOutcome = { ...EMPTY_NEWS_DESK, home, desks: [], failures: [] };
 
   for (const { desk, reason } of plan.unconfigured) {

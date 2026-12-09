@@ -146,16 +146,17 @@ describe("ingestGoogleTasks", () => {
 });
 
 describe("account scope", () => {
-  test("the same external id is a separate row per account, and one account's refresh never touches the other's", async () => {
+  test("the Google account is the owner's: another account's run reads and stores nothing from it", async () => {
     googleState.events = [{ id: "shared", summary: "Mine", start: { date: "2026-10-07" }, end: { date: "2026-10-08" } }];
-    await rawGoogle.ingestGoogleCalendar(owner, DAY1);
-    googleState.events = [{ id: "shared", summary: "Theirs", start: { date: "2026-10-07" }, end: { date: "2026-10-08" } }];
-    await rawGoogle.ingestGoogleCalendar(other, DAY2);
+    googleState.taskLists = [{ id: "L1", title: "A" }];
+    googleState.taskPages = { L1: [[{ id: "t1", title: "mine" }]] };
+    expect(await rawGoogle.ingestGoogleCalendar(owner, DAY1)).toBe(1);
+    expect(await rawGoogle.ingestGoogleCalendar(other, DAY2)).toBe(0);
+    expect(await rawGoogle.ingestGoogleTasks(other, DAY2)).toBe(0);
 
     const all = await su`select user_id, run_date::text as run_date, raw_content from raw_items order by run_date`;
-    expect(all.map((r: { user_id: string; run_date: string }) => [r.user_id, r.run_date])).toEqual([[owner, DAY1], [other, DAY2]]);
+    expect(all.map((r: { user_id: string; run_date: string }) => [r.user_id, r.run_date])).toEqual([[owner, DAY1]]);
     expect(JSON.parse(all[0].raw_content).title).toBe("Mine");
-    expect(JSON.parse(all[1].raw_content).title).toBe("Theirs");
   });
 
   test("a message id held by another source is never overwritten as a snapshot", async () => {

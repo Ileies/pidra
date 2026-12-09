@@ -25,6 +25,7 @@ import { span, traceRun } from "../util/trace";
 import { recordRunCandidates } from "../evaluation/run-candidates";
 import type { ContextPayload } from "./phase3-context";
 import { shareLongTermContext, type LongTermContext } from "./long-term-context";
+import { withAccountBudget } from "../usage/account-budget";
 
 /**
  * The quick actions, run so that they can only ever add to a report. A button is a convenience
@@ -67,8 +68,17 @@ function topStory(news: string): string | null {
   return match ? match[1].replace(/^(UPDATE|Unconfirmed):\s*/i, "").trim() : null;
 }
 
-/** The daily briefing run of one account. `user` comes from the job entry, never from a request. */
-export async function runPipeline(user: TenantId, runDate?: string): Promise<string> {
+/**
+ * The daily briefing run of one account. `user` comes from the job entry, never from a request.
+ * Another account than the owner runs under its daily allowance (`src/usage/account-budget.ts`): with
+ * nothing left it throws `BudgetExceeded` before a run row exists, and a run that spends the rest
+ * mid-way fails at the step that hit it.
+ */
+export function runPipeline(user: TenantId, runDate?: string): Promise<string> {
+  return withAccountBudget(user, "run", () => runPipelineUnbudgeted(user, runDate));
+}
+
+async function runPipelineUnbudgeted(user: TenantId, runDate?: string): Promise<string> {
   const date = runDate ?? utcDay();
   console.log(`\n=== PIDRA Pipeline - ${date} ===\n`);
 

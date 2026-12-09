@@ -53,6 +53,7 @@ mock.module("../src/db/tenant", () => ({ withPipelineUser: async (_user: string,
 mock.module("../src/skills/loader", () => ({
   getSkill: (name: string) => skills.get(name),
   listSkills: () => [...skills.values()],
+  OWNER_ONLY_SKILLS: new Set(["owner_only_probe"]),
 }));
 mock.module("../src/skills/overrides", () => ({
   getEffectiveSkill: async (_user: string, name: string) => {
@@ -174,6 +175,23 @@ test("a skill on the calling page's allowlist runs, and with no surface given no
   expect((await executeSkill(USER, onQuestions, {}, "chat", { surface: "questions" })).status).toBe("executed");
   expect((await executeSkill(USER, onNotesOnly, {}, "chat")).status).toBe("executed");
   expect((await executeSkill(USER, onNotesOnly, {}, "chat", { surface: "notes" })).status).toBe("executed");
+});
+
+test("a skill that uses the owner's credentials is rejected for any other account, and logged", async () => {
+  addSkill("owner_only_probe", "low");
+  const before = process.env.PIDRA_OWNER_USER_ID;
+  try {
+    process.env.PIDRA_OWNER_USER_ID = "00000000-0000-4000-8000-0000000000a1";
+    const out = await executeSkill(USER, "owner_only_probe", {}, "chat");
+    expect(out).toMatchObject({ status: "rejected", message: "owner_only_probe is not available for this account" });
+    expect(audit?.status).toBe("rejected");
+    expect(ran).toHaveLength(0);
+
+    process.env.PIDRA_OWNER_USER_ID = USER;
+    expect((await executeSkill(USER, "owner_only_probe", {}, "chat")).status).toBe("executed");
+  } finally {
+    process.env.PIDRA_OWNER_USER_ID = before;
+  }
 });
 
 test("a skill that throws is a failed outcome with the message on the audit row, not an exception", async () => {

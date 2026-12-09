@@ -1,6 +1,7 @@
 import type { StepAttemptError } from "../db/schema";
 import { retry } from "../util/retry";
 import { span } from "../util/trace";
+import { BudgetExceeded } from "../usage/account-budget";
 
 export type { StepAttemptError };
 
@@ -43,7 +44,8 @@ export async function withRetry<T>(
           throw err;
         }
       },
-      { attempts: maxAttempts, delay: (failed) => RETRY_DELAYS_MS[failed - 1] ?? 5000 },
+      // A spent budget stays spent: trying again would only fail again, two and five seconds later.
+      { attempts: maxAttempts, delay: (failed) => RETRY_DELAYS_MS[failed - 1] ?? 5000, shouldRetry: (err) => !(err instanceof BudgetExceeded) },
     );
   } catch {
     throw new StepError(step, attempts);

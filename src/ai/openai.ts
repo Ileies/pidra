@@ -11,6 +11,7 @@ import { EXTRACTION_MODEL, SYNTHESIS_MODEL } from "./models";
 import { retry } from "../util/retry";
 import { stripControlChars } from "../util/text";
 import { recordAiCall, recordFlexRetry, recordUsage } from "../util/trace";
+import { assertModelBudget, chargeModelUsage } from "../usage/account-budget";
 
 /**
  * The single OpenAI client (CLAUDE.md "OpenAI API rules"): `extractJson` (strict-schema JSON),
@@ -140,6 +141,7 @@ async function callModel(
   params: Omit<ResponseCreateParamsNonStreaming, "store" | "service_tier"> & { model: string },
   { onUsage, attemptMeter }: CallOptions,
 ) {
+  assertModelBudget();
   const body = { ...params, store: false, service_tier: "flex" as const };
   const response = attemptMeter
     ? await withTrackedFlexRetry<ModelResponse, { result: ModelResponse; usage: ModelAttemptUsage }>(
@@ -161,6 +163,7 @@ async function callModel(
   const tokensOut = response.usage?.output_tokens ?? 0;
   recordAiCall();
   recordUsage(tokensIn, tokensOut);
+  chargeModelUsage(tokensIn, tokensOut);
   onUsage?.(tokensIn, tokensOut);
   return { response, tokensIn, tokensOut };
 }

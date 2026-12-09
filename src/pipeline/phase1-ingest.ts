@@ -6,6 +6,7 @@ import { withPipelineUser } from "../db/tenant";
 import { ingestImapAccount } from "../ingest/imap";
 import { imapSinceForRun } from "../ingest/imap-window";
 import { ingestRssFeeds } from "../ingest/rss";
+import { carryUnprocessedSms } from "../ingest/sms";
 import { ingestGoogleCalendar, ingestGoogleTasks } from "../ingest/google";
 import { loadEmailAccounts } from "../config/email-accounts";
 import { loadNewsletterConfig } from "../config/newsletter-sources";
@@ -90,6 +91,16 @@ export async function runPhase1(user: TenantId, runDate: string): Promise<Ingest
   if (rssResult[0].status === "fulfilled") failures.push(...rssResult[0].value.failures);
   const calendarCount = count("calendar", calendarResult[0]);
   const todoCount = count("tasks", todoResult[0]);
+
+  // SMS arrive through the webhook, not through ingestion, dated by the day they came in: bring the
+  // ones no run has read onto this run's date so extraction (which loads only that date) sees them.
+  try {
+    const carried = await carryUnprocessedSms(user, runDate);
+    if (carried > 0) console.log(`[Ingest/SMS] ${carried} unprocessed message(s) moved onto ${runDate}`);
+  } catch (err) {
+    console.error("[Phase 1] sms carry-over failed:", err);
+    failures.push({ source: "sms", error: errMessage(err) });
+  }
 
   const sourceCount = accounts.length + 3;
   const rssFailed = rssResult[0].status === "rejected" || (feeds.length > 0 && rssResult[0].value.failures.length === feeds.length);

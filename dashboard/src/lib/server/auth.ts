@@ -136,6 +136,22 @@ export function releasePinCheck(nonce: string): void {
   pinInFlight.delete(nonce);
 }
 
+// --- app lock: wrong PINs typed on the lock screen of an already signed-in device ---
+
+const UNLOCK_MAX_FAILURES = 5;
+const unlockFailures = new ExpiringMap<number>();
+
+/** Counts a wrong lock-screen PIN for this session and returns true once the cap is reached (the caller then revokes the session). */
+export function recordUnlockFailure(sessionId: string): boolean {
+  const count = (unlockFailures.get(sessionId) ?? 0) + 1;
+  unlockFailures.set(sessionId, count, IP_LOCKOUT_BASE_MS);
+  return count >= UNLOCK_MAX_FAILURES;
+}
+
+export function clearUnlockFailures(sessionId: string): void {
+  unlockFailures.delete(sessionId);
+}
+
 // --- one-time bootstrap: the setup token only ever opens the door once ---
 
 const bootstrapNonces = new ExpiringMap<true>();

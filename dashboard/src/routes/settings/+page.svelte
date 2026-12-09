@@ -20,6 +20,8 @@
   import { offline } from "#lib/offline/state.svelte.js";
   import { toasts } from "#lib/toast.svelte.js";
   import { THEME_MODES, setTheme, theme, type ThemeMode } from "#lib/theme.svelte.js";
+  import { appLock } from "#lib/appLock.svelte.js";
+  import AppLockSetting from "#lib/components/AppLockSetting.svelte";
   import { CONTENT_LANGUAGES, UI_LANGUAGES } from "$pipeline/config/languages";
 
   let loggingOut = $state(false);
@@ -84,6 +86,7 @@
       await netJson("/api/auth/logout", { method: "POST" });
       // Only once the server has forgotten the session: a failed logout keeps the data.
       await offline.clearAll().catch(() => {});
+      appLock.forget();
     } finally {
       await goto("/login", { invalidateAll: true });
     }
@@ -104,6 +107,8 @@
     </Card>
 
     <InstallApp />
+
+    <AppLockSetting />
 
     <Card as="section" class="px-4 sm:px-5 py-4 flex flex-col gap-4">
       <h2 class="text-sm font-semibold text-surface-100">Preferences</h2>

@@ -8,6 +8,8 @@ export interface SmsPayload {
   from?: string;
   body?: string;
   timestamp?: number;
+  /** The receiving phone's own number in international format, so several forwarding phones stay distinguishable. */
+  mobile?: string;
 }
 
 export type SmsResult = "stored" | "duplicate" | "invalid";
@@ -18,8 +20,10 @@ export async function storeSms(user: TenantId, payload: SmsPayload): Promise<Sms
   const text = payload.body?.trim();
   if (!from || !text) return "invalid";
 
+  const mobile = typeof payload.mobile === "string" ? payload.mobile.trim() : "";
   const tsMs = payload.timestamp ?? Date.now();
-  const messageId = `sms:${from}:${tsMs}`;
+  // Without `mobile` the id keeps its old shape, so a forwarder that never sends it still dedupes against stored rows.
+  const messageId = mobile ? `sms:${mobile}:${from}:${tsMs}` : `sms:${from}:${tsMs}`;
   const receivedAt = new Date(tsMs).toISOString();
   return withPipelineUser(user, async (tx) => {
     const [existing] = await tx.select({ id: rawItems.id }).from(rawItems)
@@ -31,7 +35,7 @@ export async function storeSms(user: TenantId, payload: SmsPayload): Promise<Sms
       sourceType: "sms",
       sourceName: from,
       messageId,
-      rawContent: `From: ${from}\n\n${text}`,
+      rawContent: `${mobile ? `To: ${mobile}\n` : ""}From: ${from}\n\n${text}`,
       receivedAt,
     });
     return "stored";

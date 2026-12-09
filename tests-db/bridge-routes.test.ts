@@ -59,6 +59,17 @@ describe("POST /webhook/sms", () => {
     expect(await smsRows()).toHaveLength(1);
   });
 
+  test("`mobile` labels the receiving phone, and two phones getting the same message are both kept", async () => {
+    process.env.SMS_WEBHOOK_SECRET = SECRET;
+    const base = { from: "+41790000000", body: "hi", timestamp: 1_790_000_000_000 };
+    expect(await (await sms({ ...base, mobile: " +41791111111 " }, SECRET)).json()).toEqual({ ok: true });
+    expect(await (await sms({ ...base, mobile: "+41792222222" }, SECRET)).json()).toEqual({ ok: true });
+    expect(await (await sms({ ...base, mobile: "+41791111111" }, SECRET)).json()).toEqual({ ok: true, duplicate: true });
+    const rows = await smsRows();
+    expect(rows.map((r) => r.raw_content).sort()).toEqual(["To: +41791111111\nFrom: +41790000000\n\nhi", "To: +41792222222\nFrom: +41790000000\n\nhi"]);
+    expect(rows.every((r) => r.source_name === "+41790000000")).toBe(true);
+  });
+
   test("a message without sender or text, or a body that is not JSON, is a 400 and stores nothing", async () => {
     process.env.SMS_WEBHOOK_SECRET = SECRET;
     for (const body of [{ from: "+41790000000" }, { body: "hi" }, { from: "  ", body: "hi" }, {}]) {

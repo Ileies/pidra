@@ -6,7 +6,7 @@ import { smsSecretAuthorized } from "../sms-auth";
 
 export const sms = new Hono();
 
-// Receives messages from the Android SMS forwarder app: { from, body, timestamp? }.
+// Receives messages from the Android SMS forwarder app: { from, body, timestamp?, mobile? }.
 // Auth: X-SMS-Secret must match SMS_WEBHOOK_SECRET; with the variable unset every request is rejected.
 sms.post("/webhook/sms", async (c) => {
   if (!smsSecretAuthorized(process.env.SMS_WEBHOOK_SECRET, c.req.header("X-SMS-Secret"))) {

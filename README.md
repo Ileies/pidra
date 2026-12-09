@@ -57,7 +57,7 @@ Three tools share one Postgres database:
 
 ## Scheduled jobs
 
-`src/job.ts` runs exactly one job and exits, so a failure shows up in `systemctl --failed` and `systemctl list-timers` shows the real next run. The units are generated from one attribute set in `hosts/pronix/pidra.nix` in the NixOS flake. Adding a job means one entry in `JOBS` and one there. All times `Europe/Berlin`.
+`src/job.ts` runs exactly one job for every active account and exits, so a failure shows up in `systemctl --failed` and `systemctl list-timers` shows the real next run. The units are generated from one attribute set in `hosts/pronix/pidra.nix` in the NixOS flake. Adding a job means one entry in `JOBS` and one there. All times `Europe/Berlin`.
 
 | Job | Schedule |
 |---|---|
@@ -67,6 +67,7 @@ Three tools share one Postgres database:
 | `source-scoring` | Sunday 23:00 |
 | `meta-run` | Sunday 23:30 |
 | `context-builder` | 1st of the month, 03:00 |
+| `context-seed` | no timer: `pipeline` starts it after the briefings, for accounts with no context yet |
 
 ## Deploying
 

@@ -1,8 +1,8 @@
 /**
- * One-shot job runner: runs exactly one scheduled job, then exits.
+ * One-shot job runner: runs exactly one scheduled job for every active account, then exits.
  *
- * Scheduling lives in NixOS systemd timers (hosts/pronix/pidra.nix in the
- * nixos flake), not in this process - so each run gets a fresh process, its
+ * Scheduling lives in NixOS systemd timers (hosts/pronix/pidra.nix in the nixos
+ * flake), not in this process - so each run gets a fresh process, its
  * own journal entry, and a real exit code. A non-zero exit marks the systemd
  * unit failed, which is what makes a missed run visible.
  *
@@ -12,34 +12,92 @@
  *   bun run src/job.ts meta-run
  *   bun run src/job.ts prune
  *   bun run src/job.ts context-builder
+ *   bun run src/job.ts context-seed      (no timer: `pipeline` starts it after the briefings)
+ *
+ * Every job loops over the active accounts (`listJobAccounts`), owner first, one after another. An
+ * account that fails is logged and the rest still run; the job then exits non-zero. An account
+ * that has used its daily allowance is skipped (`src/usage/account-budget.ts`), which is not a failure.
  */
 
-import { ownerUserId } from "./db/owner";
+import { isOwnerAccount } from "./db/owner";
+import type { TenantId } from "./db/tenant-id";
 import { utcDay } from "./util/time";
 import { runPipeline } from "./pipeline/run";
 import { runImplicitFeedback } from "./pipeline/implicit-feedback";
 import { runWeeklySourceScoring } from "./pipeline/weekly-source-scoring";
 import { runWeeklyMetaRun } from "./pipeline/weekly-meta-run";
+import { forEachAccount, hasEmailAccount, listJobAccounts } from "./pipeline/account-loop";
 import { pruneDeletedNotes } from "./notes/store";
 import { runContextBuilder } from "../context-builder/run";
+import { hasCompletedRun } from "../context-builder/run-tracking";
 
 const today = () => utcDay();
+
+type AccountWork = (user: TenantId, date: string) => Promise<unknown>;
+type AccountPicker = () => Promise<TenantId[]>;
+
+/** The job body for every account `pick` returns; a failure anywhere fails the job after the others have run. */
+function perAccount(name: string, work: AccountWork, pick: AccountPicker = listJobAccounts): (date: string) => Promise<void> {
+  return async (date) => {
+    const accounts = await pick();
+    const result = await forEachAccount(name, accounts, (user) => work(user, date));
+    if (result.failed > 0) throw new Error(`${name} failed for ${result.failed} of ${accounts.length} accounts`);
+  };
+}
+
+/** A harvest reads a mailbox, so only the owner (Keep, Tasks, GitHub too) and accounts with a stored mailbox have one. */
+const harvestable = async (): Promise<TenantId[]> => {
+  const accounts = await listJobAccounts();
+  const flags = await Promise.all(accounts.map(async (user) => isOwnerAccount(user) || await hasEmailAccount(user)));
+  return accounts.filter((_, i) => flags[i]);
+};
+
+/** Accounts that can be harvested and have no finished harvest yet: new readers whose context is empty. */
+const needingFirstHarvest = async (): Promise<TenantId[]> => {
+  const accounts = await harvestable();
+  const done = await Promise.all(accounts.map((user) => hasCompletedRun(user)));
+  return accounts.filter((_, i) => !done[i]);
+};
+
+// Monthly re-harvest, always as an update where one exists: the index and the previous document are
+// what make it a delta rather than a rebuild of three years of mail. `forceUpdate` rather than
+// letting detectMode decide, so that a run left wedged by the previous month is retired instead of
+// resumed - its checkpoint describes a mailbox state a month stale. An account with no finished
+// harvest gets the full build instead (nothing to delta against).
+const harvest: AccountWork = async (user) =>
+  runContextBuilder(user, (await hasCompletedRun(user)) ? { forceUpdate: true } : { forceFull: true });
+
+/**
+ * A new reader's first harvest is not waited for until the 1st of the month: once the morning's
+ * briefings are written, a second process builds the context of every account that has none. A
+ * child process, because the harvest installs a memory watchdog meant for a process of its own.
+ * It never fails the briefing job.
+ */
+async function seedContexts(): Promise<void> {
+  try {
+    if ((await needingFirstHarvest()).length === 0) return;
+    console.log("[job] pipeline: starting first context builds for accounts without one");
+    const child = Bun.spawn([process.execPath, process.argv[1]!, "context-seed"], { stdout: "inherit", stderr: "inherit", env: process.env });
+    const code = await child.exited;
+    if (code !== 0) console.error(`[job] pipeline: the first context builds exited with code ${code}`);
+  } catch (err) {
+    console.error("[job] pipeline: could not start the first context builds:", err instanceof Error ? err.message : "unknown error");
+  }
+}
 
 // Job names are the argument of the systemd units; renaming one means changing the nixos flake too.
 // `date` is passed to every job but only `pipeline` and `feedback` use it.
 const JOBS: Record<string, (date: string) => Promise<unknown>> = {
-  "pipeline": (date) => runPipeline(ownerUserId(), date),
-  "feedback": (date) => runImplicitFeedback(ownerUserId(), date),
-  "source-scoring": () => runWeeklySourceScoring(ownerUserId()),
-  "meta-run": () => runWeeklyMetaRun(ownerUserId()),
-  "prune": async () => {
-    await pruneDeletedNotes(ownerUserId());
+  "pipeline": async (date) => {
+    await perAccount("pipeline", (user, day) => runPipeline(user, day))(date);
+    await seedContexts();
   },
-  // Monthly re-harvest, always as an update: the index and the previous document are what make it
-  // a delta rather than a rebuild of three years of mail. `forceUpdate` rather than letting
-  // detectMode decide, so that a run left wedged by the previous month is retired instead of
-  // resumed - its checkpoint describes a mailbox state a month stale.
-  "context-builder": () => runContextBuilder(ownerUserId(), { forceUpdate: true }),
+  "feedback": perAccount("feedback", (user, date) => runImplicitFeedback(user, date)),
+  "source-scoring": perAccount("source-scoring", (user) => runWeeklySourceScoring(user)),
+  "meta-run": perAccount("meta-run", (user) => runWeeklyMetaRun(user)),
+  "prune": perAccount("prune", (user) => pruneDeletedNotes(user)),
+  "context-builder": perAccount("context-builder", harvest, harvestable),
+  "context-seed": perAccount("context-seed", harvest, needingFirstHarvest),
 };
 
 const [name, dateArg] = process.argv.slice(2);

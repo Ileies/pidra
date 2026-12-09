@@ -2,7 +2,8 @@ import { spawnSync } from "node:child_process";
 import { EXTRACTION_MODEL, SYNTHESIS_MODEL } from "../src/ai/models";
 import { loadEmailAccounts, type EmailAccount } from "../src/config/email-accounts";
 import type { TenantId } from "../src/db/tenant-id";
-import { contextBuilderOutputDir } from "../src/config/data-dir";
+import { contextBuilderOutputDirFor } from "../src/config/data-dir";
+import { isOwnerAccount } from "../src/db/owner";
 
 export type { EmailAccount };
 
@@ -36,9 +37,10 @@ export async function loadConfig(user: TenantId): Promise<Config> {
   return {
     emailAccounts: await loadEmailAccounts(user),
     emailYears: Number(process.env.CONTEXT_BUILDER_EMAIL_YEARS ?? 3),
-    githubToken: resolveGithubToken(),
+    // The token (or the machine's `gh` login) is the owner's: another account has no GitHub source.
+    githubToken: isOwnerAccount(user) ? resolveGithubToken() : null,
     extractionModel: EXTRACTION_MODEL,
     synthesisModel: SYNTHESIS_MODEL,
-    outputDir: contextBuilderOutputDir(),
+    outputDir: contextBuilderOutputDirFor(user),
   };
 }

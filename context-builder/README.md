@@ -12,7 +12,11 @@ It runs by hand for a full harvest, and by itself in update mode on the 1st of e
 - `GITHUB_TOKEN` in `.env` (PAT with `repo` scope). Falls back to `gh auth token`; without either, GitHub contributes nothing.
 - `GKEEPAPI_EMAIL` and `GKEEPAPI_MASTER_TOKEN` in `.env` (see below).
 
-`DATA_DIR` (default `data`, relative to the repo root) is the root for the harvest output, progress and error logs and the Keep token. Optional tuning: `CONTEXT_BUILDER_EMAIL_YEARS` (lookback, default 3), `CONTEXT_BUILDER_EXTRACT_CONCURRENCY` (default 8), `CONTEXT_BUILDER_MAX_RSS_MB` (memory watchdog, default 4096), `CONTEXT_BUILDER_OUTPUT_DIR` (overrides only the output directory).
+`DATA_DIR` (default `data`, relative to the repo root) is the root for the harvest output, progress and error logs and the Keep token. Optional tuning: `CONTEXT_BUILDER_EMAIL_YEARS` (lookback, default 3), `CONTEXT_BUILDER_EXTRACT_CONCURRENCY` (default 8), `CONTEXT_BUILDER_MAX_RSS_MB` (memory watchdog, default 4096), `CONTEXT_BUILDER_OUTPUT_DIR` (overrides only the owner's output directory), `CONTEXT_BUILDER_MIN_INTERVAL_HOURS` (minimum hours between dashboard starts for a non-owner account, default 24, 0 disables; the owner is exempt).
+
+## Accounts
+
+The run is for one account: `PIDRA_CONTEXT_BUILDER_USER` names it, and without it the run is the owner's (`PIDRA_OWNER_USER_ID`). The owner's files are the ones described here under `DATA_DIR/context-builder`; any other account's `.checkpoint.json`, `errors.json`, dashboard log and `output/` sit in `DATA_DIR/context-builder/accounts/<id>/`. Keep, Google Tasks and GitHub are read with the owner's environment credentials, so only the owner's run fetches them; another account harvests its stored mailboxes only. Details in `docs/context-builder.md`, "Accounts".
 
 ## Excluded Keep labels
 

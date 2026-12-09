@@ -1,6 +1,7 @@
 // Phase 1 (called by run.ts): pulls email headers, Tasks, Keep and GitHub into memory and fills the
 // checkpoint counters. Tasks and GitHub are always fetched in full; email and Keep skip items already
 // indexed (update/resume modes) and are not fetched at all under --from-index.
+import { isOwnerAccount } from "../../src/db/owner";
 import { updateProgress } from "../progress";
 import { getSkipSet } from "../run-tracking";
 import { fetchEmailItems, type EmailItem } from "../sources/email";
@@ -65,7 +66,8 @@ export async function fetchPhase(ctx: RunCtx, resume: ResumeSkips): Promise<Fetc
   updateProgress(state);
 
   const taskItems = await safePhase("tasks-fetch", [] as Fetched["taskItems"], async () => {
-    const items = await fetchTaskItems();
+    // Google Tasks and Keep are read with the owner's credentials from the environment.
+    const items = isOwnerAccount(user) ? await fetchTaskItems() : [];
     state.phases.tasks.total = items.length;
     return items;
   });
@@ -78,7 +80,7 @@ export async function fetchPhase(ctx: RunCtx, resume: ResumeSkips): Promise<Fetc
   await safePhase("keep-fetch", undefined, async () => {
     keepSkipSet = mode === "full" ? new Set<string>() : await getSkipSet(user, "keep");
     for (const id of resume.keepSkip) keepSkipSet.add(id);
-    keepNotes = fromIndex ? [] : await fetchKeepNotes();
+    keepNotes = fromIndex || !isOwnerAccount(user) ? [] : await fetchKeepNotes();
     keepNewCount = keepNotes.filter((n) => !keepSkipSet.has(n.id)).length;
     state.phases.keep.total = keepNewCount + resume.priorNoteCount;
     state.phases.keep.processed = resume.priorNoteCount;

@@ -1,6 +1,8 @@
 // Where the app keeps what it writes at runtime: Context Builder output, its progress and error
 // logs, and the Keep token. Role: the single resolver for DATA_DIR on the root side.
 import { resolve } from "node:path";
+import { isOwnerAccount } from "../db/owner";
+import type { TenantId } from "../db/tenant-id";
 
 /**
  * The app root: the repo checkout locally, `/var/www/pidra` on pronix. In the source tree it is two
@@ -23,4 +25,18 @@ export function contextBuilderOutputDir(): string {
   return process.env.CONTEXT_BUILDER_OUTPUT_DIR
     ? resolve(process.env.CONTEXT_BUILDER_OUTPUT_DIR)
     : resolve(CONTEXT_BUILDER_DIR, "output");
+}
+
+/**
+ * The Context Builder's files for one account: the owner keeps the original directory, every other
+ * account gets `accounts/<id>` beneath it, so two accounts never share a checkpoint, error log or
+ * archive. The dashboard resolves the same paths (dashboard/src/lib/server/contextBuilder.ts).
+ */
+export function contextBuilderDirFor(user: TenantId): string {
+  return isOwnerAccount(user) ? CONTEXT_BUILDER_DIR : resolve(CONTEXT_BUILDER_DIR, "accounts", user);
+}
+
+/** The owner's archive honours `CONTEXT_BUILDER_OUTPUT_DIR`; another account's always sits in its own directory. */
+export function contextBuilderOutputDirFor(user: TenantId): string {
+  return isOwnerAccount(user) ? contextBuilderOutputDir() : resolve(contextBuilderDirFor(user), "output");
 }

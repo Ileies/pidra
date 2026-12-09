@@ -1,5 +1,5 @@
 import type { RequestHandler } from "./$types";
-import { startRun, getStatus } from "#lib/server/contextBuilder.js";
+import { startRun, startCooldown, getStatus } from "#lib/server/contextBuilder.js";
 import { requestUser } from "#lib/server/requestUser.js";
 
 // Called by `useContextRun` (lib/contextBuilder). Body `{ mode?: "full" | "update" }`; anything
@@ -9,6 +9,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   const status = await getStatus(user);
   if (status.running) {
     return Response.json({ ok: false, error: "A run is already in progress." }, { status: 409 });
+  }
+
+  const wait = startCooldown(user, status.dbRun);
+  if (wait > 0) {
+    return Response.json({ ok: false, error: `A run was started recently. Try again in about ${wait} hour${wait === 1 ? "" : "s"}.` }, { status: 429 });
   }
 
   const body = await request.json().catch(() => ({}));

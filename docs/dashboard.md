@@ -79,7 +79,7 @@ Every route and form action takes its account from `requestUser(locals)` (`dashb
 
 - `/api/pipeline/status` always returns the tenant shape: no `step_errors` text, and dates starting `0000-` are rejected with 400.
 - The offline snapshot is built per account from one `assemble(user)` and cached per account; the mirror's extraction `sender` is computed in SQL.
-- `contextBuilder.ts` keeps one process-wide child handle, so only one Context Builder run is tracked across users.
+- `contextBuilder.ts` keeps one child handle per account (`children` Map), so Start, Stop and status are each account's own and one account's Stop never kills another's run. The child gets the account in `PIDRA_CONTEXT_BUILDER_USER`; `PIDRA_OWNER_USER_ID` is not overridden (it decides whose credentials are the owner's). Progress, error and log files are per account (`docs/context-builder.md`, "Accounts"). `POST /api/context-builder/start` answers 429 to a non-owner while its newest run is younger than `CONTEXT_BUILDER_MIN_INTERVAL_HOURS` (default 24, 0 disables; the owner is exempt).
 - `server/offline/localTenantRoute.ts` still allows the fixture login, invitation access and the offline-profile endpoints only in dev mode against a disposable database behind explicit flags. The visible profile pages (`LocalProfileShell`, `ProfileNotes`, `profile-reading.ts`) render only under `VITE_PIDRA_LOCAL_PROFILE=1`. The browser rehearsals are run as described in `scripts/migrations/README.md`.
 
 ## Floating assistant

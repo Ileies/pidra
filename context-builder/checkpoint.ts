@@ -2,7 +2,7 @@
 // watchdog. Write-only: nothing reads it back, resume state lives in context_builder_runs.
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { CONTEXT_BUILDER_DIR } from "../src/config/data-dir";
+import { workDir } from "./workdir";
 
 export interface CheckpointState {
   runId: string;
@@ -21,17 +21,17 @@ export interface CheckpointState {
   openaiTokensOut: number;
 }
 
-const CHECKPOINT_PATH = resolve(CONTEXT_BUILDER_DIR, ".checkpoint.json");
+const checkpointPath = () => resolve(workDir(), ".checkpoint.json");
 
 export async function saveCheckpoint(state: CheckpointState): Promise<void> {
-  await mkdir(CONTEXT_BUILDER_DIR, { recursive: true });
-  await writeFile(CHECKPOINT_PATH, JSON.stringify(state, null, 2), "utf-8");
+  await mkdir(workDir(), { recursive: true });
+  await writeFile(checkpointPath(), JSON.stringify(state, null, 2), "utf-8");
 }
 
 export async function clearCheckpoint(): Promise<void> {
   try {
-    await mkdir(CONTEXT_BUILDER_DIR, { recursive: true });
-    await writeFile(CHECKPOINT_PATH, "{}", "utf-8");
+    await mkdir(workDir(), { recursive: true });
+    await writeFile(checkpointPath(), "{}", "utf-8");
   } catch {}
 }
 

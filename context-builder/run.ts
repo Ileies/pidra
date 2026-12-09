@@ -4,10 +4,11 @@
 // context_builder_indexed_items. Mode table and recovery: docs/context-builder.md.
 import { utcDay } from "../src/util/time";
 import { ownerUserId } from "../src/db/owner";
-import type { TenantId } from "../src/db/tenant-id";
+import { requireTenantId, type TenantId } from "../src/db/tenant-id";
 import { loadConfig } from "./config";
 import { saveCheckpoint, makeInitialCheckpoint } from "./checkpoint";
 import { loadErrors, getErrors } from "./errors";
+import { useWorkDir } from "./workdir";
 import { startProgress, pauseProgress, resumeProgress, getTokens } from "./progress";
 import { startMemoryWatchdog, setWatchdogRunId, setWatchdogState } from "./watchdog";
 import { printInventory } from "./inventory";
@@ -67,6 +68,7 @@ async function seedOnlyRun(user: TenantId): Promise<void> {
 export async function runContextBuilder(user: TenantId, options: ContextBuilderOptions = {}): Promise<void> {
   const { forceFull = false, forceUpdate = false, dryRun = false, seedOnly = false, fromIndex = false } = options;
 
+  useWorkDir(user);
   await loadErrors();
   if (seedOnly) return seedOnlyRun(user);
 
@@ -185,7 +187,10 @@ export async function runContextBuilder(user: TenantId, options: ContextBuilderO
 // to be invoked with.
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  runContextBuilder(ownerUserId(), {
+  // The dashboard starts a run for the signed-in account through PIDRA_CONTEXT_BUILDER_USER and
+  // leaves PIDRA_OWNER_USER_ID alone: it is what tells `isOwnerAccount` whose credentials these are.
+  const account = process.env.PIDRA_CONTEXT_BUILDER_USER ? requireTenantId(process.env.PIDRA_CONTEXT_BUILDER_USER.trim()) : ownerUserId();
+  runContextBuilder(account, {
     forceFull: args.includes("--full"),
     forceUpdate: args.includes("--update"),
     dryRun: args.includes("--dry-run"),

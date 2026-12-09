@@ -38,6 +38,16 @@ export async function detectMode(user: TenantId, forceFull: boolean, forceUpdate
   return (lastRun || forceUpdate) ? "update" : "full";
 }
 
+/** Whether `user` has a finished harvest: what separates the monthly delta from a first build. */
+export async function hasCompletedRun(user: TenantId): Promise<boolean> {
+  const [row] = await withPipelineUser(user, (tx) => tx
+    .select({ id: contextBuilderRuns.id })
+    .from(contextBuilderRuns)
+    .where(and(eq(contextBuilderRuns.userId, user), eq(contextBuilderRuns.status, "completed")))
+    .limit(1));
+  return !!row;
+}
+
 /** Item IDs already indexed for `source` ("email" | "keep") across all runs: the update-mode skip set. */
 export async function getSkipSet(user: TenantId, source: string): Promise<Set<string>> {
   const rows = await withPipelineUser(user, (tx) => tx

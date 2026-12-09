@@ -2,6 +2,7 @@
   // The app lock switch on `/settings` (`$lib/appLock.svelte.ts`): device-local, so it works
   // offline, and changing it takes the PIN so a borrowed unlocked app cannot switch the lock off.
   import { appLock, GRACE_MS } from "#lib/appLock.svelte.js";
+  import { handleUnlockFailure } from "#lib/appLockFailure.js";
   import { toasts } from "#lib/toast.svelte.js";
   import Card from "#lib/components/Card.svelte";
 
@@ -21,6 +22,7 @@
         toasts.show(appLock.enabled ? "App lock is on." : "App lock is off. The PIN is asked at login only.");
       } else {
         error = result.error;
+        await handleUnlockFailure(result);
       }
       pin = "";
     } finally {

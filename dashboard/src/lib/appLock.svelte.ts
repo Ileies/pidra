@@ -27,7 +27,17 @@ const HANDOFF_KEY = "pidra:app-lock-handoff";
 const HANDOFF_MAX_MS = 30_000;
 const PBKDF2_ITERATIONS = 210_000;
 
-export type UnlockResult = { ok: true } | { ok: false; error: string; signedOut?: boolean };
+/** Wrong offline PINs allowed before the offline check and the mirror are deleted. */
+const LOCAL_MAX_FAILURES = 5;
+/** Persisted, so closing and reopening the app does not reset the count. Cleared by a right PIN and by `forget`. */
+const FAILURES_KEY = "pidra:app-lock-failures";
+
+/**
+ * A failure carries what the caller must do about it (`handleUnlockFailure` in `appLockFailure.ts`):
+ * `signedOut` - the server revoked the session; `wipeOffline` - the offline attempts ran out, so the
+ * offline PIN check is gone and the mirror must be cleared. Either way the app is still locked.
+ */
+export type UnlockResult = { ok: true } | { ok: false; error: string; signedOut?: boolean; wipeOffline?: boolean };
 
 interface Verifier {
   salt: string;
@@ -132,6 +142,7 @@ class AppLock {
   /** Logout: the verifier goes with the session. The on/off choice stays, it is the device's. */
   forget(): void {
     writeStored(VERIFIER_KEY, null);
+    writeStored(FAILURES_KEY, null);
     this.locked = true;
   }
 
@@ -140,6 +151,7 @@ class AppLock {
       const res = await net("/api/auth/pin/unlock", jsonInit("POST", { pin }));
       const body = (await res.json().catch(() => null)) as { error?: string; signedOut?: boolean } | null;
       if (res.ok) {
+        writeStored(FAILURES_KEY, null);
         await this.#remember(pin);
         return { ok: true };
       }
@@ -154,7 +166,24 @@ class AppLock {
     const verifier = readVerifier();
     if (!verifier) return { ok: false, error: "Needs the connection to check the PIN once on this device." };
     const hash = await derive(pin, fromB64(verifier.salt), verifier.iterations);
-    return hash === verifier.hash ? { ok: true } : { ok: false, error: "Incorrect PIN." };
+    if (hash === verifier.hash) {
+      writeStored(FAILURES_KEY, null);
+      return { ok: true };
+    }
+    // No server to revoke a session offline, so the cap deletes what an offline guess can use: the
+    // verifier and (through `wipeOffline`) the mirror. Unlocking then needs the server, which counts too.
+    const failures = (Number(readStored(FAILURES_KEY)) || 0) + 1;
+    if (failures >= LOCAL_MAX_FAILURES) {
+      writeStored(VERIFIER_KEY, null);
+      writeStored(FAILURES_KEY, null);
+      return {
+        ok: false,
+        wipeOffline: true,
+        error: "Too many wrong PINs. The offline copy was deleted. Connect to the internet to unlock.",
+      };
+    }
+    writeStored(FAILURES_KEY, String(failures));
+    return { ok: false, error: "Incorrect PIN." };
   }
 
   async #remember(pin: string): Promise<void> {

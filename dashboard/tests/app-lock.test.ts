@@ -92,3 +92,36 @@ test("logout forgets the verifier and locks again", async () => {
   expect(appLock.locked).toBe(true);
   expect(localStorage.getItem("pidra:app-lock-verifier")).toBeNull();
 });
+
+test("five wrong offline PINs delete the verifier and ask for the mirror to be wiped", async () => {
+  serve("123456");
+  await appLock.unlock("123456");
+  appLock.locked = true;
+  serve("offline");
+  for (let i = 0; i < 4; i += 1) {
+    const result = await appLock.unlock("000000");
+    expect(result.ok === false && result.wipeOffline).toBeFalsy();
+  }
+  const last = await appLock.unlock("000000");
+  expect(last.ok === false && last.wipeOffline).toBe(true);
+  expect(localStorage.getItem("pidra:app-lock-verifier")).toBeNull();
+  expect(appLock.locked).toBe(true);
+  // The right PIN no longer opens the app offline: it needs the server now.
+  expect((await appLock.unlock("123456")).ok).toBe(false);
+  expect(appLock.locked).toBe(true);
+});
+
+test("a correct offline PIN resets the wrong-PIN count", async () => {
+  serve("123456");
+  await appLock.unlock("123456");
+  appLock.locked = true;
+  serve("offline");
+  for (let i = 0; i < 4; i += 1) await appLock.unlock("000000");
+  expect((await appLock.unlock("123456")).ok).toBe(true);
+  appLock.locked = true;
+  for (let i = 0; i < 4; i += 1) {
+    const result = await appLock.unlock("000000");
+    expect(result.ok === false && result.wipeOffline).toBeFalsy();
+  }
+  expect(localStorage.getItem("pidra:app-lock-verifier")).not.toBeNull();
+});

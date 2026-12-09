@@ -2,10 +2,9 @@
   // Full-screen overlay of the app lock (`$lib/appLock.svelte.ts`), mounted by the root layout while
   // the app is locked or covered. Covered (app in the background) shows only the name, so the app
   // switcher preview carries no content; locked asks for the PIN.
-  import { goto } from "$app/navigation";
   import type { Attachment } from "svelte/attachments";
   import { appLock } from "#lib/appLock.svelte.js";
-  import { offline } from "#lib/offline/state.svelte.js";
+  import { handleUnlockFailure } from "#lib/appLockFailure.js";
 
   let pin = $state("");
   let busy = $state(false);
@@ -22,12 +21,7 @@
       if (result.ok) return;
       pin = "";
       error = result.error;
-      if (result.signedOut) {
-        // The server revoked the session: same as a logout, the mirrored copy goes too.
-        appLock.forget();
-        await offline.clearAll().catch(() => {});
-        await goto("/login", { invalidateAll: true });
-      }
+      await handleUnlockFailure(result);
     } finally {
       busy = false;
     }

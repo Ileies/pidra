@@ -129,6 +129,22 @@ Applied 2026-12-08 (about 10:50 CET, far from the 06:30 run), after the owner's 
 
 `tests-db/session-lookup-apply.test.ts` applies the generated script to a post-cutover production-like layout and checks that a repeat run, a wrong database and a missing app role change nothing. The default test template installs 0005 and 0014 with fixed cluster roles (`TEST_SESSION_ROLES` in `scripts/lib/test-postgres.ts`) so dashboard tests have `pidra_auth`.
 
+### Export and deletion
+
+Operator CLI commands in `bun run account` (`scripts/accounts.ts`), not self-service UI: the beta is invite-only and the operator is the contact in the privacy text (BETA_PLAN D4).
+
+**Export:** `bun run account export <email> [--out dir]` (`src/auth/account-export.ts`) reads every public table with a `user_id` column (discovered from the catalog, so new tables are covered) through the account's own scope plus an explicit `WHERE user_id =` filter, so it does not rely on RLS alone. It writes one JSON-lines file per non-empty table and a `manifest.json` into a 0700 directory with 0600 files, and prints counts only. Omitted on purpose, and listed in the manifest: `auth_credentials`, `auth_pin`, `auth_sessions`, `beta_access_grants`, `push_subscriptions`, `report_audio` (regenerable) and the `password` column of `email_accounts`.
+
+**Deletion:** the app role cannot delete a `users` row (RLS only lets it read its own), so `bun run account delete <email> --expect-db <db> > delete.sql` deletes nothing itself and prints one self-checking superuser SQL script (`src/auth/account-deletion.ts`), in the manner of `scripts/migrations/session-lookup.ts`. The script runs in one transaction: advisory lock, refuses a wrong database, a non-superuser, a missing account or an admin account (the CLI also refuses the owner), sets `session_replication_role = replica`, deletes the account's rows in every public table with a `user_id` column (found through `information_schema`), deletes the `users` row, then proves nothing is left (every tenant table and every other single-column foreign key to `users`). A failed proof rolls everything back. No migration is involved.
+
+Runbook, outside the 06:30 run and the other timers:
+
+1. `bun run account delete <email> --expect-db pidra > delete.sql` and review the script.
+2. As a superuser on pronix: `sudo -u postgres psql -X -v ON_ERROR_STOP=1 pidra < delete.sql` (pipe through `bash -s` over ssh as in the cutover runbook, the remote shell is fish).
+3. By hand on the host, because it holds mail-derived data outside the database: `rm -rf <CONTEXT_BUILDER_DIR>/accounts/<id>` (`contextBuilderDirFor`, `src/config/data-dir.ts`). The command prints this reminder to stderr so the SQL redirect stays pure.
+
+Deleted data stays in backups until they rotate; backups are not edited. Not covered: no self-service export or delete UI, no per-account SQL restore, and nothing suspends an account (the app role cannot update `users`). Tests: `tests-db/account-data.test.ts` runs the generated script as the harness superuser on a throwaway Postgres.
+
 ## Cron schedule (all `Europe/Berlin`)
 
 | Job | Schedule |

@@ -143,7 +143,21 @@ Runbook, outside the 06:30 run and the other timers:
 2. As a superuser on pronix: `sudo -u postgres psql -X -v ON_ERROR_STOP=1 pidra < delete.sql` (pipe through `bash -s` over ssh as in the cutover runbook, the remote shell is fish).
 3. By hand on the host, because it holds mail-derived data outside the database: `rm -rf <CONTEXT_BUILDER_DIR>/accounts/<id>` (`contextBuilderDirFor`, `src/config/data-dir.ts`). The command prints this reminder to stderr so the SQL redirect stays pure.
 
-Deleted data stays in backups until they rotate; backups are not edited. Not covered: no self-service export or delete UI, no per-account SQL restore, and nothing suspends an account (the app role cannot update `users`). Tests: `tests-db/account-data.test.ts` runs the generated script as the harness superuser on a throwaway Postgres.
+Deleted data stays in backups until they rotate; backups are not edited, so with `bun run backup --keep 14` a deleted account's data survives in the retained dumps for as long as the owner's schedule takes to rotate them out (14 scheduled runs). Not covered: no self-service export or delete UI, no per-account SQL restore, and nothing suspends an account (the app role cannot update `users`). Tests: `tests-db/account-data.test.ts` runs the generated script as the harness superuser on a throwaway Postgres.
+
+### Backups
+
+`bun run backup [--host ros] [--db pidra] [--dir ~/backups/pidra] [--keep 14] [--no-verify]` (`scripts/backup.ts`, `scripts/lib/backup.ts`; `PIDRA_BACKUP_DIR` sets the default directory; BETA_PLAN D1). It runs from the workstation so the copy lives off the database host. It streams `ssh <host> sudo -u postgres pg_dump --enable-row-security --format=custom <db>` into `pidra-prod-YYYYMMDD-HHMMSS.dump` (UTC; file mode 0600, directory 0700). A superuser with `--enable-row-security` is required: plain `pg_dump` as the app role reads 0 rows under forced RLS.
+
+**The dump is proven, not trusted.** Unless `--no-verify`, it starts a throwaway local Postgres (`startTestPostgres`, binaries from PATH or nix) and runs `pg_restore --no-owner --no-privileges --exit-on-error`. The dump's policies and function owners name the session-lookup roles, which a fresh cluster lacks, so when the restore reports a missing role the check creates it as `NOLOGIN` and retries; any other error fails the check. It then compares the restored table count with the live database's (over ssh `psql`) and requires at least one restored account. The account count may differ by a sign-up or deletion since the dump, so it is only reported.
+
+**Failure handling:** a failed dump is deleted. A dump the restore check rejected is kept renamed `*.unverified.dump`, never pruned and never counted, in case the check and not the dump was at fault. Both exit non-zero.
+
+**Retention:** after a verified run, `expiredBackups` deletes scheduled dumps beyond the newest `--keep` (default 14; below 1 is refused). It only considers names this script writes, so hand-named dumps such as `pidra-prod-precutover-*.dump` are never deleted.
+
+**Restore drill:** the verification IS the drill, run on every backup in a throwaway cluster. A restore to the live database is still the manual `pg_restore` of the cutover notes above (stop the services and timers first).
+
+**Not covered:** the script does not encrypt. A backup holds every account's data, including mail-derived content, so `--dir` must be private and on an encrypted disk. An age or gpg encrypted off-site copy is an open owner decision, and nothing schedules the command: pronix's units live in `/etc/nixos`, outside this repo, so a cron or systemd timer on the workstation (or a nix timer) is the owner's to add (`docs/todo/security.md`). Exercised end to end against a throwaway source cluster with a fake `ssh`; not yet run against production. Test: `tests/backup-retention.test.ts` covers the naming and retention rule.
 
 ## Cron schedule (all `Europe/Berlin`)
 

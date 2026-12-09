@@ -3,7 +3,7 @@
   import LegalSection from "#lib/components/LegalSection.svelte";
 </script>
 
-<LegalPage title="Privacy Policy" effective="September 25, 2026">
+<LegalPage title="Privacy Policy" effective="December 9, 2026">
   {#snippet intro()}
     PIDRA is a personal information assistant. Its purpose is to collect, connect, analyze, and
     retain information from the sources its operator connects, then use that information to
@@ -14,10 +14,25 @@
 
   <LegalSection title="Who operates PIDRA">
     <p>
-      PIDRA is a privately operated application. The person who configured your access and
-      connected the data sources is the operator and the contact for questions, access requests,
-      and deletion requests. If you do not know who that is, do not connect an account or provide
-      data until the operator identifies themselves to you.
+      PIDRA is a privately operated application. The person who invited you and runs this
+      installation is the operator and the contact for questions, access requests, and deletion
+      requests. If you do not know who that is, do not connect an account or provide data until
+      the operator identifies themselves to you.
+    </p>
+    <p>
+      Every person has a separate account, and the application only ever shows you your own data.
+      That separation is enforced in the database, but it does not hide your data from the operator:
+      the operator administers the database and can technically read what any account stores.
+    </p>
+  </LegalSection>
+
+  <LegalSection title="What a beta account uses">
+    <p>
+      A beta account uses the mailboxes you connect yourself, the newsletters you pick, web news
+      searches, and what you write in PIDRA. It does not use the operator's own Google Calendar,
+      Google Tasks, Google Keep, GitHub or SMS connections: those belong to the operator's
+      account alone and are never available to yours, so the Google section below applies only
+      where you have connected such a source yourself.
     </p>
   </LegalSection>
 
@@ -66,9 +81,10 @@
     </p>
     <p>
       Data is stored on infrastructure controlled by the operator. Depending on the feature,
-      content or summaries may be sent to OpenAI for extraction, synthesis, or chat, to a web
-      search provider for queries, to Google when reading or writing Calendar and Tasks, and to
-      push delivery services for notifications. These providers may process data in other
+      content or summaries may be sent to OpenAI for extraction, synthesis, or chat (with storage
+      of the request switched off), to Brave Search for queries (which are written from your
+      interests and priorities and can reveal them), to Google when reading or writing Calendar
+      and Tasks, and to push delivery services for notifications. These providers may process data in other
       countries under their own terms and safeguards. PIDRA does not publish personal reports or
       sell personal data. Access is intended for the operator and people they explicitly allow.
     </p>
@@ -87,9 +103,20 @@
       and auditability. There is no single automatic deletion period for all categories. Removing
       a source stops new collection from it but does not necessarily erase existing reports,
       derived records, backups, or provider copies. Local offline copies can remain on devices
-      until their app data is cleared. Ask the operator for access, correction, deletion, or an
-      explanation of what remains. You can revoke Google's authorization in your Google account;
-      this stops future Google API access but does not itself delete data already stored in PIDRA.
+      until their app data is cleared. You can revoke Google's authorization in your Google
+      account; this stops future Google API access but does not itself delete data already stored
+      in PIDRA.
+    </p>
+    <p>
+      <span class="font-medium text-surface-100">Your copy and your deletion.</span> Ask the
+      operator for a copy and you receive every record your account holds as machine-readable
+      files, without the secrets that sign you in (passkey, PIN, sessions) and without your
+      mailbox password. Ask for deletion and the operator removes your account and every record
+      it owns from the live database, along with the Context Builder files kept for you on the
+      server. Copies in the operator's backups are not edited: they hold a limited number of
+      recent snapshots and your data leaves them as those are replaced. Data already sent to
+      OpenAI, Brave Search or a push service is governed by their own terms and is not recalled by
+      a deletion here.
     </p>
     <p>
       Where applicable law gives you rights to access, rectify, erase, restrict, object, port

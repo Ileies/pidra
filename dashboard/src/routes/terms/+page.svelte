@@ -3,13 +3,34 @@
   import LegalSection from "#lib/components/LegalSection.svelte";
 </script>
 
-<LegalPage title="Terms of Service" effective="September 25, 2026">
+<LegalPage title="Terms of Service" effective="December 9, 2026">
   {#snippet intro()}
     PIDRA is a privately operated personal information assistant. By choosing to connect a
     source or use the application, you authorize the operator to process the information needed
     for the features described in the <a class="text-primary-300 underline" href="/privacy">Privacy Policy</a>,
     subject to applicable law and the permissions you grant to each provider.
   {/snippet}
+
+  <LegalSection title="Private beta">
+    <p>
+      Access is by invitation only and is currently a private beta, provided free of charge. You
+      have your own account, and creating it with the invitation link means you accept these terms
+      and the <a class="text-primary-300 underline" href="/privacy">Privacy Policy</a>. Features
+      change, can be unavailable, and can break. The operator may suspend or close an account, or
+      end the beta, at any time, and will try to tell you first. Keep your own copy of anything
+      you cannot afford to lose: backups exist but are not a promise of recovery.
+    </p>
+  </LegalSection>
+
+  <LegalSection title="Your account">
+    <p>
+      Your account is personal: do not share your passkey or PIN, and do not use another person's
+      account. Tell the operator at once if you lose a device or suspect someone else has access;
+      they can sign out every session and issue a recovery link. You can ask the operator at any
+      time for a copy of your data or for your account and data to be deleted (see the
+      <a class="text-primary-300 underline" href="/privacy">Privacy Policy</a>).
+    </p>
+  </LegalSection>
 
   <LegalSection title="What the service does">
     <p>
@@ -46,8 +67,9 @@
       transform, and transmit it only as needed to provide the disclosed features and requested
       actions. This permission does not transfer ownership of your data and does not waive privacy
       or other rights that applicable law does not allow you to waive. Revoking a connection or
-      stopping use does not automatically erase historical reports or records; see the
-      <a class="text-primary-300 underline" href="/privacy">Privacy Policy</a> for retention and requests.
+      stopping use does not by itself erase historical reports or records; asking for your account
+      to be deleted does. See the <a class="text-primary-300 underline" href="/privacy">Privacy Policy</a>
+      for retention and requests.
     </p>
   </LegalSection>
 

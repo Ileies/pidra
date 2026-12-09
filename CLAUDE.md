@@ -37,7 +37,7 @@ Everything under `docs/` is scoped to one concern, so a session only loads what 
 - `docs/todo/security.md` - remaining security work ordered by impact
 - `docs/todo/user.md` - open work blocked on the owner specifically (a device, an external account, a judgment formed over time)
 - `docs/plans/AI_COST_PLAN.md` - AI cost measurement and reductions
-- `docs/plans/BETA_PLAN.md` - private-beta plan: what remains to code before invited users can log in and get a briefing
+- `docs/plans/BETA_PLAN.md` - private-beta plan: blocks A to D are done in code, what remains before invited users is owner work
 - `docs/plans/FRAMEWORK_PLAN.md` - proposed shared framework
 - `docs/plans/JEV_INTEGRATION_PLAN.md` - proposed Jev ranking integration
 - `docs/plans/MULTI_USER_PLAN.md` - proposed multi-user architecture and rollout

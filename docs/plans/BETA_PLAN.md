@@ -1,6 +1,6 @@
 # Private beta plan (2026-12-05)
 
-Goal: invited people can log in to their own account on pidra.de and get their own morning briefing. Status today: data isolation is done and live (every table and code path is per account, the owner bridge is removed). What a user touches is per account in code (login, sessions, the bridge routes, and now every scheduled job, which loops over the active accounts). What is left before an invite is the Brave capacity decision (C2) and block D. Estimates are working sessions.
+Goal: invited people can log in to their own account on pidra.de and get their own morning briefing. Status today: data isolation is done and live (every table and code path is per account, the owner bridge is removed). What a user touches is per account in code (login, sessions, the bridge routes, and every scheduled job, which loops over the active accounts), and blocks A to D are done in code. What is left before an invite is owner work: the Brave capacity decision (C2), the AI budget decision, the `pidra-pipeline` unit timeout, deploying, observing the first bridgeless run and the owner's login, a first real backup, and the legal review of the terms and privacy pages (`docs/todo/user.md`). Estimates are working sessions.
 
 Not in scope for the first beta: Google Calendar and Tasks for beta users (needs Google's OAuth verification, an external wait). Beta users get mail, newsletters and news.
 
@@ -33,14 +33,16 @@ Visible result: each person gets their own morning briefing. Not covered: no per
 
 ## D. Hardening before real invites (about 1 to 2)
 
-1. Backup and restore covering all accounts (`pg_dump --enable-row-security`).
-2. Rate limits on login and invite redemption.
-3. Beta terms and privacy text.
-4. Account export and deletion.
+1. Backup and restore covering all accounts (`pg_dump --enable-row-security`). Done in code: `bun run backup` (`scripts/backup.ts`, `docs/operations.md`) takes a dump from the workstation and proves each one restores.
+2. Rate limits on login and invite redemption. Verified by reading the code and the existing tests; no code change was needed. What exists: the app's per-IP lockout in `dashboard/src/lib/server/auth.ts` (10 failures lock an IP for 15 minutes, doubling on each repeat lock; `ipLocked`, `recordIpFailure`, `clearIpFailures`), checked by login challenge, login verify, PIN verify, PIN unlock and the join begin and finish steps (`src/lib/server/joinAccess.ts`: a wrong, used, expired or malformed code records a failure and always gets the same 400 answer, a locked IP gets 429), covered by `tests-db/dashboard-auth.test.ts`, `dashboard-login-routes.test.ts`, `dashboard-login-accounts.test.ts` and `account-access.test.ts`; a per-passkey-nonce cap of 5 PIN attempts and a session revoke after 5 wrong PINs on the lock screen; one-time codes of 80 characters that are single use and expire (invite 7 days, recovery 24 hours), so guessing is not feasible; pending join registrations capped at 256 for 5 minutes (503 beyond); and the nginx vhost for pidra.de, which rate-limits `/api/auth/` to 5 requests per minute per address with a burst of 10 (zone `pidra_auth` in `/etc/nixos/hosts/pronix/nginx.nix`, outside this repo, read on the workstation copy and not verified against the live host), with `pidra-dashboard` setting `ADDRESS_HEADER=X-Forwarded-For` and `XFF_DEPTH=1` there so the lockout keys on the real client address. Known limits: the app-level counters are in memory and reset when the dashboard restarts, they are per IP and not per account, and chat and other signed-in routes have no request rate limit beyond the per-account daily allowance from C2.
+3. Beta terms and privacy text. Done: `/terms` and `/privacy` (`dashboard/src/routes/`) now describe an invite-only multi-account beta, effective 2026-12-09, and match the export, deletion and backup commands. Plain-language product copy that has not had legal review.
+4. Account export and deletion. Done in code as operator commands: `bun run account export` and `delete` (`docs/operations.md`), not a self-service UI.
+
+Open after D, nothing of it run against production: no backup was taken, no export or deletion was run and nothing is deployed; backups are unencrypted and unscheduled; there is no self-service export or deletion UI; the owner should have the two legal pages reviewed before inviting strangers (`docs/todo/user.md`).
 
 ## Done means
 
-A, B and C complete (A, B and C are done in code; C2's Brave capacity still needs the owner's decision), plus D1 and D2. About 8 to 10 sessions. Block A alone answers "how do others log in".
+A, B, C and D are done in code (C2's Brave capacity still needs the owner's decision). About 8 to 10 sessions. Block A alone answers "how do others log in". What is left before the first invite is owner work, not code: the Brave capacity decision (C2), the AI budget decision, the `pidra-pipeline` unit timeout, deploying, observing the first bridgeless run and the owner's login, a first real backup, and the legal review (`docs/todo/user.md`).
 
 ## Observation owed
 

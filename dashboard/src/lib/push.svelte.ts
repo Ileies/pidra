@@ -39,6 +39,27 @@ class PushStore {
     this.state = (await sw.pushManager.getSubscription()) ? "subscribed" : "unsubscribed";
   }
 
+  /**
+   * Drops this browser's subscription before a sign-out. The push endpoint belongs to the browser, not
+   * the account, and the server keeps the first account that registered one, so a subscription left
+   * behind would keep delivering that account's briefings to whoever signs in here next. Must run
+   * while the session is still valid (the server delete needs it); never throws, because the
+   * browser-side unsubscribe kills the endpoint even when the server call fails (the row is then
+   * retired by the push service's 410 on the next send).
+   */
+  async release(): Promise<void> {
+    try {
+      if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+      const existing = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+      if (!existing) return;
+      await net("/api/push/subscribe", jsonInit("DELETE", { endpoint: existing.endpoint })).catch(() => {});
+      await existing.unsubscribe();
+      this.state = "unsubscribed";
+    } catch (err) {
+      console.error("[push]", err);
+    }
+  }
+
   async toggle(): Promise<void> {
     this.state = "busy";
     try {

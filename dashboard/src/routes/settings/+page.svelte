@@ -21,6 +21,7 @@
   import { toasts } from "#lib/toast.svelte.js";
   import { THEME_MODES, setTheme, theme, type ThemeMode } from "#lib/theme.svelte.js";
   import { appLock } from "#lib/appLock.svelte.js";
+  import { push } from "#lib/push.svelte.js";
   import AppLockSetting from "#lib/components/AppLockSetting.svelte";
   import { CONTENT_LANGUAGES, UI_LANGUAGES } from "$pipeline/config/languages";
 
@@ -83,6 +84,8 @@
     if (offline.isOffline) return;
     loggingOut = true;
     try {
+      // While the session still counts: a device left subscribed keeps this account's briefings coming.
+      await push.release();
       await netJson("/api/auth/logout", { method: "POST" });
       // Only once the server has forgotten the session: a failed logout keeps the data.
       await offline.clearAll().catch(() => {});

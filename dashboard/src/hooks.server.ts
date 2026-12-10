@@ -3,7 +3,8 @@ import { building, dev } from "$app/env";
 import { installShutdownHandlers } from "#lib/server/shutdown.js";
 import { MIRRORED_ROUTES } from "#lib/offline/tiers.js";
 import { loginUrl } from "#lib/loginUrl.js";
-import { SESSION_COOKIE, validateSession } from "#lib/server/auth.js";
+import { SESSION_COOKIE, rpConfig, validateSession } from "#lib/server/auth.js";
+import { isCrossSiteWrite } from "#lib/server/originCheck.js";
 import { requireTenantId } from "$pipeline/db/tenant-id";
 import { AUTH_ORIGIN, AUTH_RP_ID, DATABASE_URL } from "$app/env/private";
 import { localProfileMode } from "#lib/offline/profile-mode.js";
@@ -11,7 +12,8 @@ import { LOCAL_SHELL_STAMP, LOCAL_WORKER_PATH, fixtureProfileWorker } from "#lib
 import { isFixtureShell, isLocalFixture, localFixtureLoginMode, localTenantRouteMode } from "#lib/server/offline/localTenantRoute.js";
 
 /*
- * Server hooks, in order: shutdown handlers (module load), the auth gate, the offline stamps
+ * Server hooks, in order: shutdown handlers (module load), the cross-site write check
+ * (`lib/server/originCheck.ts`), the auth gate, the offline stamps
  * (`x-pidra`, `x-pidra-shell`; read by `lib/offline/net.ts`, `guard.ts` and `sw/cache.ts`) and the
  * security headers. Sessions: `lib/server/auth.ts`.
  */
@@ -40,6 +42,10 @@ function isPublic(pathname: string): boolean {
 const BLACKHOLE_TEST = process.env.PIDRA_BLACKHOLE_TEST === "1";
 
 export const handle: Handle = async ({ event, resolve }) => {
+  // Before everything else, public routes included: a cross-site write never reaches a session lookup.
+  if (!building && isCrossSiteWrite(event.request, event.url.origin, rpConfig().origin)) {
+    return stamp(Response.json({ error: "cross_site_request" }, { status: 403 }), false);
+  }
   // The isolated dev rehearsal handles only the explicit allowlist. No legacy session is forged;
   // a successful resolution puts the exact, independently verified account on this request.
   if (dev && !building) {

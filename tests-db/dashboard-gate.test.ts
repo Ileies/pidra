@@ -96,6 +96,59 @@ describe("who gets through", () => {
   });
 });
 
+describe("a write must come from this site", () => {
+  const WRITES = ["POST", "PUT", "PATCH", "DELETE"];
+  const OWN = "https://example.test";
+  const refused = async (path: string, method: string, headers: Record<string, string>) => {
+    const { res, seen } = await run(path, { method, headers, json: {} });
+    return { status: res.status, body: await res.json().catch(() => null), resolved: seen.resolved };
+  };
+
+  test("a cross-site, opaque or lookalike Origin is a 403 on every write method, public and private routes alike, before any session lookup", async () => {
+    const token = await createSession(owner, null);
+    const origins = ["https://evil.test", "null", "http://example.test", "https://example.test.evil.test", "https://example.test:8443", "https://sub.example.test", ""];
+    for (const method of WRITES) {
+      for (const path of ["/api/notes", "/api/auth/pin/verify", "/api/auth/logout", "/api/settings", "/login"]) {
+        for (const origin of origins) {
+          const headers = { origin, cookie: `${SESSION_COOKIE}=${token}` };
+          expect([method, path, origin, await refused(path, method, headers)]).toEqual([method, path, origin, { status: 403, body: { error: "cross_site_request" }, resolved: 0 }]);
+        }
+      }
+    }
+  });
+
+  test("the app's own origin passes, and so does a request the browser marks same-origin or user-initiated", async () => {
+    for (const method of WRITES) {
+      expect((await refused("/api/auth/pin/verify", method, { origin: OWN })).resolved).toBe(1);
+      expect((await refused("/api/auth/pin/verify", method, { "sec-fetch-site": "same-origin" })).resolved).toBe(1);
+      expect((await refused("/api/auth/pin/verify", method, { "sec-fetch-site": "none" })).resolved).toBe(1);
+    }
+  });
+
+  test("with no Origin, a cross-site or same-site Sec-Fetch-Site, or no hint at all, the write is refused", async () => {
+    for (const hints of [{ "sec-fetch-site": "cross-site" }, { "sec-fetch-site": "same-site" }, { "sec-fetch-site": "" }, {}]) {
+      expect([hints, (await refused("/api/auth/pin/verify", "POST", hints)).status]).toEqual([hints, 403]);
+    }
+    // An Origin that is ours wins over a contradicting hint: the Origin header cannot be set by a page.
+    expect((await refused("/api/auth/pin/verify", "POST", { origin: OWN, "sec-fetch-site": "cross-site" })).resolved).toBe(1);
+  });
+
+  test("reads are never refused, whatever their Origin", async () => {
+    for (const method of ["GET", "HEAD", "OPTIONS"]) {
+      const { res } = await run("/login", { method, headers: { origin: "https://evil.test" } });
+      expect([method, res.status]).toEqual([method, 200]);
+    }
+  });
+
+  test("the 403 carries the security headers, and prerendering is never gated", async () => {
+    const { res } = await run("/api/notes", { method: "POST", headers: { origin: "https://evil.test" }, json: {} });
+    expect(res.headers.get("x-frame-options")).toBe("DENY");
+    expect(res.headers.get("x-pidra")).toBe("1");
+    setAppEnv({ building: true });
+    expect((await run("/login", { method: "POST", headers: { origin: "https://evil.test" } })).seen.resolved).toBe(1);
+  });
+});
+
 describe("what every answer carries", () => {
   const SECURITY = {
     "x-content-type-options": "nosniff",

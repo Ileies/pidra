@@ -1,6 +1,13 @@
 # Multi-user PIDRA plan
 
-Status: proposed, 2026-10-07. This is an implementation plan and a decision list, not authorization to build, to charge anyone, or to send other people's personal data to any processor. Nothing here has been started.
+Status: proposed 2026-10-07, partly implemented as of 2026-12-10 (closed-beta groundwork). It is still an implementation plan and a decision list, not authorization to charge anyone or to send other people's personal data to any processor.
+
+- Done in code: Phase 1 foundations (tenant schema, `migrations/0001` to `0014`, `scripts/check-tenant-scope.ts`, the owner cutover applied to production on 2026-12-03, the owner bridge removed on 2026-12-05) and most of Phase 3 (per-account sign-in, `/join` invites, `/admin`, recovery codes, a shared bridge secret).
+- Partly done: Phase 2 (a `jobs` table, per-account job loops, a usage ledger, a per-account AI budget) and Phase 4 (backup, export, deletion, `/welcome`, rewritten terms). Open in Phase 2: the shared content layer (`item_verdicts`, `sources`, `user_sources`), the per-user gate, per-user local dates, and Brave capacity beyond the one global pool of 30 calls per UTC day.
+- Not started: Phase 5 (billing), Phase 6 (demo), Phase 7 (staging, encrypted and scheduled backups, load test).
+- Not yet observed in production: the first run without the owner bridge and the owner's passkey login under per-account sign-in (`docs/todo/now.md`). Owner decisions that block the first invite are in `docs/todo/user.md`.
+
+The checklists below are not ticked item by item, so read them against the code and `docs/todo/`. Sections 1 and 4 describe the starting point and the target schema, not the current state.
 
 Source of this plan: a read-only survey of the schema (`src/db/schema/`, 40 tables), the pipeline and jobs (`src/`), the dashboard (`dashboard/`), the Context Builder, the skills, deployment and ops docs, and `docs/architecture-rules.md`. File references are from that survey. Things the survey could not verify are listed in "Not verified" at the end.
 

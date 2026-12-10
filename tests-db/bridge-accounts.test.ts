@@ -1,11 +1,14 @@
-// The skills bridge acts for the account the dashboard names in `X-Pidra-User` and for nobody else:
-// no header or a malformed one is a 401 on every account route, the account-free routes stay open,
-// and a second account neither sees nor changes the first one's rows. Fixture: fixtures/bridge.ts.
+// The skills bridge acts for the account a valid signed token names and for nobody else: no token, a
+// forged, expired or replayed one, or one naming a malformed account is a 401 on every account route,
+// the account-free routes stay open, and a second account neither sees nor changes the first one's
+// rows. Fixture: fixtures/bridge.ts.
 import { beforeEach, describe, expect, test } from "bun:test";
 import { addAccount, useTestDatabase } from "./fixtures/database";
 import { BRIDGE_SECRET, calls, loadBridge, resetStubs } from "./fixtures/bridge";
+import { mintBridgeToken } from "../src/server/bridge-token";
 
 const database = await useTestDatabase();
+const mintFor = (path: string, method: string, account: string, at?: number) => mintBridgeToken(BRIDGE_SECRET, account, method, `http://bridge.test${path}`, at);
 const { call } = await loadBridge();
 
 const SECOND = "22222222-2222-4222-8222-222222222222";
@@ -28,7 +31,7 @@ const ACCOUNT_ROUTES: [string, string][] = [
 ];
 
 describe("a request proves it comes from the dashboard", () => {
-  test("every account route is a 401 without the secret or with a wrong one, even with a valid account, and nothing ran", async () => {
+  test("every account route is a 401 without a token or with one signed by another key, even naming a valid account, and nothing ran", async () => {
     for (const secret of [null, "", "wrong", `${BRIDGE_SECRET}x`, BRIDGE_SECRET.slice(1)]) {
       for (const [method, path] of ACCOUNT_ROUTES) {
         const res = await call(path, { method, secret, json: method === "GET" ? undefined : { message: "hi", ids: [ID] } });
@@ -39,9 +42,44 @@ describe("a request proves it comes from the dashboard", () => {
     expect(calls).toEqual([]);
   });
 
-  test("the secret is checked before the account, so a caller without it learns nothing about accounts", async () => {
-    const res = await call("/api/notes", { secret: null, as: null });
+  test("the old static secret and account headers are worth nothing without a token", async () => {
+    const headers = { "X-Pidra-Bridge-Secret": BRIDGE_SECRET, "X-Pidra-User": ID };
+    const res = await call("/api/notes", { secret: null, headers });
     expect([res.status, await res.json()]).toEqual([401, { error: "Unauthorized" }]);
+  });
+
+  test("a token that is expired, from the future, malformed or tampered with is refused, and so is every part of it altered", async () => {
+    const now = Date.now();
+    const valid = (await call("/api/notes", { token: undefined })).status;
+    expect(valid).toBe(200);
+    const [, , expText, mac] = (mintFor("/api/notes", "GET", ID, now)).split(".") as [string, string, string, string];
+    const tokens: [string, string][] = [
+      ["expired", mintFor("/api/notes", "GET", ID, now - 31_000)],
+      ["from the future", mintFor("/api/notes", "GET", ID, now + 60_000)],
+      ["another account, same signature", `v1.${SECOND}.${expText}.${mac}`],
+      ["a later expiry, same signature", `v1.${ID}.${Number(expText) + 1}.${mac}`],
+      ["an unknown version", (mintFor("/api/notes", "GET", ID, now)).replace("v1.", "v2.")],
+      ["a truncated signature", (mintFor("/api/notes", "GET", ID, now)).slice(0, -4)],
+      ["no parts", "garbage"], ["an empty value", ""], ["extra parts", `${mintFor("/api/notes", "GET", ID, now)}.x`],
+      ["a non-numeric expiry", `v1.${ID}.soon.${mac}`],
+    ];
+    for (const [name, token] of tokens) expect([name, (await call("/api/notes", { token })).status]).toEqual([name, 401]);
+  });
+
+  test("a token is good for its own method and path only, so a captured one replays nowhere else", async () => {
+    const forNotes = mintFor("/api/notes", "GET", ID);
+    expect((await call("/api/notes", { token: forNotes })).status).toBe(200);
+    expect((await call("/api/notes", { method: "POST", json: { content: "x", scope: "personal" }, token: forNotes })).status).toBe(401);
+    expect((await call(`/api/notes/${ID}/history`, { token: forNotes })).status).toBe(401);
+    expect((await call("/skills", { token: forNotes })).status).toBe(401);
+    // The query string is not part of the binding: it carries parameters, not authority.
+    expect((await call("/api/notes?scope=personal", { token: forNotes })).status).toBe(200);
+  });
+
+  test("the account is the one in the signed token, never a header or a body", async () => {
+    await call("/api/notes", { method: "POST", json: { content: "the owner's note", scope: "personal" } });
+    const res = await call("/api/notes", { as: SECOND, headers: { "X-Pidra-User": ID } });
+    expect(await res.json()).toEqual([]);
   });
 
   test("with the secret unset or shorter than 32 characters the bridge refuses everything account-bound", async () => {
@@ -66,19 +104,15 @@ describe("a request proves it comes from the dashboard", () => {
 });
 
 describe("a request names its account", () => {
-  test("every account route is a 401 without the header, and nothing ran", async () => {
-    for (const [method, path] of ACCOUNT_ROUTES) {
-      const res = await call(path, { method, as: null, json: method === "GET" ? undefined : { message: "hi", ids: [ID] } });
-      expect([method, path, res.status]).toEqual([method, path, 401]);
-      expect(await res.json()).toEqual({ error: "The request names no account" });
+  test("every account route is a 401 when a validly signed token names no usable account, and nothing ran", async () => {
+    for (const as of ["", "   ", "owner", "not-a-uuid", "00000000-0000-0000-0000-000000000000", `${SECOND}x`]) {
+      for (const [method, path] of ACCOUNT_ROUTES) {
+        const res = await call(path, { method, as, json: method === "GET" ? undefined : { message: "hi", ids: [ID] } });
+        expect([as, method, path, res.status]).toEqual([as, method, path, 401]);
+        expect([as, method, path, await res.json()]).toEqual([as, method, path, { error: "The request names no account" }]);
+      }
     }
     expect(calls).toEqual([]);
-  });
-
-  test("a malformed, nil or empty account is refused the same way", async () => {
-    for (const as of ["", "   ", "owner", "not-a-uuid", "00000000-0000-0000-0000-000000000000", `${SECOND}x`]) {
-      expect((await call("/api/notes", { as })).status).toBe(401);
-    }
   });
 
   test("health, the surface registry and the SMS webhook need no account", async () => {

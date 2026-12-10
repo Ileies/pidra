@@ -2,33 +2,34 @@ import { PIDRA_BRIDGE_SECRET, SKILLS_BRIDGE_URL } from "$app/env/private";
 import { fail, type ActionFailure } from "@sveltejs/kit";
 import { errMessage } from "$pipeline/util/text";
 import type { TenantId } from "$pipeline/db/tenant-id";
+import { mintBridgeToken } from "$pipeline/server/bridge-token";
 
 /**
  * The skills bridge: loopback-only, always on the host that runs the dashboard. Every write that
  * must go through `executeSkill()` or a `src/**` store is forwarded here, so the dashboard never
  * writes those tables itself.
  *
- * Every call proves itself with the shared `PIDRA_BRIDGE_SECRET` and names the account it acts for:
- * the bridge takes the account from `X-Pidra-User` (the session user, `requestUser(locals)`, never a
- * value the request supplied) and answers 401 without the secret or the account.
+ * Every call carries a token signed with `PIDRA_BRIDGE_SECRET` that names the account it acts for
+ * (the session user, `requestUser(locals)`, never a value the request supplied), valid for a few
+ * seconds and for this method and path only (`src/server/bridge-token.ts`). The bridge answers 401
+ * without a valid token. The secret itself never leaves this process.
  */
 export const API = SKILLS_BRIDGE_URL;
 
-/** Must match `ACCOUNT_HEADER` and `SECRET_HEADER` in `src/server/account.ts`. */
-const ACCOUNT_HEADER = "X-Pidra-User";
-const SECRET_HEADER = "X-Pidra-Bridge-Secret";
+/** Must match `TOKEN_HEADER` in `src/server/account.ts`. */
+const TOKEN_HEADER = "X-Pidra-Bridge-Token";
 
-function asUser(user: TenantId, init: RequestInit = {}): RequestInit {
+function asUser(user: TenantId, url: string, init: RequestInit = {}): RequestInit {
   const headers = new Headers(init.headers);
-  headers.set(ACCOUNT_HEADER, user);
-  // Overrides any caller-supplied value; unset, no header goes out and the bridge refuses the call.
-  headers.delete(SECRET_HEADER);
-  if (PIDRA_BRIDGE_SECRET) headers.set(SECRET_HEADER, PIDRA_BRIDGE_SECRET);
+  // Overrides any caller-supplied value; with no secret no header goes out and the bridge refuses the call.
+  headers.delete(TOKEN_HEADER);
+  if (PIDRA_BRIDGE_SECRET) headers.set(TOKEN_HEADER, mintBridgeToken(PIDRA_BRIDGE_SECRET, user, init.method ?? "GET", url));
   return { ...init, headers };
 }
 
 export function bridgeFetch(user: TenantId, path: string, init?: RequestInit): Promise<Response> {
-  return fetch(`${API}${path}`, asUser(user, init));
+  const url = `${API}${path}`;
+  return fetch(url, asUser(user, url, init));
 }
 
 /** The health probe is the one account-free bridge route. */

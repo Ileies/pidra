@@ -4,6 +4,7 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { makeEvent, setPrivateEnv } from "./fixtures/dashboard";
 import { addAccount, useTestDatabase } from "./fixtures/database";
+import { verifyBridgeToken } from "../src/server/bridge-token";
 
 const database = await useTestDatabase();
 setPrivateEnv();
@@ -65,7 +66,7 @@ describe("starter feeds", () => {
 describe("starter questions", () => {
   test("asks the bridge as the signed-in account and says whether anything was added", async () => {
     expect(await actions.starterQuestions(ask())).toEqual({ message: "Questions added. Answer them whenever you like." });
-    expect([sent[0]!.url, sent[0]!.init.method, new Headers(sent[0]!.init.headers).get("X-Pidra-User")]).toEqual(["http://bridge.test/api/onboarding/starter-questions", "POST", ME]);
+    expect([sent[0]!.url, sent[0]!.init.method, verifyBridgeToken("dashboard-test-bridge-secret-0123456789abcdef0123", new Headers(sent[0]!.init.headers).get("X-Pidra-Bridge-Token") ?? undefined, "POST", sent[0]!.url)]).toEqual(["http://bridge.test/api/onboarding/starter-questions", "POST", ME]);
     upstream = () => Response.json({ added: 0, total: 4 });
     expect(await actions.starterQuestions(ask())).toEqual({ message: "Those questions are already in your queue." });
   });

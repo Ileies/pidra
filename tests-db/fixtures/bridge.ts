@@ -3,6 +3,7 @@
 // Call `loadBridge()` after `useTestDatabase()`.
 import { mock } from "bun:test";
 import { HttpError } from "../../src/util/errors";
+import { mintBridgeToken } from "../../src/server/bridge-token";
 import { BRIDGE_OWNER_ID } from "./database";
 
 export class AudioError extends HttpError {}
@@ -53,15 +54,17 @@ export async function loadBridge() {
   const server = (await import("../../src/server/index")).default;
   return {
     server,
-    /** `as` is the account the dashboard would name in `X-Pidra-User` (default: the owner); `null` sends none.
-     *  `secret` is the `X-Pidra-Bridge-Secret` (default: the right one); `null` sends none. */
-    call: (path: string, init: RequestInit & { json?: unknown; as?: string | null; secret?: string | null } = {}) => {
-      const { json, as = BRIDGE_OWNER_ID, secret = BRIDGE_SECRET, ...rest } = init;
+    /** Sends the token the dashboard would mint: `as` is the account it names (default: the owner), `secret` the key
+     *  it is signed with (default: the right one), `at` the clock it is minted on (default: now). `as: null`
+     *  or `secret: null` sends no token; `token` replaces the minted one outright (`null` sends none). */
+    call: (path: string, init: RequestInit & { json?: unknown; as?: string | null; secret?: string | null; at?: number; token?: string | null } = {}) => {
+      const { json, as = BRIDGE_OWNER_ID, secret = BRIDGE_SECRET, at, token, ...rest } = init;
       const headers = new Headers(rest.headers);
       if (json !== undefined) headers.set("content-type", "application/json");
-      if (as !== null) headers.set("X-Pidra-User", as);
-      if (secret !== null) headers.set("X-Pidra-Bridge-Secret", secret);
-      return server.fetch(new Request(`http://bridge.test${path}`, { ...rest, headers, body: json === undefined ? rest.body : JSON.stringify(json) }));
+      const url = `http://bridge.test${path}`;
+      const sent = token !== undefined ? token : as !== null && secret !== null ? mintBridgeToken(secret, as, rest.method ?? "GET", url, at) : null;
+      if (sent !== null) headers.set("X-Pidra-Bridge-Token", sent);
+      return server.fetch(new Request(url, { ...rest, headers, body: json === undefined ? rest.body : JSON.stringify(json) }));
     },
   };
 }

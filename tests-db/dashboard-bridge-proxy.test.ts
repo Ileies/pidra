@@ -3,6 +3,7 @@
 // The bridge itself is a stubbed `fetch`; nothing here touches a database or a real network.
 import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { TenantId } from "../src/db/tenant-id";
+import { verifyBridgeToken } from "../src/server/bridge-token";
 import { makeEvent, setPrivateEnv } from "./fixtures/dashboard";
 
 setPrivateEnv();
@@ -34,7 +35,10 @@ const text = async (res: Response) => ({ status: res.status, text: await res.tex
 /** The signed-in account every call below acts for: the bridge must be told it, from the session only. */
 const USER = "33333333-3333-4333-8333-333333333333" as TenantId;
 const session = { id: "s1", user: USER };
-const accountOf = (call: Sent) => new Headers(call.init.headers).get("X-Pidra-User");
+const SECRET = "dashboard-test-bridge-secret-0123456789abcdef0123";
+const tokenOf = (call: Sent) => new Headers(call.init.headers).get("X-Pidra-Bridge-Token");
+/** The account a bridge holding the secret would act for: null unless the call's token verifies for its own method and URL. */
+const accountOf = (call: Sent) => verifyBridgeToken(SECRET, tokenOf(call) ?? undefined, call.init.method ?? "GET", call.url);
 
 describe("bridgeProxy", () => {
   test("hands the answer back unchanged: status, body and content type; JSON when the bridge named none", async () => {
@@ -48,31 +52,40 @@ describe("bridgeProxy", () => {
     expect(sent[0]!.url).toBe("http://bridge.test/x");
   });
 
-  test("names the account on every call, keeps the caller's own headers, and the health probe names none", async () => {
+  test("signs the account into every call, keeps the caller's own headers, and the health probe signs nothing", async () => {
     await bridge.bridgeProxy(USER, "/x", { headers: { "Content-Type": "application/json", "X-Pidra-User": "someone-else" } });
     expect(sent[0]!.init.headers).toBeInstanceOf(Headers);
     expect([accountOf(sent[0]!), new Headers(sent[0]!.init.headers).get("content-type")]).toEqual([USER, "application/json"]);
     await bridge.bridgeHealth();
-    expect(accountOf(sent[1]!)).toBeNull();
+    expect(tokenOf(sent[1]!)).toBeNull();
   });
 
-  test("sends the shared secret on every account call, overriding a caller-supplied one, and the health probe sends none", async () => {
-    const secretOf = (call: Sent) => new Headers(call.init.headers).get("X-Pidra-Bridge-Secret");
+  test("never sends the secret itself or an account header, and replaces a caller-supplied token with its own", async () => {
     await bridge.bridgeProxy(USER, "/x");
-    await bridge.bridgeProxy(USER, "/x", { headers: { "X-Pidra-Bridge-Secret": "forged" } });
-    await bridge.bridgeHealth();
-    expect(secretOf(sent[0]!)).toBe("dashboard-test-bridge-secret-0123456789abcdef0123");
-    expect(secretOf(sent[1]!)).toBe("dashboard-test-bridge-secret-0123456789abcdef0123");
-    expect(secretOf(sent[2]!)).toBeNull();
+    await bridge.bridgeProxy(USER, "/x", { headers: { "X-Pidra-Bridge-Token": "forged" } });
+    for (const call of sent) {
+      const headers = new Headers(call.init.headers);
+      expect([headers.get("X-Pidra-Bridge-Secret"), headers.get("X-Pidra-User"), JSON.stringify([...headers]).includes(SECRET)]).toEqual([null, null, false]);
+    }
+    expect(sent.map(accountOf)).toEqual([USER, USER]);
   });
 
-  test("with no secret configured no secret header goes out, so the bridge refuses the call", async () => {
+  test("a token is bound to the call's own method and path, and is fresh for each call", async () => {
+    await bridge.bridgeProxy(USER, "/api/notes", { method: "POST" });
+    const [call] = sent;
+    expect(verifyBridgeToken(SECRET, tokenOf(call!) ?? undefined, "POST", "http://bridge.test/api/notes?a=1")).toBe(USER);
+    expect(verifyBridgeToken(SECRET, tokenOf(call!) ?? undefined, "GET", "http://bridge.test/api/notes")).toBeNull();
+    expect(verifyBridgeToken(SECRET, tokenOf(call!) ?? undefined, "POST", "http://bridge.test/skills")).toBeNull();
+    expect(verifyBridgeToken("another-secret-another-secret-another-secret", tokenOf(call!) ?? undefined, "POST", call!.url)).toBeNull();
+  });
+
+  test("with no secret configured no token goes out, so the bridge refuses the call", async () => {
     setPrivateEnv({ PIDRA_BRIDGE_SECRET: undefined });
     try {
-      await bridge.bridgeProxy(USER, "/x", { headers: { "X-Pidra-Bridge-Secret": "forged" } });
-      expect(new Headers(sent[0]!.init.headers).get("X-Pidra-Bridge-Secret")).toBeNull();
+      await bridge.bridgeProxy(USER, "/x", { headers: { "X-Pidra-Bridge-Token": "forged" } });
+      expect(tokenOf(sent[0]!)).toBeNull();
     } finally {
-      setPrivateEnv({ PIDRA_BRIDGE_SECRET: "dashboard-test-bridge-secret-0123456789abcdef0123" });
+      setPrivateEnv({ PIDRA_BRIDGE_SECRET: SECRET });
     }
   });
 
@@ -165,6 +178,30 @@ describe("the forwarding routes", () => {
     expect(new Headers(sent[0]!.init.headers).get("content-type")).toBe("application/json");
     expect(new Headers(sent[2]!.init.headers).get("content-type")).toBeNull();
     expect(sent.map(accountOf)).toEqual([USER, USER, USER, USER, USER]);
+  });
+
+  test("the notes proxy forwards only the routes the bridge serves and answers 404 to the rest", async () => {
+    const notes = async (method: string, path: string) =>
+      (await route("api/notes/[...path]"))[method](makeEvent({ method, session, path: `/api/notes/${path}`, params: { path }, body: method === "GET" || method === "DELETE" ? undefined : "{}" }));
+
+    const forwarded: [string, string][] = [
+      ["GET", "abc/history"], ["POST", "abc/restore"], ["POST", "revisions/r1/revert"], ["PATCH", "abc"], ["DELETE", "abc"],
+    ];
+    for (const [method, path] of forwarded) expect([method, path, (await notes(method, path)).status]).toEqual([method, path, 200]);
+    expect(sent).toHaveLength(forwarded.length);
+    sent.length = 0;
+
+    const refused: [string, string][] = [
+      ["GET", "abc"], ["PUT", "abc"], ["POST", "abc"], ["GET", "abc/restore"], ["POST", "abc/history"], ["DELETE", "abc/restore"],
+      ["PATCH", "abc/history"], ["GET", "revisions/r1/revert"], ["POST", "abc/def/restore"], ["POST", "../restore"], ["PATCH", ".."],
+      ["DELETE", "."], ["GET", "../skills/history"], ["POST", "x/restore/extra"], ["GET", "abc/history/extra"],
+    ];
+    for (const [method, path] of refused) {
+      const handler = (await route("api/notes/[...path]"))[method];
+      if (!handler) continue;
+      expect([method, path, (await notes(method, path)).status]).toEqual([method, path, 404]);
+    }
+    expect(sent).toEqual([]);
   });
 
   test("report audio checks the date and the 16-hex chapter key before it asks, and streams the mp3 with its headers", async () => {

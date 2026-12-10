@@ -4,7 +4,7 @@ Open security work, ordered by impact; every entry was re-checked against the co
 
 ## Immediate: close bypasses
 
-- **[BUG] Notes proxy:** `dashboard/src/routes/api/notes/[...path]/+server.ts` builds the bridge URL from a catch-all path. Replace it with explicit allowed bridge routes and methods, and test encoded and nested paths so a dashboard session cannot steer it to another bridge endpoint.
+- **[SECURITY] Bridge key separation:** The bridge token (`src/server/bridge-token.ts`) is signed with `PIDRA_BRIDGE_SECRET`, one shared value in pronix's `.env` that both the dashboard and the bridge read, so anyone who can read that file or either process environment can still mint a token for any account, and a token captured on loopback can be replayed for the same method and path within its 30 s (no single-use nonce store). Separate the two roles: an asymmetric key (the dashboard signs, the bridge only verifies) or per-unit credentials via `LoadCredential`; add a nonce store only if replay inside the TTL matters.
 - **[SECURITY] `create_file` risk level:** Decide whether `create_file` (medium, executes immediately) should be `high` risk or stay off the unattended `questions` surface only; it is now reachable from every interactive assistant page.
 - **[BUG] Outbound mail:** The `send_email` skill (on every assistant surface except `questions`) ships disabled, queues each call for confirmation and uses an empty-by-default recipient allowlist for system-account sends. Configured-account sends still accept any recipient. Give that path an explicit recipient allowlist with an empty default, require TLS for outbound SMTP, and add a per-day outbound cap enforced at execution time.
 

@@ -83,7 +83,7 @@ Don't pre-edit `docs/**`, `README.md`, or `CLAUDE.md` yourself while implementin
 
 ## What's next
 
-`docs/todo/` holds all open work, split by horizon (see `docs/todo/README.md`); closed entries are removed rather than struck through. Phases 0-6 are complete and the pipeline runs unattended end to end. The thing that most wants doing: running the pipeline and the News section against real mornings for a week or more to tune the extraction and news-desk prompts, which have never been judged on much material.
+`docs/todo/` holds all open work, split by horizon (see `docs/todo/README.md`); closed entries are removed rather than struck through. Phases 0-6 are complete and the pipeline runs unattended end to end. The extraction and news-desk prompts have now been judged against a week of real mornings; continue tuning them as further feedback comes in.
 
 Deliberately not building yet: Phase 7 passive context sources (`docs/todo/soon.md`), slots 4 and 5 of the web search module, any `critical`-risk skill (blocked on the approval-flow and agentic-loop designs in `docs/todo/later.md`).
 

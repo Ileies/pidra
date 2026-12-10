@@ -191,7 +191,6 @@ Gate: the owner's pipeline run on a restored production dump produces the same r
 - [ ] Weekly and monthly jobs per user: `feedback`, `prune`, `review`, `source-scoring`, `meta-run`, `context-builder`. `prune` and `source-scoring` are global SQL today and must become per-user.
 - [ ] `meta-run` and prompts: today it aggregates across the whole instance and writes one `global` note. Make it per user, writing only to that user's notes, and keep prompt changes an admin decision based on non-personal aggregate statistics. Never let one customer's feedback or content shape the global prompts.
 - [ ] Usage ledger, per-user Brave counters, per-user spend caps, a global OpenAI budget alarm (section 3). Replace `brave_daily_usage` and its `CHECK (calls BETWEEN 0 AND 30)`.
-- [ ] Push: send only to the target user's subscriptions with that user's payload (`src/push.ts` currently broadcasts to every subscription).
 - [ ] Audio: per-user keys, a cost ledger entry per TTS call, per-plan limits, storage outside Postgres with retention.
 - [ ] Make prompts reader-neutral and language-aware: remove "entire readership is a single person" phrasing (`src/ai/prompts/news-desks.ts`), stop hardcoding English in the desk story rules (use `{{language}}`), review the reader traits in `style.ts`, and make the weekly review and meta-run prompts per user.
 - [ ] Context Builder as a queued per-user job: configurable lookback (default well below 3 years), per-user cost cap, progress in the DB (`jobs.progress`, `context_builder_runs`), per-user checkpoint state. Remove the on-disk `.checkpoint.json`, `errors.json` and `output/context-*.{json,md}` (they contain PII and are keyed by date only), and stop `scripts/deploy.ts` from rsyncing `context-builder/output/`. The dashboard's start and stop (a single module-level child process in `lib/server/contextBuilder.ts`) becomes enqueue and cancel.
@@ -307,7 +306,7 @@ Every module under `src/pipeline/`, `src/ingest/`, `src/news/`, `src/search/`, `
 - [ ] Wipe on session expiry or revocation detection, not only on explicit logout. Logout is disabled offline, and the mirror is readable with no auth check by design (`sw/cache.ts`), so a shared device keeps the previous user's reports until a wipe.
 - [ ] Bind the outbox to a user id so a queued write by one account is never flushed under another's session.
 - [ ] Per-user snapshot: `snapshotCache.ts` computes one snapshot per server process and fingerprints whole tables, which would serve one user's data to everyone. Make it per user with a bounded cache, per-user ETags and scoped assembly queries (`lib/server/offline/snapshot.ts`, which reads notes raw without a user filter).
-- [ ] Prefix localStorage keys (assistant draft, open state) and unsubscribe push on logout. Bump `DB_VERSION` for any store change.
+- [ ] Prefix localStorage keys (assistant draft, open state). Push is already released on the Settings logout (`push.release()`); expiry and revocation do not release it. Bump `DB_VERSION` for any store change.
 - [ ] Update the blackhole suite (`fixture.ts`, `proxy.ts`, the first-launch step), keep the `PIDRA_BLACKHOLE_TEST` stub working by injecting a user in `locals`, and update `tests/offline-*.test.ts`.
 
 ### 6.5 Skills and the assistant

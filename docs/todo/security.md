@@ -16,7 +16,7 @@ Open security work, ordered by impact; every entry was re-checked against the co
 - **[SECURITY] Front gate review:** Decide whether the public dashboard may continue to use SvelteKit's app-level auth hook as its only HTTP authentication gate. If that exposure is unacceptable, put independent authentication in nginx before the dashboard, while keeping the app's own session validation.
 - **[SECURITY] Request boundaries:** Rate-limit costly authenticated routes at nginx or the application boundary. Remove the bridge's `/api/*` CORS middleware if no browser caller needs it; CORS does not authenticate the loopback bridge.
 - **[SECURITY] Auth lifecycle:** Review `userVerification: "preferred"` alongside the separate PIN; require verification when supported and tested. Require fresh proof for credential enrollment, removal and PIN changes; define an offline recovery procedure. Consider the `__Host-` cookie prefix and an idle timeout, then test login, logout, revocation and session expiry.
-- **[SECURITY] Push subscriptions:** Bind subscriptions to sessions or devices and remove or invalidate them on revocation. Keep briefing push text short enough for a lock screen, without report summary content.
+- **[SECURITY] Push subscriptions:** The Settings logout now releases the browser's subscription; a session that ends by expiry, admin revocation or recovery still leaves it behind (`docs/security.md`). Bind subscriptions to sessions or devices and remove or invalidate them on those paths. Keep briefing push text short enough for a lock screen, without report summary content.
 
 ## Multi-user groundwork (staged, see `docs/plans/MULTI_USER_PLAN.md`)
 

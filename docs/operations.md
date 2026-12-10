@@ -108,7 +108,7 @@ Applied 2026-12-05: `PIDRA_OWNER_USER_ID` was added to pronix's `.env` (backup `
 
 ### Per-account sign-in (production apply done 2026-12-08, deploy pending)
 
-Login finds the account from the passkey itself and sessions resolve per account (BETA_PLAN block A). The code is written and tested; the production apply below ran on 2026-12-08, but the code is not deployed yet and production still runs the previous dashboard, which does not use `pidra_auth`. `bun run deploy` runs a preflight (`sessionLookupFailure` in `scripts/deploy.ts`) that refuses unless `pidra_auth` holds all five functions and the current database user can execute them, since the dashboard would otherwise reject every request. That needs 0005 (the session resolver, skipped by the owner cutover) and 0014. 0014 adds execute-only `SECURITY DEFINER` functions owned by 0005's no-login definer role: `pidra_auth.resolve_credential(credential_id, rp_id)` returns the account (discoverable-passkey login), `find_account(email)`, `list_accounts()` and `create_account(email)` (the operator's account directory). `users` has no `INSERT` policy for tenants, so an account can only be created through `create_account`: always role `user`, status `active`, e-mail stored as verified (the operator vouches, the invite link proves receipt). The Web login role still gets no table access, only `EXECUTE` through the execute role. The definer gets column grants and one-row or directory-mode policies only (GUCs `pidra.credential_lookup_id`, `pidra.directory_lookup`, `pidra.account_create`, set inside the functions).
+Login finds the account from the passkey itself and sessions resolve per account. The code is written and tested; the production apply below ran on 2026-12-08, but the code is not deployed yet and production still runs the previous dashboard, which does not use `pidra_auth`. `bun run deploy` runs a preflight (`sessionLookupFailure` in `scripts/deploy.ts`) that refuses unless `pidra_auth` holds all five functions and the current database user can execute them, since the dashboard would otherwise reject every request. That needs 0005 (the session resolver, skipped by the owner cutover) and 0014. 0014 adds execute-only `SECURITY DEFINER` functions owned by 0005's no-login definer role: `pidra_auth.resolve_credential(credential_id, rp_id)` returns the account (discoverable-passkey login), `find_account(email)`, `list_accounts()` and `create_account(email)` (the operator's account directory). `users` has no `INSERT` policy for tenants, so an account can only be created through `create_account`: always role `user`, status `active`, e-mail stored as verified (the operator vouches, the invite link proves receipt). The Web login role still gets no table access, only `EXECUTE` through the execute role. The definer gets column grants and one-row or directory-mode policies only (GUCs `pidra.credential_lookup_id`, `pidra.directory_lookup`, `pidra.account_create`, set inside the functions).
 
 `scripts/migrations/session-lookup.ts` does not touch the database: it only PRINTS one self-checking transaction as SQL. Production has 0005 skipped, so the script:
 
@@ -118,7 +118,7 @@ Login finds the account from the passkey itself and sessions resolve per account
 4. grants the execute role to the app role `WITH INHERIT TRUE, SET FALSE`;
 5. post-checks ownership, grants and role isolation.
 
-Runbook (needed the owner's explicit approval first; BETA_PLAN A1), in a maintenance window never around the 06:30 Europe/Berlin run:
+Runbook (needed the owner's explicit approval first), in a maintenance window never around the 06:30 Europe/Berlin run:
 
 1. Generate and review: `bun --no-env-file scripts/migrations/session-lookup.ts --expect-db pidra --app-roles pidra > session-lookup.sql`.
 2. Take a backup first: `pg_dump --enable-row-security` (plain `pg_dump` as `pidra` fails under RLS).
@@ -133,7 +133,7 @@ Applied 2026-12-08 (about 10:50 CET, far from the 06:30 run), after the owner's 
 
 ### Export and deletion
 
-Operator CLI commands in `bun run account` (`scripts/accounts.ts`), not self-service UI: the beta is invite-only and the operator is the contact in the privacy text (BETA_PLAN D4).
+Operator CLI commands in `bun run account` (`scripts/accounts.ts`), not self-service UI: the beta is invite-only and the operator is the contact in the privacy text.
 
 **Export:** `bun run account export <email> [--out dir]` (`src/auth/account-export.ts`) reads every public table with a `user_id` column (discovered from the catalog, so new tables are covered) through the account's own scope plus an explicit `WHERE user_id =` filter, so it does not rely on RLS alone. It writes one JSON-lines file per non-empty table and a `manifest.json` into a 0700 directory with 0600 files, and prints counts only. Omitted on purpose, and listed in the manifest: `auth_credentials`, `auth_pin`, `auth_sessions`, `beta_access_grants`, `push_subscriptions`, `report_audio` (regenerable) and the `password` column of `email_accounts`.
 
@@ -149,7 +149,7 @@ Deleted data stays in backups until they rotate; backups are not edited, so with
 
 ### Backups
 
-`bun run backup [--host ros] [--db pidra] [--dir ~/backups/pidra] [--keep 14] [--no-verify]` (`scripts/backup.ts`, `scripts/lib/backup.ts`; `PIDRA_BACKUP_DIR` sets the default directory; BETA_PLAN D1). It runs from the workstation so the copy lives off the database host. It streams `ssh <host> sudo -u postgres pg_dump --enable-row-security --format=custom <db>` into `pidra-prod-YYYYMMDD-HHMMSS.dump` (UTC; file mode 0600, directory 0700). A superuser with `--enable-row-security` is required: plain `pg_dump` as the app role reads 0 rows under forced RLS.
+`bun run backup [--host ros] [--db pidra] [--dir ~/backups/pidra] [--keep 14] [--no-verify]` (`scripts/backup.ts`, `scripts/lib/backup.ts`; `PIDRA_BACKUP_DIR` sets the default directory). It runs from the workstation so the copy lives off the database host. It streams `ssh <host> sudo -u postgres pg_dump --enable-row-security --format=custom <db>` into `pidra-prod-YYYYMMDD-HHMMSS.dump` (UTC; file mode 0600, directory 0700). A superuser with `--enable-row-security` is required: plain `pg_dump` as the app role reads 0 rows under forced RLS.
 
 **The dump is proven, not trusted.** Unless `--no-verify`, it starts a throwaway local Postgres (`startTestPostgres`, binaries from PATH or nix) and runs `pg_restore --no-owner --no-privileges --exit-on-error`. The dump's policies and function owners name the session-lookup roles, which a fresh cluster lacks, so when the restore reports a missing role the check creates it as `NOLOGIN` and retries; any other error fails the check. It then compares the restored table count with the live database's (over ssh `psql`) and requires at least one restored account. The account count may differ by a sign-up or deletion since the dump, so it is only reported.
 

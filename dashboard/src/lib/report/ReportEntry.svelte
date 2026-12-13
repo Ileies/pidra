@@ -105,8 +105,6 @@
     {/if}
   </div>
 
-  <QuickActions {actions} {readOnly} />
-
   {#if showing}
     <div class="flex flex-col gap-2 pl-1">
       {#if missing > 0}
@@ -137,4 +135,7 @@
       </div>
     </div>
   {/if}
+
+  <!-- After the expansion, so the sources sit directly under the prose they belong to. -->
+  <QuickActions {actions} {readOnly} />
 </div>

@@ -12,7 +12,6 @@
   const CALENDAR = "M7 3v3M17 3v3M4 8h16M5 5h14v14H5zM8 13h3M13 13h3M8 17h3";
   const SEARCH = "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3";
   const PROMPT = "M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5";
-  const MAIL = "M4 5h16v14H4zM4 6l8 7 8-7";
   const FILE = "M6 3h9l5 5v13H6zM15 3v5h5";
 
   // Plain language, because the point of the chip is that the user can see what happened without
@@ -45,7 +44,6 @@
     set_source_active: { label: "Toggled a source", icon: ICON.sources },
     propose_prompt_version: { label: "Proposed a prompt version", icon: PROMPT },
     create_file: { label: "Created a file", icon: FILE },
-    send_email: { label: "Sent an email", icon: MAIL },
   };
 
   /** One `name: value` line per argument: no braces or quotes around a payload meant to be read. */

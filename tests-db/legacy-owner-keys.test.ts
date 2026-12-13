@@ -21,7 +21,7 @@ const OWNER = (await import("../src/db/owner")).ownerUserId();
 const ownerOf = (table: string) => sql.unsafe(`select distinct user_id from ${table}`).then((rows: { user_id: string }[]) => rows.map((r) => r.user_id));
 
 beforeEach(async () => {
-  await sql`truncate raw_items, source_quality, source_daily_scores, contacts, daily_reports, notification_reads, user_settings, prompt_versions, disabled_skills, enabled_skills cascade`;
+  await sql`truncate raw_items, source_quality, source_daily_scores, contacts, daily_reports, notification_reads, user_settings, prompt_versions, disabled_skills cascade`;
 });
 
 describe("dashboard writers", () => {
@@ -115,14 +115,11 @@ describe("pipeline writers", () => {
 });
 
 describe("single-owner configuration writers", () => {
-  test("setSkillEnabled is idempotent on (user_id, skill_name) in both tables", async () => {
+  test("setSkillEnabled is idempotent on (user_id, skill_name)", async () => {
     const { setSkillEnabled } = await import("../src/skills/overrides");
     await setSkillEnabled(OWNER, "list_notes", false);
     await setSkillEnabled(OWNER, "list_notes", false);
-    await setSkillEnabled(OWNER, "send_email", true);
-    await setSkillEnabled(OWNER, "send_email", true);
     expect(await sql`select skill_name from disabled_skills`).toEqual([{ skill_name: "list_notes" }]);
-    expect(await sql`select skill_name from enabled_skills`).toEqual([{ skill_name: "send_email" }]);
   });
 
   test("prompt versions number per owner and section, and only one is active", async () => {

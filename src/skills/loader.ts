@@ -20,7 +20,6 @@ import restoreNote from "../../skills/restore_note";
 import revertContextRevision from "../../skills/revert_context_revision";
 import reviseContext from "../../skills/revise_context";
 import runWebSearch from "../../skills/run_web_search";
-import sendEmail from "../../skills/send_email";
 import setSourceActive from "../../skills/set_source_active";
 import updateCalendarEvent from "../../skills/update_calendar_event";
 import updateNote from "../../skills/update_note";
@@ -75,11 +74,6 @@ export interface Skill {
    * reports these as `touched` (src/ai/chat/stream.ts) and the open page refreshes on them.
    */
   touches: string[];
-  /**
-   * Whether the skill runs before anyone has touched its switch on /skills. Default true. A skill
-   * that sends something outside the system sets false: the owner turns it on by choice.
-   */
-  default_enabled?: boolean;
   parameters: Record<string, SkillParam>;
   execute: (params: Record<string, unknown>, ctx: SkillContext) => Promise<string>;
 }
@@ -112,7 +106,6 @@ const registry = new Map<string, Skill>([
   revertContextRevision,
   reviseContext,
   runWebSearch,
-  sendEmail,
   setSourceActive,
   updateCalendarEvent,
   updateNote,
@@ -130,11 +123,10 @@ export function listSkills(): Skill[] {
 
 /**
  * Skills that act through credentials held in the process environment (the owner's Google Calendar
- * and Tasks, the system mailbox). Only the owner account may run them: `executeSkill` rejects the
+ * and Tasks). Only the owner account may run them: `executeSkill` rejects the
  * call for any other account, so a second reader's chat can never touch the owner's calendar.
  */
 export const OWNER_ONLY_SKILLS: ReadonlySet<string> = new Set([
   "add_calendar_event", "delete_calendar_event", "get_calendar_event", "list_calendar_events", "update_calendar_event",
   "add_todo_item", "complete_todo_item", "delete_todo_item", "list_todo_items", "update_todo_item",
-  "send_email",
 ]);

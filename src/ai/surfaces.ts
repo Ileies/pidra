@@ -52,11 +52,10 @@ export const EVERYWHERE_SKILLS = [
 ];
 
 /**
- * Reach outside the system (mail someone, write a file on the host), so they are on every surface
- * except `questions`, whose turns run unattended on untrusted mail text. `send_email` is also off
- * until switched on at /skills and `high` risk, so each send waits for confirmation there.
+ * Reach outside the system (write a file on the host), so they are on every surface except
+ * `questions`, whose turns run unattended on untrusted mail text.
  */
-export const INTERACTIVE_SKILLS = ["send_email", "create_file"];
+export const INTERACTIVE_SKILLS = ["create_file"];
 
 function surfaceSkills(...extra: string[]): string[] {
   return [...new Set([...EVERYWHERE_SKILLS, ...INTERACTIVE_SKILLS, ...extra])];

@@ -17,7 +17,7 @@ const MISSING = "00000000-0000-4000-8000-000000000000";
 
 beforeEach(async () => {
   resetStubs();
-  await database.sql`truncate context_corrections, disabled_skills, enabled_skills cascade`;
+  await database.sql`truncate context_corrections, disabled_skills cascade`;
 });
 
 const names = () => calls.map(([name]) => name);
@@ -196,14 +196,14 @@ describe("skills", () => {
   const resolve = (decision: string, json: unknown = {}) => call(`/api/skills/executions/${UUID}/${decision}`, { method: "POST", json });
 
   test("the switch needs a real boolean and a registered skill", async () => {
-    const [skill] = listSkills().filter((s) => s.default_enabled !== false);
+    const [skill] = listSkills();
     for (const enabled of ["false", 0, null, undefined]) expect((await patch(skill!.name, { enabled })).status).toBe(400);
     expect((await patch("no_such_skill", { enabled: false })).status).toBe(400);
     expect(await database.sql`select count(*)::int as n from disabled_skills`).toEqual([{ n: 0 }]);
   });
 
-  test("turning a default-on skill off and on again shows in the list", async () => {
-    const skill = listSkills().find((s) => s.default_enabled !== false)!;
+  test("turning a skill off and on again shows in the list", async () => {
+    const skill = listSkills()[0]!;
     const enabledOf = async () => ((await (await call("/skills")).json()) as { name: string; enabled: boolean }[]).find((s) => s.name === skill.name)!.enabled;
 
     expect(await enabledOf()).toBe(true);

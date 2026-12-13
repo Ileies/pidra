@@ -1,8 +1,6 @@
 <script lang="ts">
-  // `/settings/email-accounts` (online-only): card list of live IMAP accounts; one Sheet serves
-  // add and edit, delete sits at the bottom of the sheet. Actions `create`/`update`/`delete` are in
-  // `+page.server.ts`.
-  import { enhance } from "$app/forms";
+  // `/settings/email-accounts` (online-only): card list of live IMAP accounts; `AccountSheet`
+  // serves add and edit. Actions are in `+page.server.ts`.
   import Pencil from "@lucide/svelte/icons/pencil";
   import Plus from "@lucide/svelte/icons/plus";
   import Server from "@lucide/svelte/icons/server";
@@ -11,12 +9,10 @@
   import Page from "#lib/components/Page.svelte";
   import Badge from "#lib/components/Badge.svelte";
   import Card from "#lib/components/Card.svelte";
-  import ConfirmButton from "#lib/components/ConfirmButton.svelte";
   import EmptyState from "#lib/components/EmptyState.svelte";
-  import Field from "#lib/components/Field.svelte";
-  import Sheet from "#lib/components/Sheet.svelte";
   import { toastFormResult } from "#lib/toast.svelte.js";
   import type { EmailAccountRow } from "#lib/server/emailAccounts.js";
+  import AccountSheet from "./AccountSheet.svelte";
   import type { PageData, ActionData } from "./$types";
 
   let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -34,18 +30,8 @@
 
   /** One sheet serves both "Add account" and editing a card - `null` when closed. */
   let target = $state<EmailAccountRow | "new" | null>(null);
-  const editTarget = $derived(target === "new" ? undefined : (target ?? undefined));
-
-  // A slow or flaky connection invited repeat clicks on Save (a prod report, 2026-09-29), and
-  // every one of them ran its own `update()` with its own toast and `invalidateAll()`.
-  let submitting = $state(false);
-
-  // The sheet is a native modal `<dialog>` in the top layer, which covers the toast, so a failed
-  // save is shown inside the sheet and the sheet stays open with the typed values intact.
-  let formError = $state<string | null>(null);
 
   function openSheet(next: EmailAccountRow | "new") {
-    formError = null;
     target = next;
   }
 
@@ -60,34 +46,7 @@
     if (a.ignore?.length) rows.push(["Ignores", a.ignore.join(", ")]);
     return rows;
   }
-
-  const HINT = "text-xs text-surface-500";
-  /** Host, address and folder fields: no autofill, no capitalisation, no spellcheck. */
-  const CODE = { autocomplete: "off", autocapitalize: "none", spellcheck: "false" } as const;
 </script>
-
-{#snippet fields(a?: EmailAccountRow)}
-  <div class="flex flex-col gap-6">
-    <fieldset class="flex flex-col gap-3 border-0 p-0 m-0 min-w-0">
-      <legend class="mb-3 p-0 text-xs font-semibold uppercase tracking-wide text-surface-400">Account</legend>
-      <Field name="label" label="Label" required value={a?.label ?? ""} placeholder="Newsletter Inbox" autocomplete="off" />
-      <Field name="host" label="IMAP host" mono required value={a?.host ?? ""} placeholder="imap.example.com" {...CODE} />
-      <Field name="user" label="User" mono required value={a?.user ?? ""} placeholder="you@example.com" {...CODE} />
-      <Field name="password" label="Password" mono type="password" autocomplete="new-password" required={!a} hint={a ? "Leave blank to keep the current one." : undefined} />
-      <Field name="folder" label="Folder" mono value={a?.folder ?? "INBOX"} placeholder="INBOX" {...CODE} />
-      <label class="tap-check text-sm text-surface-200">
-        <input type="checkbox" name="isNewsAccount" checked={a?.isNewsAccount ?? false} class="h-5 w-5 shrink-0 accent-primary-500" />
-        <span>Newsletter account <span class={HINT}>(skips personal classification)</span></span>
-      </label>
-    </fieldset>
-
-    <fieldset class="flex flex-col gap-3 border-0 p-0 m-0 min-w-0">
-      <legend class="mb-3 p-0 text-xs font-semibold uppercase tracking-wide text-surface-400">Mail handling</legend>
-      <Field name="ignore" label="Ignored senders" mono hint="Comma-separated." value={a?.ignore?.join(", ") ?? ""} placeholder="newsletter@example.com" {...CODE} />
-      <Field name="customInstructions" label="Custom instructions" as="textarea" rows="3" value={a?.customInstructions ?? ""} placeholder="How extraction should treat mail from this account" />
-    </fieldset>
-  </div>
-{/snippet}
 
 <Page title="Email accounts" size="app" class="flex flex-col gap-5">
   <div class="flex flex-col gap-2">
@@ -155,59 +114,9 @@
   {/if}
 </Page>
 
-<Sheet open={target !== null} title={editTarget ? editTarget.label : "Add account"} onclose={closeSheet}>
-  {#if target !== null}
-    {#key editTarget?.id ?? "new"}
-      <form
-        id="account-form"
-        method="POST"
-        action={editTarget ? "?/update" : "?/create"}
-        use:enhance={() => {
-          submitting = true;
-          formError = null;
-          return async ({ update, result }) => {
-            try {
-              if (result.type === "success") closeSheet();
-              else if (result.type === "failure") formError = (result.data?.error as string | undefined) ?? "Could not save the account.";
-              await update();
-            } finally {
-              submitting = false;
-            }
-          };
-        }}
-      >
-        {#if editTarget}<input type="hidden" name="id" value={editTarget.id} />{/if}
-        {@render fields(editTarget)}
-      </form>
-
-      {#if editTarget}
-        <div class="mt-6 flex flex-col gap-2 border-t border-surface-800 pt-4">
-          <span class="text-xs font-semibold uppercase tracking-wide text-surface-400">Remove account</span>
-          <p class="m-0 text-xs text-surface-500">The pipeline stops reading this mailbox.</p>
-          <div class="flex"><ConfirmButton label="Delete account" action="?/delete" fields={{ id: editTarget.id }} onSuccess={closeSheet} /></div>
-        </div>
-      {/if}
-    {/key}
-  {/if}
-
-  {#snippet footer()}
-    <div class="flex flex-col gap-3">
-      {#if formError}
-        <p class="m-0 break-words rounded border border-error-800 bg-error-950 px-3 py-2 text-sm text-error-400" role="alert">{formError}</p>
-      {/if}
-      <div class="flex gap-2 sm:justify-end">
-        <button
-          type="button"
-          onclick={closeSheet}
-          class="btn btn-md btn-solid flex-1 sm:flex-none"
-        >Cancel</button>
-        <button
-          type="submit"
-          form="account-form"
-          disabled={submitting}
-          class="btn btn-md btn-primary flex-1 sm:flex-none"
-        >{submitting ? "Saving…" : editTarget ? "Save" : "Add account"}</button>
-      </div>
-    </div>
-  {/snippet}
-</Sheet>
+<!-- Keyed so every opening starts clean: no address, provider or error left from the last one. -->
+{#if target !== null}
+  {#key target}
+    <AccountSheet {target} onclose={closeSheet} />
+  {/key}
+{/if}

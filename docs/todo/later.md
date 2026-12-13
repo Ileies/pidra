@@ -13,9 +13,6 @@ Only after all prior phases are stable.
 
 - **[FEATURE]** `reply_monitoring: boolean` per address config block
 - **[FEATURE]** A pass in personal email classification deciding whether a mail deserves a reply, flagged on `raw_items`/`extractions`, and a collapsible "Mails worth replying to" dashboard panel (sender, subject, one-line summary)
-- **[FEATURE]** Reply option A: a "later reply" template with a delay dropdown (2h/4h/8h/24h/2d/3d/1w) and an AI-generated polite placeholder, previewed before sending via SMTP
-- **[FEATURE]** Reply option B: an AI-drafted full reply using contact history, active topics and targeted notes, editable and regenerable, sent via SMTP
-- **[INFRA]** `sent_replies` table (message id, raw item id, reply type, sent time, body hash) for audit and dedup
 - **[FEATURE]** GitHub activity (PR reviews, CI failures) by **polling, not webhooks**: a webhook means public ingress, and keeping the skills bridge loopback-only is worth more than the latency saved
 
 ## Critical-tier skills

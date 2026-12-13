@@ -57,7 +57,7 @@ BEGIN
   IF EXISTS (SELECT FROM public.schema_migrations WHERE version IN (5, 14)) OR to_regnamespace('pidra_auth') IS NOT NULL THEN
     RAISE EXCEPTION 'the session lookup already exists: nothing to do';
   END IF;
-  IF (SELECT array_agg(version ORDER BY version) FROM public.schema_migrations) IS DISTINCT FROM ARRAY[1,2,3,4,6,7,8,9,10,11,12,13] THEN
+  IF (SELECT array_agg(version ORDER BY version) FROM public.schema_migrations WHERE version < 14) IS DISTINCT FROM ARRAY[1,2,3,4,6,7,8,9,10,11,12,13] THEN
     RAISE EXCEPTION 'the migration ledger is not the post-cutover one (0001-0004, 0006-0013)';
   END IF;
   IF NOT EXISTS (SELECT FROM public.schema_migration_skips WHERE version = 5 AND sha256 = ${lit(m5.sha256)}) THEN

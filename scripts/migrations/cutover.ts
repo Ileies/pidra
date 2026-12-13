@@ -1,5 +1,5 @@
 // Production cutover: one transaction that moves the live single-owner database onto the tenant layout
-// (migrations 0001-0014 minus --skip) and applies the owner bridge. Not the fixture rehearsal.
+// (every migration file minus --skip) and applies the owner bridge. Not the fixture rehearsal.
 //
 //   CUTOVER_DATABASE_URL=postgres://... bun --no-env-file scripts/migrations/cutover.ts \
 //     --expect-db pidra --expect-session-user ileies --owner-email <email> \

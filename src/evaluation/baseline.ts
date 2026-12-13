@@ -1,6 +1,6 @@
 /**
- * Pure classification of what became of one candidate item in a completed briefing, for the Jev
- * baseline (`scripts/jev-baseline.ts`). Reads the gate and handoff verdicts persisted on
+ * Pure classification of what became of one candidate item in a completed briefing, for the
+ * baseline export (`scripts/baseline-export.ts`). Reads the gate and handoff verdicts persisted on
  * `extractions` (`gate_passed`, `synthesis_handoff`, `included_in_report`); touches no DB itself.
  */
 export type CandidateOutcome =

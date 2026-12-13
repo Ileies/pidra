@@ -242,40 +242,6 @@ export const pipelineRunSteps = pgTable("pipeline_run_steps", {
 ]);
 
 /**
- * Evaluation ledger for Jev decisions (src/ai/jev-ledger.ts). One row per run, task, subject, model
- * and rubric version; a retry updates it. Holds a state hash and source IDs, never source text.
- */
-export const jevDecisions = pgTable("jev_decisions", {
-  userId: ownerId(),
-  id: pk(),
-  runId: uuid("run_id").notNull(),
-  task: text("task").notNull(), // JevTask in src/ai/jev.ts
-  /** extractions.id or the news story's stable key; the caller picks one per task. */
-  subjectKey: text("subject_key").notNull(),
-  model: text("model").notNull(),
-  rubricVersion: text("rubric_version").notNull(),
-  mode: text("mode").notNull(), // shadow | active
-  status: text("status").notNull(), // ok | error
-  stateHash: text("state_hash").notNull(),
-  /** Full answers including every option probability; null on error. */
-  answers: jsonb("answers").$type<Record<string, unknown> | null>(),
-  errorCode: text("error_code"),
-  errorMessage: text("error_message"),
-  tokensIn: integer("tokens_in"),
-  tokensOut: integer("tokens_out"),
-  latencyMs: integer("latency_ms").notNull(),
-  /** True only when an active-mode decision changed what the report contained. */
-  influencedReport: boolean("influenced_report").notNull().default(false),
-  createdAt: createdAt(),
-}, (t) => [
-  index("jev_decisions_user_id_idx").on(t.userId),
-  foreignKey({ name: "jev_decisions_run_id_owner_fk", columns: [t.userId, t.runId], foreignColumns: [pipelineRuns.userId, pipelineRuns.id] }).onDelete("cascade"),
-  unique("jev_decisions_identity").on(t.runId, t.task, t.subjectKey, t.model, t.rubricVersion),
-  check("jev_decisions_mode", sql`${t.mode} in ('shadow', 'active')`),
-  check("jev_decisions_status", sql`${t.status} in ('ok', 'error')`),
-]);
-
-/**
  * Per-run candidate ledger (src/evaluation/run-candidates.ts): what became of every newsletter claim
  * and news story in one run, frozen after Phase 6. Deliberately no foreign key to `extractions`: a
  * Phase 2 rerun deletes those rows and this trail has to outlive that. Ids and verdicts only, no text.

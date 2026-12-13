@@ -33,7 +33,7 @@
     "news:dry": "bun run scripts/news-dry-run.ts",
     "actions:dry": "bun run scripts/actions-dry-run.ts",
     "questions:dry": "bun run scripts/questions-dry-run.ts",
-    "jev:baseline": "bun run scripts/jev-baseline.ts",
+    "baseline:export": "bun run scripts/baseline-export.ts",
     "account": "bun run scripts/accounts.ts",
     "backup": "bun run scripts/backup.ts"
   },
@@ -43,7 +43,6 @@
     "@types/mailparser": "^3.4.6",
     "@types/node": "^25.9.0",
     "@types/web-push": "^3.6.4",
-    "@typesafe-ai/sdk": "0.6.0",
     "drizzle-kit": "^1.0.0-rc.5-5935859",
     "drizzle-orm": "^1.0.0-rc.5-5935859",
     "googleapis": "^171.4.0",

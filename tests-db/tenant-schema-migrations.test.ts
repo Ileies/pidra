@@ -38,7 +38,7 @@ test("all historical data remain private and byte-equivalent across two independ
     const tables = [...LEGACY_TENANT_TABLES, "brave_daily_usage"];
     const before = new Map<string, { n: number; digest: string }>();
     for (const t of tables) before.set(t, await snapshot(db, t));
-    expect(before.size).toBe(39);
+    expect(before.size).toBe(38);
     expect(before.get("daily_reports")?.n).toBe(30);
     await prepare(db);
     await runMigrations(db, schema, approvedStage(4));

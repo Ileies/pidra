@@ -25,7 +25,6 @@ import {
   DESKS, NEWS_SOURCE_TYPE, deskSource, enabledDesks, homeConfig, newsEnvFor, newsWindow,
   type Desk, type DeskId, type HomeConfig, type NewsWindow,
 } from "./config";
-import { shadowNewsJev } from "./jev-shadow";
 import { lastScanEnd, loadReusedDesks, persist, priorities, type DeskAnswer } from "./store";
 import { judgeRepeats } from "./judge";
 import { recentlyTold } from "../pipeline/told";
@@ -274,8 +273,6 @@ export async function runNewsDesk(
       `${answer.searchCalls} search calls, ${answer.queries.length} queries, ${Math.round(answer.durationMs / 1000)}s`,
     );
   }
-
-  if (!dryRun) await span("news:jev-shadow", () => shadowNewsJev(user, candidates, inputs.reported));
 
   // In DESKS order, so logs and anything that lists the desks read the same every day.
   outcome.desks.sort((a, b) => DESKS.findIndex((d) => d.id === a.desk) - DESKS.findIndex((d) => d.id === b.desk));

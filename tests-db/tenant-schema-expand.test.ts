@@ -15,7 +15,7 @@ const scoped = new Set<string>(SCOPED_TENANT_TABLES);
 const allOwned = [...owned, ...scoped].sort();
 
 test("every owned table requires an owner; only the migrated legacy tables default it from the session's app.user_id", async () => {
-  expect(owned).toHaveLength(38);
+  expect(owned).toHaveLength(37);
   expect(owned).toContain("prompt_versions");
   const columns = await sql<{ table_name: string; udt_name: string; is_nullable: string; column_default: string | null }[]>`
     SELECT table_name, udt_name, is_nullable, column_default

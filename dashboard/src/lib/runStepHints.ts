@@ -6,7 +6,6 @@
 
 const HINTS: Record<string, string> = {
   "news:repeat-judge": "Compares the candidate stories with ones already reported and drops repeats.",
-  "news:jev-shadow": "Scores stories with Jev in shadow mode. Nothing it produces reaches the report.",
   phase2: "Compresses the raw items into structured JSON for synthesis.",
   phase3: "Gathers long-term context and standing rules for synthesis.",
   "phase3-websearch": "The web search slots that look up the day's topics.",

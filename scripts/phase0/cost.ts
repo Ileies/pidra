@@ -52,7 +52,7 @@ export function estimate(rawUsage: unknown, rawRates: unknown) {
       "Counts are keyed by UTC report date, not invoice timestamps. Audio is estimated and attributed to the report's run.",
       "Potential neutral work is an opportunity, not already shared; old news inputs included reader context. Mixed extraction is not split.",
       "Text assumes the supplied effective rates for all measured tokens. Model mix, caching, failed calls without usage, and credits are not fully instrumented.",
-      "All-surfaces Brave is a cross-check by usage date, not an additional pipeline charge. Untraced jobs, chat, Jev and infrastructure are excluded.",
+      "All-surfaces Brave is a cross-check by usage date, not an additional pipeline charge. Untraced jobs, chat and infrastructure are excluded.",
     ],
   };
 }

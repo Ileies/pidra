@@ -5,7 +5,6 @@
   import Card from "#lib/components/Card.svelte";
   import StatCard from "#lib/components/StatCard.svelte";
   import ErrorCard from "#lib/components/ErrorCard.svelte";
-  import JevDecisionsCard from "#lib/components/JevDecisionsCard.svelte";
   import Legend from "#lib/components/Legend.svelte";
   import CostShareBar from "#lib/components/CostShareBar.svelte";
   import UsageTable from "#lib/components/UsageTable.svelte";
@@ -153,8 +152,6 @@
       hint={hasSteps ? `${fmtNum(stepSum.searchCalls)} searches, ${fmtNum(stepSum.flexRetries)} flex retries` : undefined}
     />
   </div>
-
-  <JevDecisionsCard rows={data.jev} />
 
   {#if waitSpan}
     {@const outcome = waitSpan.detail?.outcome}

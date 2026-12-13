@@ -1,7 +1,7 @@
 /**
- * App lock: the PIN is asked on every open of the installed app (a cold start, a reload, a return
- * from the background after `GRACE_MS`), not only at login. A per-device setting turns it off, which
- * leaves the PIN at login only. A client-side gate: the mirrored pages render from IndexedDB with no
+ * App lock: an opt-in, per-device setting (off by default, which leaves the PIN at login only). When
+ * on, the PIN is asked on every open of the installed app (a cold start, a reload, a return from the
+ * background after `GRACE_MS`), not only at login. A client-side gate: the mirrored pages render from IndexedDB with no
  * server round trip (docs/offline-mode.md), so the check has to work offline too.
  *
  * Online the PIN is checked by `POST /api/auth/pin/unlock` (five wrong ones revoke the session).
@@ -19,7 +19,7 @@ import { readStored, writeStored } from "#lib/storage.js";
 /** A return to the app within this long of leaving it does not ask again (an app switch, a notification shade). */
 export const GRACE_MS = 30_000;
 
-/** Stored value `"off"` disables the lock on this device; absent means on. */
+/** Stored value `"on"` enables the lock on this device; absent (or anything else, such as the old `"off"`) means off. */
 const ENABLED_KEY = "pidra:app-lock";
 const VERIFIER_KEY = "pidra:app-lock-verifier";
 /** sessionStorage hand-off so a reload the app itself triggers (an update) does not ask twice. */
@@ -67,8 +67,8 @@ function readVerifier(): Verifier | null {
 }
 
 class AppLock {
-  /** The device setting. Default on; read from storage at module load so the first frame is already right. */
-  enabled = $state(true);
+  /** The device setting. Default off; read from storage at module load so the first frame is already right. */
+  enabled = $state(false);
   /** Every document load starts locked; only a PIN (or a fresh login) clears it. */
   locked = $state(true);
   /** Left to the background: the overlay hides the content for the app switcher, and asks for the PIN on return after `GRACE_MS`. */
@@ -77,7 +77,7 @@ class AppLock {
 
   constructor() {
     if (!browser) return;
-    this.enabled = readStored(ENABLED_KEY) !== "off";
+    this.enabled = readStored(ENABLED_KEY) === "on";
     this.#takeHandoff();
     document.addEventListener("visibilitychange", () => this.#onVisibility());
     // A page restored from the back-forward cache never reloaded, so it never re-locked.
@@ -118,24 +118,29 @@ class AppLock {
 
   /** The PIN was just checked by the login flow: unlock and remember it for offline unlocks. */
   async markSignedIn(pin: string): Promise<void> {
-    await this.#remember(pin);
+    if (this.enabled) await this.#remember(pin);
     this.locked = false;
   }
 
   /** Checks the PIN and unlocks on success. */
   async unlock(pin: string): Promise<UnlockResult> {
-    const result = await this.#check(pin);
+    const result = await this.#check(pin, true);
     if (result.ok) this.locked = false;
     return result;
   }
 
-  /** Turns the lock on or off for this device after a PIN check, so a borrowed unlocked app cannot switch it off. */
+  /**
+   * Turns the lock on or off for this device after a PIN check, so a borrowed unlocked app cannot
+   * switch it off. The verifier is kept only while the lock is on. Turning it on leaves the app
+   * unlocked for the session in progress: the PIN was just entered.
+   */
   async setEnabled(on: boolean, pin: string): Promise<UnlockResult> {
-    const result = await this.#check(pin);
+    const result = await this.#check(pin, on);
     if (!result.ok) return result;
     this.enabled = on;
-    writeStored(ENABLED_KEY, on ? null : "off");
-    if (!on) writeStored(VERIFIER_KEY, null);
+    writeStored(ENABLED_KEY, on ? "on" : null);
+    if (on) this.locked = false;
+    else writeStored(VERIFIER_KEY, null);
     return result;
   }
 
@@ -146,13 +151,13 @@ class AppLock {
     this.locked = true;
   }
 
-  async #check(pin: string): Promise<UnlockResult> {
+  async #check(pin: string, remember: boolean): Promise<UnlockResult> {
     try {
       const res = await net("/api/auth/pin/unlock", jsonInit("POST", { pin }));
       const body = (await res.json().catch(() => null)) as { error?: string; signedOut?: boolean } | null;
       if (res.ok) {
         writeStored(FAILURES_KEY, null);
-        await this.#remember(pin);
+        if (remember) await this.#remember(pin);
         return { ok: true };
       }
       return { ok: false, error: body?.error ?? `The PIN could not be checked (${res.status}).`, signedOut: body?.signedOut === true };

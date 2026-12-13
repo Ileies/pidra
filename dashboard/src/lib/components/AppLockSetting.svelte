@@ -1,10 +1,12 @@
 <script lang="ts">
   // The app lock switch on `/settings` (`$lib/appLock.svelte.ts`): device-local, so it works
-  // offline, and changing it takes the PIN so a borrowed unlocked app cannot switch the lock off.
+  // offline, off by default, and flipping it takes the PIN (asked inline under the switch) so a
+  // borrowed unlocked app cannot switch the lock off.
   import { appLock, GRACE_MS } from "#lib/appLock.svelte.js";
   import { handleUnlockFailure } from "#lib/appLockFailure.js";
   import { toasts } from "#lib/toast.svelte.js";
   import Card from "#lib/components/Card.svelte";
+  import Switch from "#lib/components/Switch.svelte";
 
   let pin = $state("");
   let busy = $state(false);
@@ -34,19 +36,24 @@
 <Card as="section" class="px-4 sm:px-5 py-4 flex flex-col gap-3">
   <div class="flex items-center justify-between gap-4">
     <div class="flex min-w-0 flex-col gap-1">
-      <h2 class="text-sm font-semibold text-surface-100">App lock</h2>
+      <h2 id="app-lock-heading" class="text-sm font-semibold text-surface-100">App lock</h2>
       <p class="text-xs text-surface-400">
         {appLock.enabled
           ? `The PIN is asked every time the app is opened, and again when you come back after more than ${GRACE_MS / 1000} seconds away.`
-          : "Off: the PIN is asked at login only. Anyone who opens the app on this device sees your briefings."}
+          : "Off: the PIN is asked at login only. Turn on to ask for it every time the app is opened. Anyone who opens the app on this device sees your briefings while it is off."}
         Applies to this device only.
       </p>
     </div>
-    {#if !asking}
-      <button type="button" onclick={() => { asking = true; error = null; }} class="btn btn-sm btn-surface shrink-0">
-        {appLock.enabled ? "Turn off" : "Turn on"}
-      </button>
-    {/if}
+    <button
+      type="button"
+      role="switch"
+      aria-checked={appLock.enabled}
+      aria-labelledby="app-lock-heading"
+      onclick={() => { asking = !asking; pin = ""; error = null; }}
+      class="tap inline-flex shrink-0 items-center justify-center"
+    >
+      <Switch checked={appLock.enabled} />
+    </button>
   </div>
   {#if asking}
     <form onsubmit={change} class="flex flex-col gap-2">

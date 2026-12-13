@@ -76,12 +76,21 @@ test("changing the setting takes the PIN, and turning the lock off drops the ver
   expect(appLock.enabled).toBe(true);
   expect((await appLock.setEnabled(false, "123456")).ok).toBe(true);
   expect(appLock.enabled).toBe(false);
-  expect(localStorage.getItem("pidra:app-lock")).toBe("off");
-  expect(localStorage.getItem("pidra:app-lock-verifier")).toBeNull();
-  expect((await appLock.setEnabled(true, "123456")).ok).toBe(true);
   expect(localStorage.getItem("pidra:app-lock")).toBeNull();
+  expect(localStorage.getItem("pidra:app-lock-verifier")).toBeNull();
+  appLock.locked = true;
+  expect((await appLock.setEnabled(true, "123456")).ok).toBe(true);
+  expect(localStorage.getItem("pidra:app-lock")).toBe("on");
   expect(localStorage.getItem("pidra:app-lock-verifier")).not.toBeNull();
+  expect(appLock.locked).toBe(false); // the PIN was just entered, so turning the lock on does not lock the open session
   expect(calls).toBeGreaterThan(0);
+});
+
+test("with the lock off, signing in stores no offline verifier", async () => {
+  appLock.enabled = false;
+  await appLock.markSignedIn("123456");
+  expect(appLock.locked).toBe(false);
+  expect(localStorage.getItem("pidra:app-lock-verifier")).toBeNull();
 });
 
 test("logout forgets the verifier and locks again", async () => {

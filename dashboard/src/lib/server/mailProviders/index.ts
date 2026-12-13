@@ -1,0 +1,119 @@
+/**
+ * Address -> mail provider for the add-account sheet's `lookup` action: domain match first, then
+ * the domain's MX hosts (custom domains hosted at a known provider), then `providers/default.md`.
+ * Formats and rules for the config files are in `./parse.ts`.
+ */
+
+import { resolveMx } from "node:dns/promises";
+import { renderMarkdown } from "#lib/markdown.js";
+import { parseMailAddress } from "#lib/mailAddress.js";
+import {
+  defaultProvider,
+  fillInstructions,
+  loginFor,
+  parseMailProviders,
+  providerForDomain,
+  providerForMx,
+  registrableDomain,
+  type MailAccess,
+  type MailProvider,
+} from "./parse";
+
+/** What the sheet renders after the address step. */
+export interface MailProviderMatch {
+  address: string;
+  providerId: string;
+  name: string;
+  access: MailAccess;
+  /** How the config was found; `default` means no config knows this provider. */
+  matchedBy: "domain" | "mx" | "default";
+  /** Prefill values, "" when the config does not set them. */
+  host: string;
+  user: string;
+  /** Sanitised HTML from the config's Markdown. */
+  instructionsHtml: string;
+}
+
+export class MailLookupError extends Error {}
+
+const MX_TIMEOUT_MS = 4000;
+
+let cache: MailProvider[] | null = null;
+
+/**
+ * Parsed once per process. The glob sits inside the function because Vite inlines it at build
+ * time while plain Bun (the db tests import this route's `+page.server.ts`) has no
+ * `import.meta.glob`; only the lookup action ever calls this.
+ */
+function providers(): MailProvider[] {
+  if (!cache) {
+    const modules = import.meta.glob<string>("./providers/*.md", { query: "?raw", import: "default", eager: true });
+    const files = Object.fromEntries(
+      Object.entries(modules).map(([path, raw]) => [path.replace(/^.*\/([^/]+)\.md$/, "$1"), raw]),
+    );
+    cache = parseMailProviders(files);
+  }
+  return cache;
+}
+
+type MxResult = { exchanges: string[] } | { noMail: true } | { unknown: true };
+
+/** MX hosts by priority. "No mail" only for a definite answer; timeouts and resolver errors are unknown. */
+async function lookupMx(domain: string): Promise<MxResult> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const records = await Promise.race([
+      resolveMx(domain),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(Object.assign(new Error("MX lookup timed out"), { code: "ETIMEOUT" })), MX_TIMEOUT_MS);
+      }),
+    ]);
+    const exchanges = records.sort((a, b) => a.priority - b.priority).map((r) => r.exchange).filter(Boolean);
+    // An empty exchange is RFC 7505's null MX: the domain states it accepts no mail.
+    return exchanges.length ? { exchanges } : { noMail: true };
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    return code === "ENOTFOUND" || code === "ENODATA" ? { noMail: true } : { unknown: true };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Throws `MailLookupError` for a malformed address or a domain that definitely receives no mail. */
+export async function lookupMailProvider(input: string): Promise<MailProviderMatch> {
+  const parsed = parseMailAddress(input);
+  if (!parsed) throw new MailLookupError("Enter a valid email address, like you@example.com.");
+
+  const all = providers();
+  let provider = providerForDomain(all, parsed.domain);
+  let matchedBy: MailProviderMatch["matchedBy"] = "domain";
+  let mailHost = parsed.domain;
+
+  if (!provider) {
+    const mx = await lookupMx(parsed.domain);
+    if ("noMail" in mx) {
+      throw new MailLookupError(`${parsed.domain} does not receive mail. Check the address for typos.`);
+    }
+    if ("exchanges" in mx) {
+      mailHost = registrableDomain(mx.exchanges[0]);
+      provider = providerForMx(all, mx.exchanges);
+      matchedBy = "mx";
+    }
+  }
+  if (!provider) {
+    provider = defaultProvider(all);
+    matchedBy = "default";
+  }
+
+  const markdown = fillInstructions(provider.instructions, { domain: parsed.domain, provider: mailHost });
+  return {
+    address: parsed.address,
+    providerId: provider.id,
+    name: provider.name,
+    access: provider.access,
+    matchedBy,
+    host: provider.host ?? "",
+    user: loginFor(provider.username, parsed),
+    instructionsHtml: renderMarkdown(markdown),
+  };
+}

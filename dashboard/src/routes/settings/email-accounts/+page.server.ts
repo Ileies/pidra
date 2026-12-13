@@ -9,9 +9,11 @@ import {
   EmailAccountError,
   type EmailAccountInput,
 } from "#lib/server/emailAccounts.js";
+import { lookupMailProvider, MailLookupError } from "#lib/server/mailProviders/index.js";
 
 /**
- * `/settings/email-accounts`: live credential management (actions `create`/`update`/`delete`).
+ * `/settings/email-accounts`: live credential management (actions `create`/`update`/`delete`),
+ * plus `lookup`, the add-account sheet's address step (address -> provider config, writes nothing).
  * Online-only (`ONLINE_ONLY`) since an offline mirror must never hold a copy of credentials.
  */
 
@@ -41,6 +43,16 @@ export const load: PageServerLoad = async ({ locals }) => {
 };
 
 export const actions: Actions = {
+  lookup: async ({ request }) => {
+    const form = await readForm(request);
+    try {
+      return { provider: await lookupMailProvider(form.text("address")) };
+    } catch (err) {
+      if (err instanceof MailLookupError) return fail(400, { error: err.message });
+      throw err;
+    }
+  },
+
   create: async ({ request, locals }) => {
     const form = await readForm(request);
     try {

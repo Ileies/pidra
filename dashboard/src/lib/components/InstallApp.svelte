@@ -37,7 +37,7 @@
   // Installing with a button is not possible here: say so up front instead of after a click.
   const unavailable = $derived(!installed && !checking && !pwa.canPrompt && !waiting);
 
-  const title = $derived(checking ? "PIDRA app" : installed ? "PIDRA is installed" : "Install PIDRA");
+  const title = $derived(checking ? "PIDRA app" : installed ? "PIDRA is installed" : "Install as an app (1 click)");
   const hint = $derived(
     pwa.inApp
       ? "You are using the app right now."
@@ -45,7 +45,7 @@
         ? "Checking this device..."
         : installed
           ? "You are using it in the browser right now."
-          : "Open it in its own window, like any other app on this device.",
+          : "",
   );
 
   const button = "btn btn-lg btn-primary w-full sm:w-auto shrink-0 font-medium";
@@ -56,11 +56,11 @@
     <div class="flex min-w-0 items-center gap-4">
       <div class="relative shrink-0">
         <img
-          src="/icons/icon-192.png"
+          src="/icons/icon.svg"
           alt=""
           width="48"
           height="48"
-          class="size-12 rounded-xl ring-1 ring-surface-700 {checking ? 'opacity-60' : ''}"
+          class="size-12 {checking ? 'opacity-60' : ''}"
         />
         {#if installed}
           <span
@@ -72,7 +72,7 @@
       </div>
       <div class="flex min-w-0 flex-col gap-0.5">
         <h2 class="text-sm font-semibold text-surface-100">{title}</h2>
-        <p class="text-xs text-surface-400">{hint}</p>
+        {#if hint}<p class="text-xs text-surface-400">{hint}</p>{/if}
       </div>
     </div>
 

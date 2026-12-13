@@ -125,7 +125,6 @@
             <option value={mode.value}>{mode.label}</option>
           {/each}
         </select>
-        <p class="text-xs text-surface-400">Applies to this device only. System follows your device's light or dark setting.</p>
       </div>
 
       <div class="flex flex-col gap-1">

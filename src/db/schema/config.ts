@@ -34,7 +34,7 @@ export const enabledSkills = pgTable("enabled_skills", {
   enabledAt: timestamptz("enabled_at").default(sql`now()`),
 }, (t) => [index("enabled_skills_user_id_idx").on(t.userId), primaryKey({ name: "enabled_skills_pkey", columns: [t.userId, t.skillName] })]);
 
-export const skillExecutions =pgTable("skill_executions", {
+export const skillExecutions = pgTable("skill_executions", {
   userId: ownerId(),
   id: pk(),
   runDate: dateStr("run_date"),

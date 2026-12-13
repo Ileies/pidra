@@ -22,14 +22,13 @@
   import { THEME_MODES, setTheme, theme, type ThemeMode } from "#lib/theme.svelte.js";
   import { appLock } from "#lib/appLock.svelte.js";
   import { push } from "#lib/push.svelte.js";
-  import AppLockSetting from "#lib/components/AppLockSetting.svelte";
   import { CONTENT_LANGUAGES, UI_LANGUAGES } from "$pipeline/config/languages";
 
   let loggingOut = $state(false);
 
   const ACCOUNT_LINKS = [
     { href: "/welcome", title: "Set up your account", hint: "Language, mail, news sources, starter questions" },
-    { href: "/setup", title: "Passkey and PIN", hint: "Register a device, change the PIN" },
+    { href: "/setup", title: "Passkey and PIN", hint: "Register a device, change the PIN, app lock" },
     { href: "/settings/email-accounts", title: "Email accounts", hint: "IMAP accounts the pipeline reads" },
     { href: "/settings/newsletters", title: "Newsletter sources", hint: "RSS feeds, errors, and email sender rules" },
   ];
@@ -110,8 +109,6 @@
     </Card>
 
     <InstallApp />
-
-    <AppLockSetting />
 
     <Card as="section" class="px-4 sm:px-5 py-4 flex flex-col gap-4">
       <h2 class="text-sm font-semibold text-surface-100">Preferences</h2>

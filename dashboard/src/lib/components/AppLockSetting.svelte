@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The app lock switch on `/settings` (`$lib/appLock.svelte.ts`): device-local, so it works
-  // offline, off by default, and flipping it takes the PIN (asked inline under the switch) so a
+  // The app lock switch on `/setup`, beside the passkeys and the PIN (`$lib/appLock.svelte.ts`):
+  // device-local, off by default, and flipping it takes the PIN (asked inline under the switch) so a
   // borrowed unlocked app cannot switch the lock off.
   import { appLock, GRACE_MS } from "#lib/appLock.svelte.js";
   import { handleUnlockFailure } from "#lib/appLockFailure.js";

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // `/setup`: first-passkey bootstrap and device/PIN/session management. WebAuthn registration and
+  // `/setup`: first-passkey bootstrap and device/PIN/app-lock/session management. WebAuthn registration and
   // PIN set call `/api/auth/*` through `netJson`; deleting a passkey or revoking a session are the
   // `deleteCredential`/`revokeSession` actions in `+page.server.ts` (which also explains the gating).
   import { jsonInit } from "#lib/http.js";
@@ -13,6 +13,7 @@
   import Badge from "#lib/components/Badge.svelte";
   import Card from "#lib/components/Card.svelte";
   import Field from "#lib/components/Field.svelte";
+  import AppLockSetting from "#lib/components/AppLockSetting.svelte";
   import { toastFormResult, toasts } from "#lib/toast.svelte.js";
   import { fmtDateTime } from "#lib/format.js";
   import type { PageData, ActionData } from "./$types";
@@ -145,6 +146,8 @@
     </Card>
 
     {#if !data.bootstrapping}
+      <AppLockSetting />
+
       <Card as="section" class="px-4 sm:px-5 py-4 flex flex-col gap-3">
         <h2 class="text-sm font-semibold text-surface-100">Active sessions</h2>
         {#if data.sessions.length === 0}

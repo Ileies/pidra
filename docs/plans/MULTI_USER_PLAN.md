@@ -138,7 +138,6 @@ Legend: P = add `user_id` NOT NULL, S = shared-capable (nullable `user_id`), G =
 | `pipeline_runs` | S | user_id nullable (platform runs). Unique running (user_id, run_date) is the lock. |
 | `pipeline_run_steps` | P | Denormalize user_id for RLS. |
 | `notification_reads` | P, R | PK (user_id, notification_key). |
-| `jev_decisions` | P | Adapter is unused today. Add user_id before it is ever used. |
 
 Also:
 

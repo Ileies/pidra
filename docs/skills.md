@@ -15,17 +15,15 @@ No `critical` skill exists yet.
 
 ## Registry
 
-The skills themselves are the files in `skills/`, registered in `src/skills/loader.ts`; each declares its own risk level. Only `send_email` and `propose_prompt_version` are `high`. Every skill is on at least one assistant surface. `INTERACTIVE_SKILLS` in `src/ai/surfaces.ts` (`send_email`, `create_file`) are on every surface except `questions`, whose turns run unattended on untrusted mail text. `EVERYWHERE_SKILLS` (context, report and web reads, notes list and write, all calendar, to-do and question skills) is on all of them; a page adds its own skills on top. `update_calendar_event` is therefore available to the chat, which finds the event id with `list_calendar_events` first.
+The skills themselves are the files in `skills/`, registered in `src/skills/loader.ts`; each declares its own risk level. Only `propose_prompt_version` is `high`. Every skill is on at least one assistant surface. `INTERACTIVE_SKILLS` in `src/ai/surfaces.ts` (`create_file`) are on every surface except `questions`, whose turns run unattended on untrusted mail text. `EVERYWHERE_SKILLS` (context, report and web reads, notes list and write, all calendar, to-do and question skills) is on all of them; a page adds its own skills on top. `update_calendar_event` is therefore available to the chat, which finds the event id with `list_calendar_events` first.
 
 ## Default state
 
-A skill is on until the owner switches it off on `/skills`. The outbound `send_email` skill sets `default_enabled: false` and ships off. The owner turns it on from `/skills`; each call then waits for manual confirmation because its risk level is high.
-
-The state lives in two tables, resolved in `src/skills/overrides.ts`: a skill that is on by default is enabled unless it has a `disabled_skills` row; a skill that is off by default is enabled only if it has an `enabled_skills` row. `EffectiveSkill` reports `default_enabled` next to `enabled`. The dashboard's offline fallback catalog (`dashboard/src/routes/skills/catalog.ts`) marks `send_email` `enabled: false` to match.
+Every skill is on until the owner switches it off on `/skills`; there is no off-by-default skill. The state lives in one table, resolved in `src/skills/overrides.ts`: a `disabled_skills` row means off, no row means on. `EffectiveSkill` carries `enabled` only. The `enabled_skills` table (the opt-in switches of the removed `send_email` skill) still exists in the database but nothing reads or writes it (`docs/todo/later.md`).
 
 ## Parameters
 
-A skill takes optional parameters with defaults that keep the old call working, so the model can steer a call (a time window, a result limit, attendees, reminders, a search freshness) without the plain call changing. The shared parsers for Google calls (`intParam`, `boolParam`, `emailList`, `sendUpdatesParam`, `assertExpectedTitle`, `reminderOverrides`, `eventTime`) live in `src/skills/params.ts`; `send_email` uses `src/skills/mail-options.ts` for mail options and `src/skills/mail-policy.ts` for sender lookup and the recipient check. Its optional `account` selects a configured sender or alias; without it, the skill uses the system account and checks every destination (to, cc, bcc, reply-to) against `ALLOWED_EMAIL_RECIPIENTS`, which is empty by default.
+A skill takes optional parameters with defaults that keep the old call working, so the model can steer a call (a time window, a result limit, attendees, reminders, a search freshness) without the plain call changing. The shared parsers for Google calls (`intParam`, `boolParam`, `emailList`, `sendUpdatesParam`, `assertExpectedTitle`, `reminderOverrides`, `eventTime`) live in `src/skills/params.ts`.
 
 - `list_calendar_events` defaults to today plus 14 days; `add_calendar_event` defaults to a 60-minute event when `end` is omitted; `update_calendar_event` given a new start alone keeps the event's length.
 - `send_updates` defaults to none, so adding or changing `attendees` does not mail guests unless asked.
@@ -39,7 +37,7 @@ All skill calls (REST bridge, pipeline, chat, quick actions) go through `execute
 
 1. the `skill_executions` audit row;
 2. the enabled check (a skill disabled on `/skills` is rejected);
-3. the owner-only gate: `OWNER_ONLY_SKILLS` (`src/skills/loader.ts`) are the skills that act through credentials held in the process environment (the five calendar skills, the five to-do skills, `send_email`); any account but the owner (`isOwnerAccount`) gets a logged `rejected` outcome, whatever the surface or risk level;
+3. the owner-only gate: `OWNER_ONLY_SKILLS` (`src/skills/loader.ts`) are the skills that act through credentials held in the process environment (the five calendar skills, the five to-do skills); any account but the owner (`isOwnerAccount`) gets a logged `rejected` outcome, whatever the surface or risk level;
 4. the surface policy, when the caller supplies a surface (see `docs/architecture-rules.md`, "The assistant's capabilities are per page"); a rejection is logged, not swallowed;
 5. the risk gating above.
 

@@ -18,7 +18,7 @@ Each table has one writer module; don't add a second writer. Tables described be
 
 ## Shared configs - don't duplicate
 
-- **Email accounts:** the `email_accounts` table, managed from `/settings/email-accounts` and loaded by the async `loadEmailAccounts()` in `src/config/email-accounts.ts`. Both the pipeline and the Context Builder use it; never create a separate email config in `context-builder/`.
+- **Email accounts:** the `email_accounts` table (IMAP only; the app sends no mail), managed from `/settings/email-accounts` and loaded by the async `loadEmailAccounts()` in `src/config/email-accounts.ts`. The physical columns `smtp_host`, `smtp_port`, `smtp_secure` and `aliases` still exist but are no longer declared or read (drop is open work in `docs/todo/later.md`). Both the pipeline and the Context Builder use it; never create a separate email config in `context-builder/`.
   - `password` is AES-256-GCM ciphertext (`src/config/crypto.ts`), keyed by `CONFIG_ENCRYPTION_KEY`, a per-machine secret in `.env` and never in the table.
   - The dashboard writer (`dashboard/src/lib/server/emailAccounts.ts`) is write-only for passwords: a saved one is never read back or shown, only replaced.
 - **Newsletter sources:** `newsletter_sender_rules` and `rss_feeds`, managed from `/settings/newsletters` and loaded by `src/config/newsletter-sources.ts` and `src/config/rss-feeds.ts`. The pipeline reads the current rows at the start of each run. `rss_feeds.last_error` and its timestamp show the latest fetch failure; a successful fetch clears it.
@@ -81,7 +81,7 @@ Production has the tenant layout since 2026-12-03: `migrations/0001` to `0004` a
 - `chat_conversations` / `chat_messages`: the assistant's transcripts, with the page context each turn was taken on and the provenance trail for every change it made.
 - `skill_executions`: audit log for every skill call (bridge, pipeline, chat, quick actions), including rejections.
 - `disabled_skills`: skills switched off from `/skills`.
-- `enabled_skills`: skills the owner switched on from `/skills` that are off by default (`default_enabled: false`, currently `send_email`); a missing row means off.
+- `enabled_skills`: unused. It held the opt-in switches of the removed `send_email` skill; the table still exists in the database and the tenancy catalog but nothing reads it (`enabledSkills` in `src/db/schema/config.ts` is marked "Unused"). Dropping it is open work in `docs/todo/later.md`.
 - `prompt_versions`: versioned prompts, one active per section at a time.
 - `user_settings`: one row (`id = 1`) of owner preferences: `ui_language` and `content_language` as two-letter codes, `CHECK`-constrained so free text is impossible. Read through `src/settings/store.ts`, which resolves each code against `src/config/languages.ts` and falls back to the default for a missing row or a retired code.
 - `feedback_events`: explicit +/- ratings and implicit behavioral signals per extraction.

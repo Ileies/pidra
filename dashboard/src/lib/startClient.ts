@@ -25,5 +25,6 @@ export function startClient(loggedIn: boolean): void {
     sessionStarted = true;
     offline.start();
     assistant.restore();
+    void push.autoSubscribe();
   }
 }

@@ -103,7 +103,7 @@
     <Card as="section" class="px-4 sm:px-5 py-4 flex items-center justify-between gap-4">
       <div class="flex min-w-0 flex-col gap-1">
         <h2 id="notifications-heading" class="text-sm font-semibold text-surface-100">Notifications</h2>
-        <p class="text-xs text-surface-400">Push a notification to this device when the morning briefing is ready.</p>
+        <p class="text-xs text-surface-400">The app asks for notifications automatically when it starts, especially after you log in.</p>
       </div>
       <NotifyButton variant="row" labelledby="notifications-heading" />
     </Card>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // `/settings/email-accounts` (online-only): card list of live IMAP/SMTP accounts; one Sheet serves
+  // `/settings/email-accounts` (online-only): card list of live IMAP accounts; one Sheet serves
   // add and edit, delete sits at the bottom of the sheet. Actions `create`/`update`/`delete` are in
   // `+page.server.ts`.
   import { enhance } from "$app/forms";
@@ -57,9 +57,7 @@
   function details(a: EmailAccountRow): [string, string][] {
     const rows: [string, string][] = [];
     if (a.folder !== "INBOX") rows.push(["Folder", a.folder]);
-    if (a.aliases?.length) rows.push(["Aliases", a.aliases.join(", ")]);
     if (a.ignore?.length) rows.push(["Ignores", a.ignore.join(", ")]);
-    if (a.smtpHost) rows.push(["SMTP", `${a.smtpHost}${a.smtpPort ? `:${a.smtpPort}` : ""}${a.smtpSecure ? " (TLS)" : ""}`]);
     return rows;
   }
 
@@ -85,21 +83,8 @@
 
     <fieldset class="flex flex-col gap-3 border-0 p-0 m-0 min-w-0">
       <legend class="mb-3 p-0 text-xs font-semibold uppercase tracking-wide text-surface-400">Mail handling</legend>
-      <Field name="aliases" label="Aliases" mono hint="Comma-separated." value={a?.aliases?.join(", ") ?? ""} placeholder="admin@example.com, you@example.com" {...CODE} />
       <Field name="ignore" label="Ignored senders" mono hint="Comma-separated." value={a?.ignore?.join(", ") ?? ""} placeholder="newsletter@example.com" {...CODE} />
       <Field name="customInstructions" label="Custom instructions" as="textarea" rows="3" value={a?.customInstructions ?? ""} placeholder="How extraction should treat mail from this account" />
-    </fieldset>
-
-    <fieldset class="flex flex-col gap-3 border-0 p-0 m-0 min-w-0">
-      <legend class="mb-3 p-0 text-xs font-semibold uppercase tracking-wide text-surface-400">Sending (SMTP)</legend>
-      <Field name="smtpHost" label="SMTP host override" mono value={a?.smtpHost ?? ""} placeholder="Derived from the IMAP host when empty" {...CODE} />
-      <div class="flex items-end gap-4">
-        <Field name="smtpPort" label="SMTP port" mono class="flex-1" type="number" inputmode="numeric" min="1" max="65535" value={a?.smtpPort ?? ""} placeholder="587" />
-        <label class="tap-check text-sm text-surface-200 pb-0.5">
-          <input type="checkbox" name="smtpSecure" checked={a?.smtpSecure ?? false} class="h-5 w-5 shrink-0 accent-primary-500" />
-          TLS
-        </label>
-      </div>
     </fieldset>
   </div>
 {/snippet}
@@ -117,7 +102,7 @@
       ><Plus class="h-4 w-4" aria-hidden="true" />Add account</button>
     </div>
     <p class="text-xs text-surface-400 max-w-prose">
-      IMAP/SMTP accounts the daily pipeline and the Context Builder read from. A saved password is
+      IMAP accounts the daily pipeline and the Context Builder read from. A saved password is
       never shown again.
     </p>
   </div>

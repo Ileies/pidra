@@ -35,7 +35,7 @@ function decrypt(stored: string): string {
 
 const account = (over: Partial<Parameters<typeof accounts.createEmailAccount>[1]> = {}) => ({
   label: "Work", host: "imap.example.test", user: "user@example.test", password: "hunter2-secret", folder: "", isNewsAccount: false,
-  customInstructions: null, aliases: [], ignore: [], smtpHost: null, smtpPort: null, smtpSecure: false, ...over,
+  customInstructions: null, ignore: [], ...over,
 });
 const stored = async () => (await database.sql`select * from email_accounts order by created_at`) as Record<string, any>[];
 const form = (fields: Record<string, string>) => { const data = new FormData(); for (const [k, v] of Object.entries(fields)) data.set(k, v); return makeEvent({ body: data, session: { id: "s" } }) as any; };
@@ -68,15 +68,15 @@ describe("email accounts", () => {
   });
 
   test("the list and the load never carry the password, and the other fields are cleaned up", async () => {
-    await accounts.createEmailAccount(owner, account({ label: " Work ", user: " me@example.test ", folder: "  ", customInstructions: "   ", aliases: [" a@example.test ", "", "b@example.test"], ignore: [" "], smtpHost: " ", smtpPort: 465, smtpSecure: true }));
+    await accounts.createEmailAccount(owner, account({ label: " Work ", user: " me@example.test ", folder: "  ", customInstructions: "   ", ignore: [" ", " a@example.test ", ""] }));
     const [row] = await accounts.listEmailAccounts(owner);
-    expect(row).toMatchObject({ label: "Work", user: "me@example.test", folder: "INBOX", customInstructions: null, aliases: ["a@example.test", "b@example.test"], ignore: [], smtpHost: null, smtpPort: 465, smtpSecure: true });
+    expect(row).toMatchObject({ label: "Work", user: "me@example.test", folder: "INBOX", customInstructions: null, ignore: ["a@example.test"] });
     expect(Object.keys(row!)).not.toContain("password");
     expect(JSON.stringify(row)).not.toContain("hunter2");
   });
 
-  test("a label, host, user and password are required, and the SMTP port must be a real port", async () => {
-    for (const bad of [{ label: " " }, { host: "" }, { user: "  " }, { password: "   " }, { smtpPort: 0 }, { smtpPort: 65536 }, { smtpPort: 25.5 }, { smtpPort: NaN }]) {
+  test("a label, host, user and password are required", async () => {
+    for (const bad of [{ label: " " }, { host: "" }, { user: "  " }, { password: "   " }]) {
       expect(await rejects(() => accounts.createEmailAccount(owner, account(bad)))).toBeInstanceOf(accounts.EmailAccountError);
     }
     expect(await stored()).toEqual([]);
@@ -113,10 +113,10 @@ describe("email accounts", () => {
   });
 
   test("the form actions turn the fields into an account and report a validation problem as a 400", async () => {
-    const fields = { label: "Private", host: "imap.example.test", user: "me@example.test", password: "pw-123", isNewsAccount: "on", aliases: "a@example.test, b@example.test,", ignore: "", smtpPort: "587" };
+    const fields = { label: "Private", host: "imap.example.test", user: "me@example.test", password: "pw-123", isNewsAccount: "on", ignore: "a@example.test, b@example.test," };
     expect(await accountPage.actions.create(form(fields))).toEqual({ ok: true, message: "Account added." });
     const [row] = await accounts.listEmailAccounts(owner);
-    expect(row).toMatchObject({ isNewsAccount: true, aliases: ["a@example.test", "b@example.test"], smtpPort: 587, smtpSecure: false });
+    expect(row).toMatchObject({ isNewsAccount: true, ignore: ["a@example.test", "b@example.test"] });
 
     expect(await accountPage.actions.create(form({ ...fields, password: "" }))).toMatchObject({ status: 400, data: { error: "A password is required." } });
     expect(await accountPage.actions.update(form({ ...fields, id: "" }))).toMatchObject({ status: 400, data: { error: "Missing account id" } });

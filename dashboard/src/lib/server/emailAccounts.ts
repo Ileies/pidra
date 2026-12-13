@@ -30,11 +30,7 @@ export interface EmailAccountRow {
   folder: string;
   isNewsAccount: boolean;
   customInstructions: string | null;
-  aliases: string[] | null;
   ignore: string[] | null;
-  smtpHost: string | null;
-  smtpPort: number | null;
-  smtpSecure: boolean | null;
   createdAt: string | null;
   updatedAt: string | null;
 }
@@ -48,11 +44,7 @@ export interface EmailAccountInput {
   folder: string;
   isNewsAccount: boolean;
   customInstructions: string | null;
-  aliases: string[];
   ignore: string[];
-  smtpHost: string | null;
-  smtpPort: number | null;
-  smtpSecure: boolean;
 }
 
 function normalise(input: Partial<EmailAccountInput>): Omit<EmailAccountInput, "password"> {
@@ -63,11 +55,6 @@ function normalise(input: Partial<EmailAccountInput>): Omit<EmailAccountInput, "
   if (!host) throw new EmailAccountError("A host is required.");
   if (!user) throw new EmailAccountError("A user is required.");
 
-  const smtpPort = input.smtpPort ?? null;
-  if (smtpPort !== null && (!Number.isInteger(smtpPort) || smtpPort < 1 || smtpPort > 65535)) {
-    throw new EmailAccountError("SMTP port must be an integer between 1 and 65535.");
-  }
-
   return {
     label,
     host,
@@ -75,11 +62,7 @@ function normalise(input: Partial<EmailAccountInput>): Omit<EmailAccountInput, "
     folder: (input.folder ?? "").trim() || "INBOX",
     isNewsAccount: !!input.isNewsAccount,
     customInstructions: (input.customInstructions ?? "").trim() || null,
-    aliases: (input.aliases ?? []).map((a) => a.trim()).filter(Boolean),
     ignore: (input.ignore ?? []).map((a) => a.trim()).filter(Boolean),
-    smtpHost: (input.smtpHost ?? "").trim() || null,
-    smtpPort,
-    smtpSecure: !!input.smtpSecure,
   };
 }
 
@@ -87,8 +70,7 @@ export async function listEmailAccounts(user: TenantId): Promise<EmailAccountRow
   return userQuery(user)<EmailAccountRow>`
     SELECT id, label, host, account_user AS "user", folder,
            is_news_account AS "isNewsAccount", custom_instructions AS "customInstructions",
-           aliases, ignore, smtp_host AS "smtpHost", smtp_port AS "smtpPort", smtp_secure AS "smtpSecure",
-           created_at AS "createdAt", updated_at AS "updatedAt"
+           ignore, created_at AS "createdAt", updated_at AS "updatedAt"
     FROM public.email_accounts WHERE user_id = ${user} ORDER BY created_at ASC`;
 }
 
@@ -100,11 +82,10 @@ export async function createEmailAccount(user: TenantId, input: EmailAccountInpu
   const [row] = await userQuery(user)<{ id: string }>`
     INSERT INTO public.email_accounts
       (user_id, label, host, account_user, password, folder, is_news_account, custom_instructions,
-       aliases, ignore, smtp_host, smtp_port, smtp_secure)
+       ignore)
     VALUES
       (${user}, ${n.label}, ${n.host}, ${n.user}, ${encryptSecret(password)}, ${n.folder}, ${n.isNewsAccount},
-       ${n.customInstructions}, ${n.aliases}::jsonb, ${n.ignore}::jsonb,
-       ${n.smtpHost}, ${n.smtpPort}, ${n.smtpSecure})
+       ${n.customInstructions}, ${n.ignore}::jsonb)
     RETURNING id`.catch(duplicateMailbox);
   return { id: row.id };
 }
@@ -118,8 +99,7 @@ export async function updateEmailAccount(user: TenantId, id: string, input: Emai
     UPDATE public.email_accounts SET
       label = ${n.label}, host = ${n.host}, account_user = ${n.user}, folder = ${n.folder},
       is_news_account = ${n.isNewsAccount}, custom_instructions = ${n.customInstructions},
-      aliases = ${n.aliases}::jsonb, ignore = ${n.ignore}::jsonb,
-      smtp_host = ${n.smtpHost}, smtp_port = ${n.smtpPort}, smtp_secure = ${n.smtpSecure},
+      ignore = ${n.ignore}::jsonb,
       updated_at = now(),
       password = coalesce(${password ? encryptSecret(password) : null}, password)
     WHERE user_id = ${user} AND id = ${id}

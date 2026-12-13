@@ -24,7 +24,7 @@ export const ONLINE_ONLY: Readonly<Record<string, { label: string; reason: strin
   "/[date]/triage": { label: "Triage", reason: "Triage is a live query against the pipeline's own tables." },
   "/settings/email-accounts": {
     label: "Email accounts",
-    reason: "Managing IMAP/SMTP credentials needs a live connection, and offline is never the right place to queue a password change.",
+    reason: "Managing IMAP credentials needs a live connection, and offline is never the right place to queue a password change.",
   },
   "/settings/newsletters": {
     label: "Newsletter sources",

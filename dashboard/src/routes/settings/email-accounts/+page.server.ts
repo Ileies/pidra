@@ -29,17 +29,10 @@ function readInput(data: FormData): EmailAccountInput {
     folder: String(data.get("folder") ?? ""),
     isNewsAccount: data.get("isNewsAccount") === "on",
     customInstructions: String(data.get("customInstructions") ?? ""),
-    aliases: String(data.get("aliases") ?? "")
-      .split(",")
-      .map((a) => a.trim())
-      .filter(Boolean),
     ignore: String(data.get("ignore") ?? "")
       .split(",")
       .map((a) => a.trim())
       .filter(Boolean),
-    smtpHost: String(data.get("smtpHost") ?? ""),
-    smtpPort: data.get("smtpPort") ? Number(data.get("smtpPort")) : null,
-    smtpSecure: data.get("smtpSecure") === "on",
   };
 }
 

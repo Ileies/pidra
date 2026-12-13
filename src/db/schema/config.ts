@@ -27,14 +27,14 @@ export const disabledSkills = pgTable("disabled_skills", {
   disabledAt: timestamptz("disabled_at").default(sql`now()`),
 }, (t) => [index("disabled_skills_user_id_idx").on(t.userId), primaryKey({ name: "disabled_skills_pkey", columns: [t.userId, t.skillName] })]);
 
-/** The counterpart for skills that are off by default (`default_enabled: false`): a row means switched on. */
+/** Unused: opt-in switches of the removed `send_email` skill. Kept only because the tenancy catalog and migrations still list the table; drop it with a migration. */
 export const enabledSkills = pgTable("enabled_skills", {
   userId: ownerId(),
   skillName: text("skill_name").notNull(),
   enabledAt: timestamptz("enabled_at").default(sql`now()`),
 }, (t) => [index("enabled_skills_user_id_idx").on(t.userId), primaryKey({ name: "enabled_skills_pkey", columns: [t.userId, t.skillName] })]);
 
-export const skillExecutions = pgTable("skill_executions", {
+export const skillExecutions =pgTable("skill_executions", {
   userId: ownerId(),
   id: pk(),
   runDate: dateStr("run_date"),
@@ -60,7 +60,7 @@ export const userSettings = pgTable("user_settings", {
   check("user_settings_content_language_code", sql`${t.contentLanguage} ~ '^[a-z]{2}$'`),
 ]);
 
-/** IMAP/SMTP accounts, edited on /settings/email-accounts. `password` is AES-256-GCM ciphertext (`src/config/crypto.ts`). */
+/** IMAP accounts, edited on /settings/email-accounts. `password` is AES-256-GCM ciphertext (`src/config/crypto.ts`). */
 export const emailAccounts = pgTable("email_accounts", {
   userId: ownerId(),
   id: pk(),
@@ -72,12 +72,7 @@ export const emailAccounts = pgTable("email_accounts", {
   folder: text("folder").notNull().default("INBOX"),
   isNewsAccount: boolean("is_news_account").notNull().default(false),
   customInstructions: text("custom_instructions"),
-  aliases: jsonb("aliases").$type<string[]>(),
   ignore: jsonb("ignore").$type<string[]>(),
-  // Optional SMTP overrides - derived from host when omitted, see smtpHost() in email-accounts.ts.
-  smtpHost: text("smtp_host"),
-  smtpPort: integer("smtp_port"),
-  smtpSecure: boolean("smtp_secure"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [

@@ -12,17 +12,7 @@ export interface EmailAccount {
   folder: string;
   isNewsAccount: boolean;
   customInstructions: string | null;
-  aliases?: string[];
   ignore?: string[];
-  // Optional SMTP overrides - derived from host when omitted
-  smtp_host?: string;
-  smtp_port?: number;
-  smtp_secure?: boolean;
-}
-
-export function smtpHost(account: EmailAccount): string {
-  if (account.smtp_host) return account.smtp_host;
-  return account.host.replace(/^imap\./, "smtp.");
 }
 
 function toAccount(row: typeof emailAccounts.$inferSelect, password: string): EmailAccount {
@@ -34,11 +24,7 @@ function toAccount(row: typeof emailAccounts.$inferSelect, password: string): Em
     folder: row.folder,
     isNewsAccount: row.isNewsAccount,
     customInstructions: row.customInstructions,
-    aliases: row.aliases ?? undefined,
     ignore: row.ignore ?? undefined,
-    smtp_host: row.smtpHost ?? undefined,
-    smtp_port: row.smtpPort ?? undefined,
-    smtp_secure: row.smtpSecure ?? undefined,
   };
 }
 

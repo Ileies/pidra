@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
 /**
  * AES-256-GCM at-rest encryption for the one secret this project stores in Postgres rather than
- * a gitignored file or `.env`: IMAP/SMTP account passwords (`email_accounts.password`). The key
+ * a gitignored file or `.env`: IMAP account passwords (`email_accounts.password`). The key
  * is per-machine, in `.env` as `CONFIG_ENCRYPTION_KEY`, never in the database itself - the same
  * split as `AUTH_SETUP_TOKEN` and the VAPID keys. Generate with `openssl rand -hex 32`.
  *

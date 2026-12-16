@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { userQuery } from "#lib/server/postgres.js";
@@ -6,8 +6,9 @@ import { DATA_DIR } from "$app/env/private";
 import type { TenantId } from "$pipeline/db/tenant-id";
 import { isOwnerAccount } from "$pipeline/db/owner";
 
-// Dashboard runs with cwd = dashboard/ - the actual tool lives one level up.
-const PROJECT_ROOT = resolve(process.cwd(), "..");
+// The repo root. `vite dev` runs with cwd = dashboard/ (the tool lives one level up), but a build
+// started from the root has cwd = the root, so only step up when the cwd really is dashboard/.
+const PROJECT_ROOT = basename(process.cwd()) === "dashboard" ? resolve(process.cwd(), "..") : process.cwd();
 // Same directory the root's Context Builder writes (src/config/data-dir.ts): the owner's files sit
 // in it, every other account's in `accounts/<id>` beneath it.
 const CONTEXT_BUILDER_DIR = resolve(PROJECT_ROOT, DATA_DIR, "context-builder");

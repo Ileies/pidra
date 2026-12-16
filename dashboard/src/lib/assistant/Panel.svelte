@@ -130,6 +130,15 @@
             </div>
           {/if}
 
+          <!-- Tool calls come first: the reply text is written after them. -->
+          {#if message.toolCalls.length > 0}
+            <div class="flex flex-col gap-1.5 w-full">
+              {#each message.toolCalls as call, callIndex (`${message.id}-${callIndex}`)}
+                <ToolChip {call} />
+              {/each}
+            </div>
+          {/if}
+
           <article
             class="group/msg relative rounded-2xl px-3 py-2 text-sm break-words border min-w-0
               {mine
@@ -162,14 +171,6 @@
               </div>
             {/if}
           </article>
-
-          {#if message.toolCalls.length > 0}
-            <div class="flex flex-col gap-1.5 w-full">
-              {#each message.toolCalls as call, callIndex (`${message.id}-${callIndex}`)}
-                <ToolChip {call} />
-              {/each}
-            </div>
-          {/if}
         </div>
       </div>
     {/each}

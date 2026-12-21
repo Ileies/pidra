@@ -95,9 +95,13 @@ export async function lookupMailProvider(input: string): Promise<MailProviderMat
       throw new MailLookupError(`${parsed.domain} does not receive mail. Check the address for typos.`);
     }
     if ("exchanges" in mx) {
-      mailHost = registrableDomain(mx.exchanges[0]);
       provider = providerForMx(all, mx.exchanges);
-      matchedBy = "mx";
+      // An MX host no config claims is not evidence of where the mailbox lives: forwarders and
+      // spam filters sit there too, and the default text would send the user to a host with no IMAP.
+      if (provider) {
+        mailHost = registrableDomain(mx.exchanges[0]);
+        matchedBy = "mx";
+      }
     }
   }
   if (!provider) {
@@ -105,6 +109,7 @@ export async function lookupMailProvider(input: string): Promise<MailProviderMat
     matchedBy = "default";
   }
 
+  // `{provider}` is the MX host only for a config matched through it, otherwise the address's own domain.
   const markdown = fillInstructions(provider.instructions, { domain: parsed.domain, provider: mailHost });
   return {
     address: parsed.address,

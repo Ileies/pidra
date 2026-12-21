@@ -60,7 +60,11 @@ export const userSettings = pgTable("user_settings", {
   check("user_settings_content_language_code", sql`${t.contentLanguage} ~ '^[a-z]{2}$'`),
 ]);
 
-/** IMAP accounts, edited on /settings/email-accounts. `password` is AES-256-GCM ciphertext (`src/config/crypto.ts`). */
+/**
+ * IMAP accounts, edited on /settings/email-accounts. A row signs in with a password (`auth_kind` password) or
+ * with a provider-issued OAuth2 refresh token (google | microsoft); the check below keeps exactly one of the two
+ * secrets, both AES-256-GCM ciphertext (`src/config/crypto.ts`). `oauth_error` is the provider's error code once the grant died.
+ */
 export const emailAccounts = pgTable("email_accounts", {
   userId: ownerId(),
   id: pk(),
@@ -68,7 +72,11 @@ export const emailAccounts = pgTable("email_accounts", {
   host: text("host").notNull(),
   // Column name avoids the reserved word `user`; the TS field stays `user` to match `EmailAccount`.
   user: text("account_user").notNull(),
-  password: text("password").notNull(),
+  password: text("password"),
+  authKind: text("auth_kind").notNull().default("password"),
+  oauthRefreshToken: text("oauth_refresh_token"),
+  oauthError: text("oauth_error"),
+  oauthErrorAt: timestamptz("oauth_error_at"),
   folder: text("folder").notNull().default("INBOX"),
   isNewsAccount: boolean("is_news_account").notNull().default(false),
   customInstructions: text("custom_instructions"),
@@ -79,6 +87,11 @@ export const emailAccounts = pgTable("email_accounts", {
   index("email_accounts_user_id_idx").on(t.userId),
   unique("email_accounts_owner_id_uq").on(t.userId, t.id),
   unique("email_accounts_owner_key").on(t.userId, t.host, t.user),
+  check("email_accounts_auth_kind_ck", sql`${t.authKind} IN ('password', 'google', 'microsoft')`),
+  check("email_accounts_credential_ck", sql`(${t.authKind} = 'password' AND ${t.password} IS NOT NULL AND ${t.oauthRefreshToken} IS NULL)
+    OR (${t.authKind} <> 'password' AND ${t.password} IS NULL AND ${t.oauthRefreshToken} IS NOT NULL)`),
+  check("email_accounts_oauth_error_ck", sql`(${t.oauthError} IS NULL AND ${t.oauthErrorAt} IS NULL)
+    OR (${t.authKind} <> 'password' AND ${t.oauthError} ~ '^[a-z_]{1,64}$' AND ${t.oauthErrorAt} IS NOT NULL)`),
 ]);
 
 /** Timestamp of the last successful snapshot of an exact owned mailbox, not a pipeline timestamp. */

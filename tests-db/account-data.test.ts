@@ -66,6 +66,24 @@ describe("export", () => {
     }
   });
 
+  test("an OAuth mailbox is exported without its refresh token", async () => {
+    const mine = await newUser("export-oauth@example.test");
+    await su`insert into email_accounts (user_id, label, host, account_user, password, auth_kind, oauth_refresh_token)
+      values (${mine}, 'Gmail', 'imap.gmail.com', 'jane@gmail.test', null, 'google', 'ciphertext-refresh-secret')`;
+    const dir = mkdtempSync(join(tmpdir(), "pidra-export-"));
+    try {
+      const manifest = await exportAccount(mine, "export-oauth@example.test", join(dir, "out"));
+      expect(manifest.omittedColumns.email_accounts).toEqual(expect.arrayContaining(["password", "oauth_refresh_token"]));
+      const raw = readFileSync(join(dir, "out", "email_accounts.jsonl"), "utf8");
+      expect(raw).not.toContain("ciphertext-refresh-secret");
+      const mailbox = JSON.parse(raw.trim());
+      expect(mailbox).toMatchObject({ host: "imap.gmail.com", auth_kind: "google" });
+      expect("oauth_refresh_token" in mailbox).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("an account with no data exports an empty manifest", async () => {
     const empty = await newUser("export-empty@example.test");
     const dir = mkdtempSync(join(tmpdir(), "pidra-export-"));

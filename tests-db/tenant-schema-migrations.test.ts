@@ -73,6 +73,25 @@ test("after the final migration every account table forces owner-scoped RLS with
   });
 });
 
+test("0016 leaves every existing mailbox a password mailbox and makes the credential checks bite afterwards", async () => {
+  await usingFixture(async (db) => {
+    await db.unsafe(fixtureRows);
+    const before = await db`SELECT id, password FROM email_accounts ORDER BY id`;
+    expect(before.length).toBeGreaterThan(0);
+    await prepare(db);
+    await runMigrations(db, schema, { ...approvedStage(schema.length), sessionRoles: await makeFixtureSessionRoles(db) });
+
+    const after = await db`SELECT id, password, auth_kind, oauth_refresh_token, oauth_error FROM email_accounts ORDER BY id`;
+    expect(after.map((r: any) => [r.id, r.password])).toEqual(before.map((r: any) => [r.id, r.password]));
+    for (const r of after) expect([r.auth_kind, r.oauth_refresh_token, r.oauth_error]).toEqual(["password", null, null]);
+
+    const [{ attnotnull }] = await db`SELECT attnotnull FROM pg_attribute WHERE attrelid = 'public.email_accounts'::regclass AND attname = 'password'`;
+    expect(attnotnull).toBe(false);
+    const constraints = await db`SELECT conname FROM pg_constraint WHERE conrelid = 'public.email_accounts'::regclass AND contype = 'c' ORDER BY conname`;
+    expect(constraints.map((c: { conname: string }) => c.conname)).toEqual(["email_accounts_auth_kind_ck", "email_accounts_credential_ck", "email_accounts_oauth_error_ck"]);
+  });
+});
+
 test("no auto-owner: missing identity, unverified owner or multiple accounts cannot claim history", async () => {
   await usingFixture(async (db) => {
     await db`INSERT INTO daily_reports (report_date,full_report) VALUES ('2020-01-02','private fixture')`;

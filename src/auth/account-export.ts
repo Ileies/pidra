@@ -19,7 +19,7 @@ export const OMITTED_TABLES: Record<string, string> = {
   report_audio: "spoken audio, regenerated from the report text",
 };
 /** Columns removed from tables that are otherwise exported. */
-export const OMITTED_COLUMNS: Record<string, readonly string[]> = { email_accounts: ["password"] };
+export const OMITTED_COLUMNS: Record<string, readonly string[]> = { email_accounts: ["password", "oauth_refresh_token"] };
 
 const IDENTIFIER = /^[a-z][a-z0-9_]*$/;
 

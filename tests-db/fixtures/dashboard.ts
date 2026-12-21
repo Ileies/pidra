@@ -12,6 +12,11 @@ const privateEnv: Record<string, string | undefined> = {
   PIDRA_BRIDGE_SECRET: "dashboard-test-bridge-secret-0123456789abcdef0123",
   CONFIG_ENCRYPTION_KEY: "ab".repeat(32),
   DATA_DIR: "data",
+  // Declared in dashboard/src/env.ts, so always present (unset) in the real module; a stub without the names fails the import.
+  MAIL_GOOGLE_CLIENT_ID: undefined,
+  MAIL_GOOGLE_CLIENT_SECRET: undefined,
+  MAIL_MICROSOFT_CLIENT_ID: undefined,
+  MAIL_MICROSOFT_CLIENT_SECRET: undefined,
 };
 const appEnv = { building: false, dev: false, version: "test-build" };
 

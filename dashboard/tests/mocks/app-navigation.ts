@@ -11,3 +11,10 @@ export async function invalidate(match: (url: URL) => boolean): Promise<void> {
   const keys = [...MIRROR_STORES, "status"].map((name) => `mirror:${name}`);
   invalidated.push(keys.filter((key) => match(new URL(key))).sort());
 }
+
+/** `replaceState` calls a page made (the one-shot `?oauth=` param is dropped this way), URL strings in order. */
+export const replaced: string[] = [];
+
+export function replaceState(url: string | URL): void {
+  replaced.push(String(url));
+}

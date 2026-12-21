@@ -2,14 +2,20 @@
 name: Gmail / Google Workspace
 domains: [gmail.com, googlemail.com]
 mx: [google.com, googlemail.com]
-access: none
-host: imap.gmail.com
-username: address
+access: oauth
+oauth: google
 ---
-Google only lets programs read mail over IMAP when they sign in with **OAuth2** ("Sign in with
-Google"). PIDRA signs in with a username and password, so it cannot connect to Gmail or to a
-Google Workspace mailbox yet.
+Google does not accept a password for programs that read mail over IMAP, so PIDRA connects with
+**Sign in with Google** instead. You approve it once on Google's own page and PIDRA never sees your
+password.
 
-If you want this mail in your briefing, set up automatic forwarding in Gmail
-(**Settings → See all settings → Forwarding and POP/IMAP**) to a mailbox PIDRA can read, and
-connect that mailbox instead.
+1. Choose **Continue with Google** below and pick the account.
+2. On Google's screen, leave the permission to **read, compose, send and permanently delete all your
+   email** ticked. PIDRA only reads; Google words this one permission broadly. If it is unticked,
+   PIDRA cannot connect.
+3. If Google warns that the app is not verified, choose **Advanced** and continue: PIDRA is not a
+   public Google app.
+
+You can withdraw access any time at **myaccount.google.com/permissions**; the account then shows
+**Reconnect needed** here. A Google Workspace (work or school) account can only be connected if its
+administrator allows third-party apps and has IMAP turned on.

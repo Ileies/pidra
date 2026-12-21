@@ -1,18 +1,23 @@
 /**
- * `email_accounts` reads and writes for `/settings/email-accounts`; the single writer, so the form
- * actions cannot drift from what the pipeline (`src/config/email-accounts.ts`) and the Context
- * Builder read. Online-only (see `lib/offline/onlineOnly.ts`).
+ * `email_accounts` reads and writes for `/settings/email-accounts`; the writer of everything the person
+ * edits, so the form actions cannot drift from what the pipeline (`src/config/email-accounts.ts`) and the
+ * Context Builder read. (The pipeline writes only an OAuth mailbox's token state, `src/config/email-oauth-state.ts`.)
+ * Online-only (see `lib/offline/onlineOnly.ts`).
  *
- * Passwords are write-only by design (owner, 2026-09-28): never read back or rendered, only
- * replaced. The list/get functions never select `password`, and `./crypto.ts` deliberately has no
- * decrypt function.
+ * Secrets are write-only by design (owner, 2026-09-28): a password or OAuth refresh token is never read
+ * back or rendered, only replaced. The list/get functions never select them, and `./crypto.ts`
+ * deliberately has no decrypt function.
  */
 
 import { userQuery } from "#lib/server/postgres.js";
 import type { TenantId } from "$pipeline/db/tenant-id";
+import type { MailOAuthProvider } from "$pipeline/ingest/mail-oauth";
 import { encryptSecret } from "./crypto";
 
 export class EmailAccountError extends Error {}
+
+/** A reconnect signed in as a different mailbox than the one the card is for. */
+export class OAuthIdentityMismatch extends EmailAccountError {}
 
 /** `email_accounts_owner_key` makes (host, login) unique per owner; report it as a form error, not a 500. */
 function duplicateMailbox(err: unknown): never {
@@ -27,6 +32,11 @@ export interface EmailAccountRow {
   label: string;
   host: string;
   user: string;
+  /** `password`, or the OAuth provider the mailbox signed in with. */
+  authKind: "password" | MailOAuthProvider;
+  /** The provider's error code once an OAuth grant stopped working; null while it works. */
+  oauthError: string | null;
+  oauthErrorAt: string | null;
   folder: string;
   isNewsAccount: boolean;
   customInstructions: string | null;
@@ -39,12 +49,18 @@ export interface EmailAccountInput {
   label: string;
   host: string;
   user: string;
-  /** Blank on update keeps the existing password; required on create. */
+  /** Blank on update keeps the existing password; required on create. Ignored for an OAuth mailbox. */
   password: string;
   folder: string;
   isNewsAccount: boolean;
   customInstructions: string | null;
   ignore: string[];
+}
+
+/** What the OAuth callback hands over: the mailbox the provider says signed in, its refresh token and the sheet's own fields. */
+export interface OAuthAccountInput extends Omit<EmailAccountInput, "password"> {
+  provider: MailOAuthProvider;
+  refreshToken: string;
 }
 
 function normalise(input: Partial<EmailAccountInput>): Omit<EmailAccountInput, "password"> {
@@ -69,6 +85,7 @@ function normalise(input: Partial<EmailAccountInput>): Omit<EmailAccountInput, "
 export async function listEmailAccounts(user: TenantId): Promise<EmailAccountRow[]> {
   return userQuery(user)<EmailAccountRow>`
     SELECT id, label, host, account_user AS "user", folder,
+           auth_kind AS "authKind", oauth_error AS "oauthError", oauth_error_at AS "oauthErrorAt",
            is_news_account AS "isNewsAccount", custom_instructions AS "customInstructions",
            ignore, created_at AS "createdAt", updated_at AS "updatedAt"
     FROM public.email_accounts WHERE user_id = ${user} ORDER BY created_at ASC`;
@@ -90,18 +107,57 @@ export async function createEmailAccount(user: TenantId, input: EmailAccountInpu
   return { id: row.id };
 }
 
+/** A mailbox that signed in through the provider's OAuth consent: no password, the refresh token encrypted like one. */
+export async function createOAuthEmailAccount(user: TenantId, input: OAuthAccountInput): Promise<{ id: string }> {
+  const n = normalise(input);
+  if (!input.refreshToken) throw new EmailAccountError("The provider sent no refresh token.");
+
+  const [row] = await userQuery(user)<{ id: string }>`
+    INSERT INTO public.email_accounts
+      (user_id, label, host, account_user, password, auth_kind, oauth_refresh_token, folder, is_news_account,
+       custom_instructions, ignore)
+    VALUES
+      (${user}, ${n.label}, ${n.host}, ${n.user}, NULL, ${input.provider}, ${encryptSecret(input.refreshToken)}, ${n.folder},
+       ${n.isNewsAccount}, ${n.customInstructions}, ${n.ignore}::jsonb)
+    RETURNING id`.catch(duplicateMailbox);
+  return { id: row.id };
+}
+
+/**
+ * Replaces an OAuth mailbox's refresh token after a fresh sign-in and clears its failure. The sign-in must be for the mailbox the
+ * row is about (`address`, compared case-insensitively) and the same provider, so reconnecting can never repoint a card at another mailbox.
+ */
+export async function reconnectOAuthEmailAccount(
+  user: TenantId, id: string, provider: MailOAuthProvider, address: string, refreshToken: string,
+): Promise<void> {
+  if (!refreshToken) throw new EmailAccountError("The provider sent no refresh token.");
+  const [row] = await userQuery(user)<{ id: string }>`
+    UPDATE public.email_accounts SET
+      oauth_refresh_token = ${encryptSecret(refreshToken)}, oauth_error = NULL, oauth_error_at = NULL, updated_at = now()
+    WHERE user_id = ${user} AND id = ${id} AND auth_kind = ${provider} AND lower(account_user) = lower(${address})
+    RETURNING id`;
+  if (row) return;
+  const [exists] = await userQuery(user)<{ id: string }>`SELECT id FROM public.email_accounts WHERE user_id = ${user} AND id = ${id}`;
+  if (!exists) throw new EmailAccountError(`Email account ${id} not found`);
+  throw new OAuthIdentityMismatch("That sign-in was for a different mailbox than this account.");
+}
+
 export async function updateEmailAccount(user: TenantId, id: string, input: EmailAccountInput): Promise<void> {
   const n = normalise(input);
   const password = (input.password ?? "").trim();
 
-  // A blank password keeps the stored one.
+  // A blank password keeps the stored one. An OAuth mailbox keeps its host and login too: they belong to the
+  // token, and only a fresh sign-in (`reconnectOAuthEmailAccount`) may change who it is.
   const [row] = await userQuery(user)`
     UPDATE public.email_accounts SET
-      label = ${n.label}, host = ${n.host}, account_user = ${n.user}, folder = ${n.folder},
+      label = ${n.label},
+      host = CASE WHEN auth_kind = 'password' THEN ${n.host}::text ELSE host END,
+      account_user = CASE WHEN auth_kind = 'password' THEN ${n.user}::text ELSE account_user END,
+      folder = ${n.folder},
       is_news_account = ${n.isNewsAccount}, custom_instructions = ${n.customInstructions},
       ignore = ${n.ignore}::jsonb,
       updated_at = now(),
-      password = coalesce(${password ? encryptSecret(password) : null}, password)
+      password = CASE WHEN auth_kind = 'password' THEN coalesce(${password ? encryptSecret(password) : null}::text, password) ELSE password END
     WHERE user_id = ${user} AND id = ${id}
     RETURNING id`.catch(duplicateMailbox);
   if (!row) throw new EmailAccountError(`Email account ${id} not found`);

@@ -10,7 +10,10 @@
   import Badge from "#lib/components/Badge.svelte";
   import Card from "#lib/components/Card.svelte";
   import EmptyState from "#lib/components/EmptyState.svelte";
-  import { toastFormResult } from "#lib/toast.svelte.js";
+  import { untrack } from "svelte";
+  import { replaceState } from "$app/navigation";
+  import { page } from "$app/state";
+  import { toastFormResult, toasts } from "#lib/toast.svelte.js";
   import type { EmailAccountRow } from "#lib/server/emailAccounts.js";
   import AccountSheet from "./AccountSheet.svelte";
   import type { PageData, ActionData } from "./$types";
@@ -18,6 +21,19 @@
   let { data, form }: { data: PageData; form: ActionData } = $props();
 
   $effect(() => toastFormResult(form));
+
+  // The callback of a Google or Microsoft sign-in lands here with `?oauth=<code>`: say how it went once, then drop the param.
+  $effect(() => {
+    if (page.url.searchParams.get("oauth") === null) return;
+    const notice = data.oauthNotice;
+    if (notice) untrack(() => (notice.ok ? toasts.success(notice.text) : toasts.error(notice.text)));
+    const url = new URL(page.url.href);
+    url.searchParams.delete("oauth");
+    replaceState(url, page.state);
+  });
+
+  /** Same names as `MAIL_OAUTH` in `src/ingest/mail-oauth.ts`, which cannot be imported here (it needs `node:crypto`). */
+  const PROVIDER_NAMES = { google: "Google", microsoft: "Microsoft" } as const;
 
   $effect(() => {
     setPageContext({
@@ -61,8 +77,8 @@
       ><Plus class="h-4 w-4" aria-hidden="true" />Add account</button>
     </div>
     <p class="text-xs text-surface-400 max-w-prose">
-      IMAP accounts the daily pipeline and the Context Builder read from. A saved password is
-      never shown again.
+      Mailboxes the daily pipeline and the Context Builder read from, over IMAP. A saved password
+      or sign-in token is never shown again.
     </p>
   </div>
 
@@ -78,6 +94,8 @@
               <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <strong class="break-words text-base text-surface-100">{account.label}</strong>
                 {#if account.isNewsAccount}<Badge tone="muted">Newsletter</Badge>{/if}
+                {#if account.authKind !== "password"}<Badge tone="muted">{PROVIDER_NAMES[account.authKind]}</Badge>{/if}
+                {#if account.oauthError}<Badge tone="warning">Reconnect needed</Badge>{/if}
               </div>
               <span class="break-all font-mono text-xs text-surface-300">{account.user}</span>
               <span class="flex items-center gap-1.5 text-xs text-surface-400">
@@ -93,8 +111,16 @@
             ><Pencil class="h-3.5 w-3.5" aria-hidden="true" />Edit</button>
           </div>
 
-          {#if rows.length || account.customInstructions}
+          {#if rows.length || account.customInstructions || account.oauthError}
             <div class="flex flex-col gap-2 border-t border-surface-800 pt-3 text-xs">
+              {#if account.oauthError && account.authKind !== "password"}
+                <!-- A plain post: the answer is a redirect to the provider's own origin. -->
+                <form method="POST" action="/settings/email-accounts/oauth/{account.authKind}/start" class="flex flex-wrap items-center justify-between gap-2">
+                  <input type="hidden" name="reconnect" value={account.id} />
+                  <p class="m-0 min-w-0 text-warning-400">{PROVIDER_NAMES[account.authKind]} no longer lets PIDRA read this mailbox. Its mail is skipped until you reconnect.</p>
+                  <button type="submit" class="btn btn-sm btn-primary shrink-0">Reconnect</button>
+                </form>
+              {/if}
               {#if rows.length}
                 <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
                   {#each rows as [name, value] (name)}

@@ -7,6 +7,7 @@
 import { resolveMx } from "node:dns/promises";
 import { renderMarkdown } from "#lib/markdown.js";
 import { parseMailAddress } from "#lib/mailAddress.js";
+import type { MailOAuthProvider } from "$pipeline/ingest/mail-oauth";
 import {
   defaultProvider,
   fillInstructions,
@@ -30,6 +31,10 @@ export interface MailProviderMatch {
   /** Prefill values, "" when the config does not set them. */
   host: string;
   user: string;
+  /** The OAuth2 provider behind the sign-in button; set exactly when `access` is `oauth`. */
+  oauth: MailOAuthProvider | null;
+  /** Whether this server holds that provider's app credentials (`MAIL_<PROVIDER>_CLIENT_ID` and `_SECRET`); without them the button cannot work. */
+  oauthConfigured: boolean;
   /** Sanitised HTML from the config's Markdown. */
   instructionsHtml: string;
 }
@@ -79,8 +84,13 @@ async function lookupMx(domain: string): Promise<MxResult> {
   }
 }
 
-/** Throws `MailLookupError` for a malformed address or a domain that definitely receives no mail. */
-export async function lookupMailProvider(input: string): Promise<MailProviderMatch> {
+/**
+ * Throws `MailLookupError` for a malformed address or a domain that definitely receives no mail.
+ * `oauthConfigured` says whether the server has a provider's app credentials; this module stays free of env access.
+ */
+export async function lookupMailProvider(
+  input: string, oauthConfigured: (provider: MailOAuthProvider) => boolean = () => false,
+): Promise<MailProviderMatch> {
   const parsed = parseMailAddress(input);
   if (!parsed) throw new MailLookupError("Enter a valid email address, like you@example.com.");
 
@@ -119,6 +129,8 @@ export async function lookupMailProvider(input: string): Promise<MailProviderMat
     matchedBy,
     host: provider.host ?? "",
     user: loginFor(provider.username, parsed),
+    oauth: provider.oauth,
+    oauthConfigured: provider.oauth !== null && oauthConfigured(provider.oauth),
     instructionsHtml: renderMarkdown(markdown),
   };
 }

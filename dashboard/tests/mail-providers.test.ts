@@ -28,8 +28,19 @@ describe("provider configs", () => {
     for (const domain of ["tuta.com", "tuta.io", "tutanota.com", "tutanota.de", "tutamail.com"]) {
       expect(providerForDomain(providers, domain)).toMatchObject({ id: "tuta", access: "none" });
     }
-    expect(providerForDomain(providers, "gmail.com")).toMatchObject({ access: "none" });
     expect(providerForDomain(providers, "mail.com")).toMatchObject({ access: "restricted", host: "imap.mail.com" });
+  });
+
+  test("Gmail and Outlook sign in with OAuth2, every other config has no OAuth provider", () => {
+    expect(providerForDomain(providers, "gmail.com")).toMatchObject({ access: "oauth", oauth: "google", host: null });
+    expect(providerForDomain(providers, "googlemail.com")).toMatchObject({ id: "gmail", oauth: "google" });
+    for (const domain of ["outlook.com", "hotmail.com", "live.com"]) {
+      expect(providerForDomain(providers, domain)).toMatchObject({ id: "outlook", access: "oauth", oauth: "microsoft" });
+    }
+    // A custom domain hosted at Google or Microsoft is found by MX and gets the same sign-in.
+    expect(providerForMx(providers, ["aspmx.l.google.com."])).toMatchObject({ oauth: "google" });
+    expect(providerForMx(providers, ["example-com.mail.protection.outlook.com"])).toMatchObject({ oauth: "microsoft" });
+    for (const p of providers) expect(p.oauth !== null).toBe(p.access === "oauth");
   });
 
   test("the default instructions link a search for the provider's IMAP settings", () => {
@@ -49,7 +60,13 @@ describe("provider configs", () => {
       ["---\nname: X\ndomains: [X.Test]\naccess: imap\n---\nText", /lowercase/],
       ["---\nname: X\ndomains: [x.test]\naccess: imap\nusername: login\n---\nText", /"username"/],
       ["---\nname: X\ndomains: [x.test]\naccess: imap\n---\n", /empty/],
+      ["---\nname: X\ndomains: [x.test]\naccess: oauth\n---\nText", /"oauth" must be one of google, microsoft/],
+      ["---\nname: X\ndomains: [x.test]\naccess: oauth\noauth: yahoo\n---\nText", /"oauth" must be one of/],
+      ["---\nname: X\ndomains: [x.test]\naccess: oauth\noauth: google\nhost: imap.x.test\n---\nText", /no "host" or "username"/],
+      ["---\nname: X\ndomains: [x.test]\naccess: imap\noauth: google\n---\nText", /only allowed with access: oauth/],
     ];
+    expect(parseMailProvider("x", "---\nname: X\ndomains: [x.test]\naccess: oauth\noauth: microsoft\n---\nText"))
+      .toMatchObject({ access: "oauth", oauth: "microsoft", host: null });
     for (const [raw, message] of bad) expect(() => parseMailProvider("x", raw)).toThrow(message);
     expect(() => parseMailProvider("default", ok)).toThrow(MailProviderConfigError);
   });

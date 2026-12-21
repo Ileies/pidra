@@ -17,5 +17,10 @@ export const variables = defineEnvVars({
 	AUTH_RP_ID: { schema: (input) => input },
 	AUTH_ORIGIN: { schema: (input) => input },
 	CONFIG_ENCRYPTION_KEY: { schema: (input) => input },
+	// The mail sign-in apps registered with Google and Microsoft (`$lib/server/mailOAuth.ts`). The pipeline reads the same four from its own env; unset means that provider's sign-in button says so.
+	MAIL_GOOGLE_CLIENT_ID: { schema: (input) => input },
+	MAIL_GOOGLE_CLIENT_SECRET: { schema: (input) => input },
+	MAIL_MICROSOFT_CLIENT_ID: { schema: (input) => input },
+	MAIL_MICROSOFT_CLIENT_SECRET: { schema: (input) => input },
 	AUTH_SETUP_TOKEN: { schema: (input) => input }
 });

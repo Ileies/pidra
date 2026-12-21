@@ -10,10 +10,13 @@ import {
   type EmailAccountInput,
 } from "#lib/server/emailAccounts.js";
 import { lookupMailProvider, MailLookupError } from "#lib/server/mailProviders/index.js";
+import { mailOAuthConfigured, oauthNotice } from "#lib/server/mailOAuth.js";
 
 /**
  * `/settings/email-accounts`: live credential management (actions `create`/`update`/`delete`),
  * plus `lookup`, the add-account sheet's address step (address -> provider config, writes nothing).
+ * Mailboxes at Google and Microsoft sign in through `./oauth/<provider>/start` and `callback` instead of `create`;
+ * the callback comes back here with `?oauth=<code>`, which `load` turns into a notice.
  * Online-only (`ONLINE_ONLY`) since an offline mirror must never hold a copy of credentials.
  */
 
@@ -38,15 +41,19 @@ function readInput(data: FormData): EmailAccountInput {
   };
 }
 
-export const load: PageServerLoad = async ({ locals }) => {
-  return { accounts: await listEmailAccounts(locals.session!.user) };
+export const load: PageServerLoad = async ({ locals, url }) => {
+  return {
+    accounts: await listEmailAccounts(locals.session!.user),
+    /** The result of a sign-in at Google or Microsoft, from the callback's redirect. */
+    oauthNotice: oauthNotice(url.searchParams.get("oauth")),
+  };
 };
 
 export const actions: Actions = {
   lookup: async ({ request }) => {
     const form = await readForm(request);
     try {
-      return { provider: await lookupMailProvider(form.text("address")) };
+      return { provider: await lookupMailProvider(form.text("address"), mailOAuthConfigured) };
     } catch (err) {
       if (err instanceof MailLookupError) return fail(400, { error: err.message });
       throw err;

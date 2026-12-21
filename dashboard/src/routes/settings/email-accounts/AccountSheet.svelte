@@ -117,7 +117,7 @@
           <button type="button" onclick={changeAddress} class="btn btn-sm btn-ghost shrink-0">Change</button>
         </div>
         <!-- Sanitised server-side by `renderMarkdown`; the source is a config file in the repo. -->
-        <article class="report-body text-sm max-w-none min-w-0 rounded border border-surface-800 bg-surface-900 px-4 py-3">{@html provider.instructionsHtml}</article>
+        <article class="report-body text-sm max-w-none min-w-0 rounded border border-surface-800 bg-surface-900 px-4 py-3 [&_ol]:list-decimal [&_ul]:list-disc">{@html provider.instructionsHtml}</article>
       </section>
     {/if}
 

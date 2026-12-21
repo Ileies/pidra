@@ -21,7 +21,7 @@ World-facing intelligence from the newsletters, organised by topic domain (AI, C
 | Frontend | SvelteKit (dashboard, installable PWA that works offline) |
 | AI | OpenAI Responses API. `OPENAI_MODEL_EXTRACTION` and `OPENAI_MODEL_SYNTHESIS` select the models; both default to `gpt-6-luna`. The report page's Play button also uses the speech endpoint (`OPENAI_MODEL_TTS`, `OPENAI_TTS_VOICE`, both optional) |
 | Database | Postgres + DrizzleORM |
-| Email | IMAP |
+| Email | IMAP (password, or OAuth2 for Gmail and Outlook mailboxes) |
 | Calendar / Tasks | Google Calendar API + Google Tasks API |
 | Web search | Brave Search API only, for the news desks and the Section 1 slots |
 | Push | Web Push (VAPID) |

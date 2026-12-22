@@ -5,7 +5,7 @@
   import { jsonInit } from "#lib/http.js";
   import { errMessage } from "$pipeline/util/text";
   import { page } from "$app/state";
-  import { goto } from "$app/navigation";
+  import { openAfterSignIn } from "#lib/openAfterSignIn.js";
   import { appLock } from "#lib/appLock.svelte.js";
   import { dev } from "$app/env";
   import { toasts } from "#lib/toast.svelte.js";
@@ -67,7 +67,7 @@
         return;
       }
       await appLock.markSignedIn(pin);
-      await goto(redirectTo, { invalidateAll: true });
+      await openAfterSignIn(redirectTo);
     } catch (err) {
       error = errMessage(err);
       pin = "";

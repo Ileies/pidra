@@ -180,7 +180,7 @@ Gmail / Google Workspace and Outlook.com / Microsoft 365 refuse password IMAP, s
 
 `bun run backup [--host ros] [--db pidra] [--dir ~/backups/pidra] [--keep 14] [--no-verify]` (`scripts/backup.ts`, `scripts/lib/backup.ts`; `PIDRA_BACKUP_DIR` sets the default directory). It runs from the workstation so the copy lives off the database host. It streams `ssh <host> sudo -u postgres pg_dump --enable-row-security --format=custom <db>` into `pidra-prod-YYYYMMDD-HHMMSS.dump` (UTC; file mode 0600, directory 0700). A superuser with `--enable-row-security` is required: plain `pg_dump` as the app role reads 0 rows under forced RLS.
 
-**The dump is proven, not trusted.** Unless `--no-verify`, it starts a throwaway local Postgres (`startTestPostgres`, binaries from PATH or nix) and runs `pg_restore --no-owner --no-privileges --exit-on-error`. The dump's policies and function owners name the session-lookup roles, which a fresh cluster lacks, so when the restore reports a missing role the check creates it as `NOLOGIN` and retries; any other error fails the check. It then compares the restored table count with the live database's (over ssh `psql`) and requires at least one restored account. The account count may differ by a sign-up or deletion since the dump, so it is only reported.
+**The dump is proven, not trusted.** Unless `--no-verify`, it starts a throwaway local Postgres (`startTestPostgres`, binaries from PATH or nix) and runs `pg_restore --no-owner --no-privileges --exit-on-error`. The dump's policies and function owners name the session-lookup roles, which a fresh cluster lacks, so when the restore reports a missing role the check creates it as `NOLOGIN` and retries; any other error fails the check. It then compares the restored table count with the live database's (over ssh `psql`, the query on stdin because ssh passes arguments unquoted and the remote fish shell would expand `count(*)`) and requires at least one restored account. The account count may differ by a sign-up or deletion since the dump, so it is only reported.
 
 **Failure handling:** a failed dump is deleted. A dump the restore check rejected is kept renamed `*.unverified.dump`, never pruned and never counted, in case the check and not the dump was at fault. Both exit non-zero.
 
@@ -188,7 +188,17 @@ Gmail / Google Workspace and Outlook.com / Microsoft 365 refuse password IMAP, s
 
 **Restore drill:** the verification IS the drill, run on every backup in a throwaway cluster. A restore to the live database is still the manual `pg_restore` of the cutover notes above (stop the services and timers first).
 
-**Not covered:** the script does not encrypt. A backup holds every account's data, including mail-derived content, so `--dir` must be private and on an encrypted disk. An age or gpg encrypted off-site copy is an open owner decision, and nothing schedules the command: pronix's units live in `/etc/nixos`, outside this repo, so a cron or systemd timer on the workstation (or a nix timer) is the owner's to add (`docs/todo/security.md`). Exercised end to end against a throwaway source cluster with a fake `ssh`; no dump from a production run existed on 2026-12-22, and the hand-made dumps named in the sections above were no longer in `~/backups/pidra` either (`docs/todo/user.md`). Test: `tests/backup-retention.test.ts` covers the naming and retention rule.
+**Not covered:** the script does not encrypt. A backup holds every account's data, including mail-derived content, so `--dir` must be private and on an encrypted disk. An age or gpg encrypted off-site copy is an open owner decision, and nothing schedules the command: pronix's units live in `/etc/nixos`, outside this repo, so a cron or systemd timer on the workstation (or a nix timer) is the owner's to add (`docs/todo/security.md`). First run against production on 2026-12-23: 28.9 MB, restore check passed, and all 47 tables held the same row counts as the live database. The hand-made dumps named in the sections above were no longer in `~/backups/pidra` on 2026-12-22 (`docs/todo/user.md`). Test: `tests/backup-retention.test.ts` covers the naming and retention rule.
+
+### Collation version after a glibc update
+
+A NixOS upgrade can bring a new glibc whose sort order differs from the one the text indexes were built with. Postgres then warns "database has a collation version mismatch" on every connection, and text indexes can return wrong results until they are rebuilt. The cluster is shared with other services, and each database needs its own fix (`template1` too, or new databases inherit the old version). Take a backup, then per database, as `postgres` and while no job runs:
+
+1. `REINDEX DATABASE CONCURRENTLY <db>`: the services can stay up. It fails on a duplicate that a wrong index let through.
+2. Check that no index is left invalid (`pg_index.indisvalid`) and no `_ccnew` or `_ccold` index remains.
+3. Only then `ALTER DATABASE <db> REFRESH COLLATION VERSION`. This only records the version and silences the warning; it repairs nothing.
+
+Done 2026-12-23 (2.42 to 2.44) for `pidra` (2.6 s) and every other connectable database of the cluster, with no invalid index left.
 
 ## Cron schedule (all `Europe/Berlin`)
 

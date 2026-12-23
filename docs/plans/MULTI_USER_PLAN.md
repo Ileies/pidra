@@ -11,7 +11,7 @@ Status: proposed 2026-10-07; checked against the code and production on 2026-12-
 | 4 Onboarding and connectors | partly | Done: `/welcome` checklist, Gmail and Outlook sign-in, operator export and deletion, per-account harvest. Open: Google Calendar and Tasks per account, the IMAP host guard, envelope encryption, the mail scrubber, interests and delivery time in onboarding |
 | 5 Billing | not started | Everything |
 | 6 Demo, landing | not started | Everything except the rewritten `/privacy` and `/terms`, which have had no legal review |
-| 7 Hardening | barely started | `bun run backup` exists but leaves encryption, schedule and the first real run open; staging, alerting, load test and runbook are missing |
+| 7 Hardening | barely started | `bun run backup` works against production (first run 2026-12-23) but encryption, an off-site copy and a schedule are open; staging, alerting, load test and runbook are missing |
 
 Near-term work is in `docs/todo/user.md`, `docs/todo/now.md` and `docs/todo/security.md`. The checklists below are not ticked item by item: this table is the status, the lists are the detail. Sections 1 and 4 describe the starting point and the target schema, not the current state.
 

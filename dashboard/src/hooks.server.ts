@@ -214,7 +214,9 @@ const RESOURCE_CSP = [
 function applySecurityHeaders(headers: Headers, fixtureWorker: boolean): void {
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("X-Frame-Options", "DENY");
-  headers.set("Referrer-Policy", "no-referrer");
+  // Not `no-referrer`: that makes browsers send `Origin: null` on a native form post (mail OAuth start), which the CSRF
+  // checks refuse. Other sites still get no referrer. `app.html` repeats this policy; keep both the same.
+  headers.set("Referrer-Policy", "same-origin");
   headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), usb=(), payment=()");
   // Always enforced: nothing legitimately frames the app, loads a plugin or changes <base>.
   headers.append("Content-Security-Policy", "frame-ancestors 'none'; object-src 'none'; base-uri 'self'");

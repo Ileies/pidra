@@ -26,7 +26,7 @@
     </script>
     <!-- The News section links out to dozens of news sites a day. The browser default would hand
          each of them this dashboard's origin, which is not something to give a stranger's site. -->
-    <meta name="referrer" content="no-referrer" />
+    <meta name="referrer" content="same-origin" />
     <!-- Chrome fires beforeinstallprompt once, ~100 ms after load, which is before the app has
          hydrated. The install button in Settings needs that event, so it is kept here (see
          `$lib/pwa.svelte.ts`). Its hash lives in hooks.server.ts (INLINE_INSTALL_PROMPT_HASH). -->

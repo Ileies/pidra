@@ -1,3 +1,4 @@
+import { afterEach } from "bun:test";
 import { resolve } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { SveltePlugin } from "bun-plugin-svelte";
@@ -52,3 +53,11 @@ Bun.plugin({
     }
   },
 });
+
+/**
+ * Unmounts after every test of every file. The library's own cleanup hook lands only in the file that imports it first, so
+ * without this a file's isolation would depend on the order the files run in. Imported last: it loads Svelte, which needs the
+ * DOM and the plugins above.
+ */
+const { cleanup } = await import("@testing-library/svelte");
+afterEach(cleanup);

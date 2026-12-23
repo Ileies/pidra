@@ -63,7 +63,7 @@ bun run context-builder/run.ts --seed-only       # re-seed contacts and rule not
 When the database is not on the LAN, tunnel first:
 
 ```sh
-ssh -N -L 15432:127.0.0.1:5432 ros
+ssh -N -L 15432:127.0.0.1:5432 home
 DATABASE_URL=postgresql://postgres@127.0.0.1:15432/pidra bun run context-builder
 ```
 

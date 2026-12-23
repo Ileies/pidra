@@ -5,7 +5,7 @@
  * accounts; plain `pg_dump` as the app role sees none), keeps it private (0600), proves it restores by
  * loading it into a throwaway local cluster, and deletes scheduled backups beyond `--keep`.
  *
- *   bun run backup [--host ros] [--db pidra] [--dir ~/backups/pidra] [--keep 14] [--no-verify]
+ *   bun run backup [--host home] [--db pidra] [--dir ~/backups/pidra] [--keep 14] [--no-verify]
  *
  * Needs ssh access with passwordless `sudo -u postgres` on the host, and Postgres binaries here (PATH or nix)
  * for the restore check. Exits non-zero if the dump or the restore check fails: a failed dump is deleted, a dump
@@ -24,7 +24,7 @@ const flag = (name: string, fallback: string) => {
   const at = argv.indexOf(name);
   return at >= 0 && argv[at + 1] ? argv[at + 1]! : fallback;
 };
-const HOST = flag("--host", "ros");
+const HOST = flag("--host", "home");
 const DB = flag("--db", "pidra");
 const DIR = flag("--dir", process.env.PIDRA_BACKUP_DIR ?? join(homedir(), "backups", "pidra"));
 const KEEP = Number(flag("--keep", "14"));

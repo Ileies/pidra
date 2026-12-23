@@ -20,7 +20,7 @@
  *   bun run deploy --force         deploy with an uncommitted working tree. The uncommitted edits
  *                                  DO go to the server (rsync sends the tree, not a commit), but
  *                                  `.deployed-rev` then names a commit that does not match them
- *   bun run deploy --host <alias>  deploy somewhere other than `ros`
+ *   bun run deploy --host <alias>  deploy somewhere other than `home`
  */
 import { $ } from "bun";
 
@@ -31,7 +31,7 @@ const value = (name: string, fallback: string) => {
   return i >= 0 && args[i + 1] ? args[i + 1]! : fallback;
 };
 
-const HOST = value("host", "ros");
+const HOST = value("host", "home");
 const REMOTE_ROOT = value("remote-root", "/var/www/pidra");
 const DRY = flag("dry-run");
 

@@ -26,6 +26,7 @@
  *   bun run scripts/blackhole/run.ts --no-build     against the existing build/
  *   bun run scripts/blackhole/run.ts --only gated   one mode (blackhole | gated | refused | offline)
  *   bun run scripts/blackhole/run.ts --only layout  just the desktop layout lane (`layout.ts`)
+ *   bun run scripts/blackhole/run.ts --only params  just the one-shot URL parameter lane (`params.ts`)
  *   bun run scripts/blackhole/race.ts               just the filter-reset race (`race.ts`), a few seconds
  *   bun run scripts/blackhole/run.ts --no-build --only blackhole --route /notes   one page, a few seconds
  *
@@ -39,6 +40,7 @@ import { MIRRORED_ROUTES, STATIC_OFFLINE_ROUTES } from "../../src/lib/offline/ti
 import { DESIGNED_WITHIN_MS, ARTIFACTS, expectedText, pathFor, results } from "./helpers.ts";
 import { lanes, runLane } from "./lane.ts";
 import { runLayout } from "./layout.ts";
+import { runParams } from "./params.ts";
 import { runRace } from "./race.ts";
 import { build, chromePath, startServer } from "./server.ts";
 
@@ -58,6 +60,7 @@ try {
   await Promise.all([
     ...lanes(only, route).map((lane) => runLane(browser, lane, server.url)),
     ...(!route && (!only || only === "race") ? [runRace(browser, server.url)] : []),
+    ...(!route && (!only || only === "params") ? [runParams(browser, server.url)] : []),
     ...(!route && (!only || only === "layout") ? [runLayout(browser, server.url, layoutRoutes, ARTIFACTS).then((layout) => void results.push(...layout))] : []),
   ]);
 } finally {

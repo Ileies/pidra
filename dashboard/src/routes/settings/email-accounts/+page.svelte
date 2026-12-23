@@ -10,9 +10,7 @@
   import Badge from "#lib/components/Badge.svelte";
   import Card from "#lib/components/Card.svelte";
   import EmptyState from "#lib/components/EmptyState.svelte";
-  import { untrack } from "svelte";
-  import { replaceState } from "$app/navigation";
-  import { page } from "$app/state";
+  import { takeSearchParam } from "#lib/takeSearchParam.svelte.js";
   import { toastFormResult, toasts } from "#lib/toast.svelte.js";
   import type { EmailAccountRow } from "#lib/server/emailAccounts.js";
   import AccountSheet from "./AccountSheet.svelte";
@@ -23,13 +21,10 @@
   $effect(() => toastFormResult(form));
 
   // The callback of a Google or Microsoft sign-in lands here with `?oauth=<code>`: say how it went once, then drop the param.
-  $effect(() => {
-    if (page.url.searchParams.get("oauth") === null) return;
+  takeSearchParam("oauth", () => {
     const notice = data.oauthNotice;
-    if (notice) untrack(() => (notice.ok ? toasts.success(notice.text) : toasts.error(notice.text)));
-    const url = new URL(page.url.href);
-    url.searchParams.delete("oauth");
-    replaceState(url, page.state);
+    if (notice?.ok) toasts.success(notice.text);
+    else if (notice) toasts.error(notice.text);
   });
 
   /** Same names as `MAIL_OAUTH` in `src/ingest/mail-oauth.ts`, which cannot be imported here (it needs `node:crypto`). */

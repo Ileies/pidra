@@ -1,8 +1,6 @@
-import { untrack } from "svelte";
-import { page } from "$app/state";
-import { replaceState } from "$app/navigation";
 import { offline } from "#lib/offline/state.svelte.js";
 import { reportPlayer } from "#lib/report/player.svelte.js";
+import { takeSearchParam } from "#lib/takeSearchParam.svelte.js";
 
 /**
  * The notification's "Play briefing" button opens `/<date>?play=1`: start the player once, then drop
@@ -12,12 +10,8 @@ import { reportPlayer } from "#lib/report/player.svelte.js";
  * play control continues.
  */
 export function usePlayParam(args: () => { date: string; structured: boolean }) {
-  $effect(() => {
-    if (page.url.searchParams.get("play") !== "1") return;
+  takeSearchParam("play", (value) => {
     const { date, structured } = args();
-    const url = new URL(page.url.href);
-    url.searchParams.delete("play");
-    if (structured && !offline.isOffline) untrack(() => reportPlayer.start(date));
-    replaceState(url, page.state);
+    if (value === "1" && structured && !offline.isOffline) reportPlayer.start(date);
   });
 }

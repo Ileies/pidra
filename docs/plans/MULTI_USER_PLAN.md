@@ -1,13 +1,19 @@
 # Multi-user PIDRA plan
 
-Status: proposed 2026-10-07, partly implemented as of 2026-12-10 (closed-beta groundwork). It is still an implementation plan and a decision list, not authorization to charge anyone or to send other people's personal data to any processor.
+Status: proposed 2026-10-07; checked against the code and production on 2026-12-22. The closed beta is live: the owner and two invited accounts get their own daily briefing. It is still an implementation plan and a decision list, not authorization to charge anyone or to send other people's personal data to any further processor.
 
-- Done in code: Phase 1 foundations (tenant schema, `migrations/0001` to `0014`, `scripts/check-tenant-scope.ts`, the owner cutover applied to production on 2026-12-03, the owner bridge removed on 2026-12-05) and most of Phase 3 (per-account sign-in, `/join` invites, `/admin`, recovery codes, short-lived signed bridge tokens keyed by one shared secret).
-- Partly done: Phase 2 (a `jobs` table, per-account job loops, a usage ledger, a per-account AI budget) and Phase 4 (backup, export, deletion, `/welcome`, rewritten terms). Open in Phase 2: the shared content layer (`item_verdicts`, `sources`, `user_sources`), the per-user gate, per-user local dates, and Brave capacity beyond the one global pool of 30 calls per UTC day.
-- Not started: Phase 5 (billing), Phase 6 (demo), Phase 7 (staging, encrypted and scheduled backups, load test).
-- Not yet observed in production: the first run without the owner bridge and the owner's passkey login under per-account sign-in (`docs/todo/now.md`). Owner decisions that block the first invite are in `docs/todo/user.md`.
+| Phase | State | Open |
+|---|---|---|
+| 0 Decisions | partly | Scale, hosting, pricing, legal entity, publisher terms, Brave plan, Google verification (section 12) |
+| 1 Foundations | done, in production | Nothing blocking. `migrations/0001` to `0016` applied, RLS forced, owner bridge removed, `scripts/check-tenant-scope.ts` with an empty exception list. The app still shares its Postgres cluster with other services |
+| 2 Shared content, per-user pipeline | partly | Done: every scheduled job runs per account, one failing account does not stop the rest, optional daily allowances. Open: the shared content layer (`item_verdicts`, `sources`, `user_sources`; every account extracts its own newsletters), the per-user gate and a neutral topic taxonomy, reader-neutral news desk prompts, per-user local dates and home location, a real queue and scheduler (accounts run one after another in one unit; the `jobs` table has no production worker), Brave capacity (the 30 daily calls are used up every day) |
+| 3 Accounts and auth | done for invite-only | Open signup, transactional email, auth events and admin audit, auth state outside process memory, account suspension, revoke-all, bridge key separation |
+| 4 Onboarding and connectors | partly | Done: `/welcome` checklist, Gmail and Outlook sign-in, operator export and deletion, per-account harvest. Open: Google Calendar and Tasks per account, the IMAP host guard, envelope encryption, the mail scrubber, interests and delivery time in onboarding |
+| 5 Billing | not started | Everything |
+| 6 Demo, landing | not started | Everything except the rewritten `/privacy` and `/terms`, which have had no legal review |
+| 7 Hardening | barely started | `bun run backup` exists but leaves encryption, schedule and the first real run open; staging, alerting, load test and runbook are missing |
 
-The checklists below are not ticked item by item, so read them against the code and `docs/todo/`. Sections 1 and 4 describe the starting point and the target schema, not the current state.
+Near-term work is in `docs/todo/user.md`, `docs/todo/now.md` and `docs/todo/security.md`. The checklists below are not ticked item by item: this table is the status, the lists are the detail. Sections 1 and 4 describe the starting point and the target schema, not the current state.
 
 Source of this plan: a read-only survey of the schema (`src/db/schema/`, 40 tables), the pipeline and jobs (`src/`), the dashboard (`dashboard/`), the Context Builder, the skills, deployment and ops docs, and `docs/architecture-rules.md`. File references are from that survey. Things the survey could not verify are listed in "Not verified" at the end.
 

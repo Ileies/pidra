@@ -231,7 +231,7 @@ Gate: two real accounts on staging cannot read, write, search, receive push for,
 ### Phase 4: Onboarding and connectors
 
 - [ ] Onboarding wizard (new): language, timezone, home city and country, interests and priorities (writes the `notes` rows that feed the beat and field desks, today there is no UI for priorities), catalog source selection, delivery time, push permission, then connectors. Show what the first report will look like with no harvest.
-- [ ] Email accounts: keep `/settings/email-accounts`, add a connection test step, health status in the UI, and a reconnect action when ingest fails. Apply an SSRF guard to user-supplied IMAP hosts: refuse loopback, link-local, private and cloud-metadata ranges, resolve then connect to the resolved address, and re-check on every connection. A private-host check already exists for feed URLs (see the recent commit closing the trailing-dot hole), so extend and share that implementation.
+- [ ] Email accounts: keep `/settings/email-accounts`, add a connection test step (health status and OAuth reconnect are in the UI). Apply an SSRF guard to user-supplied IMAP hosts: refuse loopback, link-local, private and cloud-metadata ranges, resolve then connect to the resolved address, and re-check on every connection. A private-host check already exists for feed URLs (see the recent commit closing the trailing-dot hole), so extend and share that implementation.
 - [ ] Google OAuth web flow: start and callback routes, `state` and PKCE, encrypted refresh token in `oauth_connections`, scope minimization (Calendar events and Tasks), disconnect and revoke, `needs_reauth` handling. Replaces `scripts/google-oauth.ts` and the env token. Expired tokens will be common, so the report's ingest warning needs a "reconnect" action.
 - [ ] GitHub: OAuth app or fine-grained token per user, optional. Remove the `gh auth token` fallback in `context-builder/config.ts` entirely (it would use the credentials of whoever runs the worker).
 - [ ] Encryption: replace the single `CONFIG_ENCRYPTION_KEY` with envelope encryption (a per-user data key wrapped by a master key held outside the DB, for example systemd credentials or KMS). Both `src/config/crypto.ts` and `dashboard/src/lib/server/crypto.ts` change. Plan key rotation. Losing the master key today means every stored password is lost.
@@ -287,7 +287,7 @@ Gate: backup restore tested, load test passed, beta users ran for at least two w
 | `/context-builder`, `/context-builder/corrections` | Per user. Reads from DB, not disk. Start and stop through the queue. |
 | `/sources`, `/sources/[name]` | User view: subscribe, mute, own trust. Catalog editing (hard delete of a source and its scores today) moves to `/admin`. |
 | `/settings` | Add timezone, home location, delivery time, account, billing, devices and sessions, data export, account deletion. Interface language stays disabled until translations exist. |
-| `/settings/email-accounts` | Per user, add connection test and health. |
+| `/settings/email-accounts` | Per user, add connection test. |
 | `/settings/newsletters`, `/settings/newsletters/rules` | Admin catalog tooling. Users get source selection in onboarding and `/sources`. |
 | `/skills`, `/skills/executions` | User sees and toggles own skills and confirms own pending executions. The global toggle moves to `/admin`. |
 | `/runs`, `/runs/[id]` | User sees own runs. Platform runs and cost only in `/admin`. |

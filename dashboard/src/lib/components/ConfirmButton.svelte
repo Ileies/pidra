@@ -27,7 +27,8 @@
      *  kind of control there. Default `"xs"` is every other call site, unchanged. */
     size?: "xs" | "input";
     /** Runs after a successful submit, once `update()` has applied the result - for a caller
-     *  that has client-side state of its own to reconcile (e.g. the active row was just deleted). */
+     *  that has client-side state of its own to reconcile (e.g. the active row was just deleted).
+     *  An action that answers with a redirect has succeeded too: by then the new page is shown. */
     onSuccess?: () => void;
     /** Renders the resting trigger as a borderless trash icon (`label` becomes its tooltip and
      *  accessible name), to sit beside other icon buttons. The armed Confirm/Cancel stays text. */
@@ -110,7 +111,7 @@
     use:enhance={() => async ({ update, result }) => {
       disarm();
       await update();
-      if (result.type === "success") onSuccess?.();
+      if (result.type === "success" || result.type === "redirect") onSuccess?.();
     }}
     class="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto"
   >

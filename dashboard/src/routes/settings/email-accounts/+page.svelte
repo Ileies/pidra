@@ -1,19 +1,21 @@
 <script lang="ts">
-  // `/settings/email-accounts` (online-only): card list of live IMAP accounts; `AccountSheet`
-  // serves add and edit. Actions are in `+page.server.ts`.
-  import Pencil from "@lucide/svelte/icons/pencil";
+  // `/settings/email-accounts` (online-only): the mailboxes as a table with their health and mail volume. "Details" opens
+  // `[id]/`, where the settings are read and changed; `AddAccountSheet` adds one. Data and actions are in `+page.server.ts`.
   import Plus from "@lucide/svelte/icons/plus";
-  import Server from "@lucide/svelte/icons/server";
   import { setPageContext } from "#lib/assistant/state.svelte.js";
   import { focusFrom } from "#lib/assistant/pageContext.js";
   import Page from "#lib/components/Page.svelte";
   import Badge from "#lib/components/Badge.svelte";
-  import Card from "#lib/components/Card.svelte";
-  import EmptyState from "#lib/components/EmptyState.svelte";
+  import DataTable from "#lib/components/DataTable.svelte";
+  import Segmented from "#lib/components/Segmented.svelte";
+  import type { Column } from "#lib/components/table.js";
+  import { fmtAgo, fmtDate, fmtNum, fmtPct, fmtRate } from "#lib/format.js";
+  import { CHART_WEEKS, needsAttention, PERIODS, PROVIDER_NAMES, STATUS, type MailboxActivity, type PeriodKey } from "#lib/mailbox.js";
+  import { FAILURE_TEXT } from "#lib/pipeline.js";
   import { takeSearchParam } from "#lib/takeSearchParam.svelte.js";
   import { toastFormResult, toasts } from "#lib/toast.svelte.js";
-  import type { EmailAccountRow } from "#lib/server/emailAccounts.js";
-  import AccountSheet from "./AccountSheet.svelte";
+  import AddAccountSheet from "./AddAccountSheet.svelte";
+  import WeekBars from "./WeekBars.svelte";
   import type { PageData, ActionData } from "./$types";
 
   let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -27,37 +29,91 @@
     else if (notice) toasts.error(notice.text);
   });
 
-  /** Same names as `MAIL_OAUTH` in `src/ingest/mail-oauth.ts`, which cannot be imported here (it needs `node:crypto`). */
-  const PROVIDER_NAMES = { google: "Google", microsoft: "Microsoft" } as const;
+  let adding = $state(false);
+  let period = $state<PeriodKey>("4w");
+
+  type Row = PageData["accounts"][number] & { activity: MailboxActivity };
+
+  /** What needs the reader first, then the busiest mailbox first. */
+  const rows = $derived(
+    data.accounts
+      .map((account): Row => ({ ...account, activity: data.activity[account.id] }))
+      .sort((a, b) =>
+        Number(needsAttention(b.activity.status)) - Number(needsAttention(a.activity.status)) ||
+        (b.activity.periods[period].perWeek ?? -1) - (a.activity.periods[period].perWeek ?? -1)),
+  );
+  const broken = $derived(rows.filter((row) => needsAttention(row.activity.status)).length);
+  const totalPerWeek = $derived(rows.reduce((sum, row) => sum + (row.activity.periods[period].perWeek ?? 0), 0));
 
   $effect(() => {
     setPageContext({
       surface: "global",
       route: "/settings/email-accounts",
-      digest: `Email accounts: ${data.accounts.length} configured for the daily pipeline and the Context Builder.`,
-      focus: focusFrom(data.accounts, "email_account", (a) => ({ id: a.id, label: `${a.label} (${a.user})` })),
+      digest: `Email accounts: ${data.accounts.length} configured for the daily pipeline and the Context Builder, ${broken} not readable right now, about ${fmtRate(totalPerWeek)} mails a week in all.`,
+      focus: focusFrom(rows, "email_account", (a) => ({ id: a.id, label: `${a.label} (${a.user})` })),
     });
   });
 
-  /** One sheet serves both "Add account" and editing a card - `null` when closed. */
-  let target = $state<EmailAccountRow | "new" | null>(null);
-
-  function openSheet(next: EmailAccountRow | "new") {
-    target = next;
-  }
-
-  function closeSheet() {
-    target = null;
-  }
-
-  /** The settings that differ from the defaults, as label/value pairs for a card. */
-  function details(a: EmailAccountRow): [string, string][] {
-    const rows: [string, string][] = [];
-    if (a.folder !== "INBOX") rows.push(["Folder", a.folder]);
-    if (a.ignore?.length) rows.push(["Ignores", a.ignore.join(", ")]);
-    return rows;
+  /** The line under the status: when it was last read, and why not since. */
+  function statusNote({ status, failure, lastOkAt }: MailboxActivity): string {
+    if (status === "unread" || status === "changed") return "The next briefing run reads it";
+    if (status === "working") return `Read ${fmtAgo(lastOkAt)}`;
+    const read = lastOkAt ? `last read ${fmtAgo(lastOkAt)}` : "never read";
+    return status === "failed" && failure ? `Server ${FAILURE_TEXT[failure.kind]}, ${read}` : `Mail is skipped, ${read}`;
   }
 </script>
+
+{#snippet accountCell(row: Row)}
+  <span class="flex min-w-0 flex-col gap-0.5">
+    <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <a href="/settings/email-accounts/{row.id}" class="break-words font-medium text-surface-100">{row.label}</a>
+      {#if row.isNewsAccount}<Badge tone="muted">Newsletter</Badge>{/if}
+      {#if row.authKind !== "password"}<Badge tone="muted">{PROVIDER_NAMES[row.authKind]}</Badge>{/if}
+    </span>
+    {#if row.user !== row.label}<span class="break-all font-mono text-xs text-surface-400">{row.user}</span>{/if}
+  </span>
+{/snippet}
+
+{#snippet statusCell(row: Row)}
+  {@const status = STATUS[row.activity.status]}
+  <span class="inline-flex flex-col items-end gap-1 md:items-start">
+    <Badge tone={status.tone}>{status.label}</Badge>
+    <span class="text-xs text-surface-400">{statusNote(row.activity)}</span>
+  </span>
+{/snippet}
+
+{#snippet rateCell(row: Row)}
+  {@const stats = row.activity.periods[period]}
+  {#if stats.perWeek === null}
+    <span class="text-xs text-surface-400" title="An average needs a full week of mail">{fmtNum(stats.received)} so far</span>
+  {:else}
+    <span class="tabular-nums text-surface-100" title="{fmtNum(stats.received)} mails since {fmtDate(row.activity.since)}, within the last {PERIODS.find((p) => p.key === period)?.label}">{fmtRate(stats.perWeek)}</span>
+  {/if}
+{/snippet}
+
+{#snippet trendCell(row: Row)}
+  <WeekBars weeks={row.activity.weeks} mini />
+{/snippet}
+
+{#snippet usedCell(row: Row)}
+  {@const stats = row.activity.periods[period]}
+  <span class="tabular-nums" title="{fmtNum(stats.used)} of {fmtNum(stats.received)} mails">
+    {fmtPct(stats.received > 0 ? stats.used / stats.received : null)}
+  </span>
+{/snippet}
+
+{#snippet actionCell(row: Row)}
+  <span class="inline-flex flex-wrap items-center justify-end gap-2">
+    {#if row.activity.status === "reconnect"}
+      <!-- A plain post: the answer is a redirect to the provider's own origin. -->
+      <form method="POST" action="/settings/email-accounts/oauth/{row.authKind}/start">
+        <input type="hidden" name="reconnect" value={row.id} />
+        <button type="submit" class="btn btn-sm btn-primary">Reconnect</button>
+      </form>
+    {/if}
+    <a href="/settings/email-accounts/{row.id}" aria-label="Details of {row.label}" class="btn btn-sm btn-ghost">Details</a>
+  </span>
+{/snippet}
 
 <Page title="Email accounts" size="app" class="flex flex-col gap-5">
   <div class="flex flex-col gap-2">
@@ -67,7 +123,7 @@
       </h1>
       <button
         type="button"
-        onclick={() => openSheet("new")}
+        onclick={() => (adding = true)}
         class="btn btn-md btn-primary shrink-0"
       ><Plus class="h-4 w-4" aria-hidden="true" />Add account</button>
     </div>
@@ -77,67 +133,35 @@
     </p>
   </div>
 
-  {#if data.accounts.length === 0}
-    <EmptyState title="No email accounts configured." hint="Add one - the pipeline has nothing to ingest until it does." />
-  {:else}
-    <ul class="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 items-start gap-3">
-      {#each data.accounts as account (account.id)}
-        {@const rows = details(account)}
-        <Card as="li" class="flex flex-col gap-3 p-4">
-          <div class="flex items-start justify-between gap-3">
-            <div class="flex min-w-0 flex-col gap-1">
-              <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <strong class="break-words text-base text-surface-100">{account.label}</strong>
-                {#if account.isNewsAccount}<Badge tone="muted">Newsletter</Badge>{/if}
-                {#if account.authKind !== "password"}<Badge tone="muted">{PROVIDER_NAMES[account.authKind]}</Badge>{/if}
-                {#if account.oauthError}<Badge tone="warning">Reconnect needed</Badge>{/if}
-              </div>
-              <span class="break-all font-mono text-xs text-surface-300">{account.user}</span>
-              <span class="flex items-center gap-1.5 text-xs text-surface-400">
-                <Server class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span class="break-all font-mono">{account.host}</span>
-              </span>
-            </div>
-            <button
-              type="button"
-              onclick={() => openSheet(account)}
-              aria-label="Edit {account.label}"
-              class="btn btn-sm btn-ghost shrink-0"
-            ><Pencil class="h-3.5 w-3.5" aria-hidden="true" />Edit</button>
-          </div>
-
-          {#if rows.length || account.customInstructions || account.oauthError}
-            <div class="flex flex-col gap-2 border-t border-surface-800 pt-3 text-xs">
-              {#if account.oauthError && account.authKind !== "password"}
-                <!-- A plain post: the answer is a redirect to the provider's own origin. -->
-                <form method="POST" action="/settings/email-accounts/oauth/{account.authKind}/start" class="flex flex-wrap items-center justify-between gap-2">
-                  <input type="hidden" name="reconnect" value={account.id} />
-                  <p class="m-0 min-w-0 text-warning-400">{PROVIDER_NAMES[account.authKind]} no longer lets PIDRA read this mailbox. Its mail is skipped until you reconnect.</p>
-                  <button type="submit" class="btn btn-sm btn-primary shrink-0">Reconnect</button>
-                </form>
-              {/if}
-              {#if rows.length}
-                <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
-                  {#each rows as [name, value] (name)}
-                    <dt class="text-surface-500">{name}</dt>
-                    <dd class="m-0 break-words font-mono text-surface-300">{value}</dd>
-                  {/each}
-                </dl>
-              {/if}
-              {#if account.customInstructions}
-                <p class="m-0 line-clamp-3 whitespace-pre-wrap break-words text-surface-400">{account.customInstructions}</p>
-              {/if}
-            </div>
-          {/if}
-        </Card>
-      {/each}
-    </ul>
+  {#if rows.length > 0}
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-surface-400">
+      <span id="period-label">Average over the last</span>
+      <div role="group" aria-labelledby="period-label" class="w-full sm:w-80">
+        <Segmented options={[...PERIODS]} bind:value={period} />
+      </div>
+      <span class="sm:ml-auto"><span class="font-medium tabular-nums text-surface-100">{fmtRate(totalPerWeek)}</span> mails a week in all</span>
+    </div>
   {/if}
+
+  <DataTable
+    {rows}
+    key={(row) => row.id}
+    mode="cards"
+    caption="Email accounts"
+    emptyTitle="No email accounts configured."
+    emptyHint="Add one: the pipeline has no mail to read until you do."
+    columns={[
+      { key: "account", header: "Account", card: "title", cell: accountCell },
+      { key: "status", header: "Status", card: "row", cell: statusCell },
+      { key: "rate", header: "Mails / week", align: "right", card: "row", cell: rateCell },
+      { key: "trend", header: `Last ${CHART_WEEKS} weeks`, showAt: "lg", card: "hidden", cell: trendCell },
+      { key: "used", header: "Used in briefings", align: "right", card: "row", cell: usedCell },
+      { key: "last", header: "Last mail", card: "row", value: (row) => fmtAgo(row.activity.lastMailAt), class: "whitespace-nowrap text-surface-300" },
+      { key: "action", header: "", align: "right", card: "actions", cell: actionCell },
+    ] as Column<Row>[]}
+  />
 </Page>
 
-<!-- Keyed so every opening starts clean: no address, provider or error left from the last one. -->
-{#if target !== null}
-  {#key target}
-    <AccountSheet {target} onclose={closeSheet} />
-  {/key}
+{#if adding}
+  <AddAccountSheet onclose={() => (adding = false)} />
 {/if}

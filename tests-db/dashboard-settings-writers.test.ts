@@ -17,6 +17,7 @@ await addAccount(database, other, "other@example.test");
 const accounts = await import("../dashboard/src/lib/server/emailAccounts");
 const newsletters = await import("../dashboard/src/lib/server/newsletters");
 const accountPage = await import("../dashboard/src/routes/settings/email-accounts/+page.server");
+const detailPage = await import("../dashboard/src/routes/settings/email-accounts/[id]/+page.server");
 const feedPage = await import("../dashboard/src/routes/settings/newsletters/+page.server");
 const rulePage = await import("../dashboard/src/routes/settings/newsletters/rules/+page.server");
 
@@ -119,11 +120,50 @@ describe("email accounts", () => {
     expect(row).toMatchObject({ isNewsAccount: true, ignore: ["a@example.test", "b@example.test"] });
 
     expect(await accountPage.actions.create(form({ ...fields, password: "" }))).toMatchObject({ status: 400, data: { error: "A password is required." } });
-    expect(await accountPage.actions.update(form({ ...fields, id: "" }))).toMatchObject({ status: 400, data: { error: "Missing account id" } });
-    expect(await accountPage.actions.update(form({ ...fields, id: row!.id, password: "", isNewsAccount: "" }))).toEqual({ ok: true, message: "Account updated." });
-    expect((await accounts.listEmailAccounts(owner))[0]!.isNewsAccount).toBe(false);
-    expect(await accountPage.actions.delete(form({ id: "" }))).toMatchObject({ status: 400 });
-    expect(await accountPage.actions.delete(form({ id: row!.id }))).toEqual({ ok: true, message: "Account deleted." });
+    expect(await stored()).toHaveLength(1);
+  });
+
+  test("the detail page saves one field at a time and leaves every other one as it was", async () => {
+    const { id } = await accounts.createEmailAccount(owner, account({ folder: "News", isNewsAccount: true, customInstructions: "Be brief", ignore: ["a@example.test"] }));
+    const secret = (await stored())[0]!.password;
+    const save = (fields: Record<string, string>, params = { id }) => detailPage.actions.update({ ...form(fields), params });
+    const saved = { ok: true, message: "Saved." };
+    const kept = { label: "Work", host: "imap.example.test", user: "user@example.test", folder: "News", isNewsAccount: true, customInstructions: "Be brief", ignore: ["a@example.test"] };
+
+    expect(await save({ label: " Office " })).toEqual(saved);
+    expect(await accounts.getEmailAccount(owner, id)).toMatchObject({ ...kept, label: "Office" });
+    expect(await save({ isNewsAccount: "false" })).toEqual(saved);
+    expect(await save({ ignore: "b@example.test\n c@example.test ,\n\n" })).toEqual(saved);
+    expect(await accounts.getEmailAccount(owner, id)).toMatchObject({ ...kept, label: "Office", isNewsAccount: false, ignore: ["b@example.test", "c@example.test"] });
+    // An emptied optional field is a value too, not an absent one.
+    expect(await save({ customInstructions: "" })).toEqual(saved);
+    expect(await save({ ignore: "" })).toEqual(saved);
+    expect(await save({ folder: "" })).toEqual(saved);
+    expect(await accounts.getEmailAccount(owner, id)).toMatchObject({ host: kept.host, user: kept.user, folder: "INBOX", customInstructions: null, ignore: [] });
+    expect((await stored())[0]!.password).toBe(secret);
+
+    expect(await save({ password: "a-new-password" })).toEqual(saved);
+    expect(decrypt((await stored())[0]!.password)).toBe("a-new-password");
+
+    expect(await save({ password: "  " })).toMatchObject({ status: 400, data: { error: "Enter the new password." } });
+    expect(await save({ host: " " })).toMatchObject({ status: 400, data: { error: "A host is required." } });
+    expect(await save({ unknown: "x" })).toMatchObject({ status: 400, data: { error: "Nothing to save." } });
+    expect(await rejects(() => save({ label: "X" }, { id: "nonsense" }) as Promise<unknown>)).toMatchObject({ status: 404 });
+    expect(decrypt((await stored())[0]!.password)).toBe("a-new-password");
+  });
+
+  test("the detail page opens and deletes only the signed-in user's own mailbox", async () => {
+    const { id } = await accounts.createEmailAccount(owner, account());
+    const as = (user: string) => ({ ...makeEvent({ body: new FormData(), session: { id: "s", user } }), params: { id } }) as any;
+
+    expect(await detailPage.load(as(owner))).toMatchObject({ account: { id, label: "Work" }, activity: { status: "unread", total: 0 }, senders: [] });
+    expect(JSON.stringify(await detailPage.load(as(owner)))).not.toContain((await stored())[0]!.password);
+    expect(await rejects(async () => detailPage.load(as(other)))).toMatchObject({ status: 404 });
+    expect(await accounts.getEmailAccount(other, id)).toBeNull();
+
+    expect(await rejects(async () => detailPage.actions.delete(as(other)))).toMatchObject({ status: 303, location: "/settings/email-accounts" });
+    expect(await stored()).toHaveLength(1);
+    expect(await rejects(async () => detailPage.actions.delete(as(owner)))).toMatchObject({ status: 303, location: "/settings/email-accounts" });
     expect(await stored()).toEqual([]);
   });
 });

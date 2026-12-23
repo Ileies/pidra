@@ -32,6 +32,7 @@ const PATHS: Record<string, string> = {
   "/[date]/triage": `/${F.TODAY}/triage`,
   "/sources/[name]": "/sources/example-source",
   "/runs/[id]": "/runs/00000000-0000-4000-8000-000000000000",
+  "/settings/email-accounts/[id]": "/settings/email-accounts/00000000-0000-4000-8000-000000000000",
 };
 
 export function pathFor(id: string): string {

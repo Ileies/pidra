@@ -7,7 +7,7 @@
    * `failures` is the sanitised ingest digest (source and kind, no text) from the mirror.
    */
   import Card from "#lib/components/Card.svelte";
-  import { failureLabel, isMailbox, isNewsDesk, type IngestFailure, type IngestFailureKind } from "#lib/pipeline.js";
+  import { FAILURE_TEXT, failureLabel, isMailbox, isNewsDesk, type IngestFailure } from "#lib/pipeline.js";
 
   interface Props {
     failures: IngestFailure[];
@@ -19,14 +19,6 @@
   }
 
   let { failures, date, compact = false, hideLinks = false }: Props = $props();
-
-  const KIND_TEXT: Record<IngestFailureKind, string> = {
-    timeout: "never answered",
-    auth: "rejected the login",
-    connection: "could not be reached",
-    config: "is not configured",
-    unknown: "failed",
-  };
 
   const mailboxes = $derived(failures.filter(isMailbox));
   const others = $derived(failures.filter((f) => !isMailbox(f)));
@@ -53,7 +45,7 @@
       {#each failures as failure (failure.source + failure.kind)}
         <li>
           <span class="font-medium break-all">{failureLabel(failure)}</span>
-          {KIND_TEXT[failure.kind]}{failure.detail ? ` - ${failure.detail}` : ""}
+          {FAILURE_TEXT[failure.kind]}{failure.detail ? ` - ${failure.detail}` : ""}
         </li>
       {/each}
     </ul>

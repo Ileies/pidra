@@ -251,6 +251,7 @@ export const ROUTES: RouteDef[] = [
     surface: "global",
     group: "system",
     icon: ICON.settings,
+    children: ["/settings/email-accounts/[id]"],
     hidden: true,
   },
   {

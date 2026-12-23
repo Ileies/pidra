@@ -88,7 +88,7 @@ export const OAUTH_NOTICES = {
   expired: { ok: false, text: "That sign-in expired or was already used. Start it again." },
   scope: { ok: false, text: "PIDRA was not allowed to read the mail. Sign in again and leave the mail permission ticked." },
   mismatch: { ok: false, text: "You signed in as a different mailbox than this account. Reconnect with the same address." },
-  duplicate: { ok: false, text: "That mailbox is already connected. Use Reconnect on its card if it stopped working." },
+  duplicate: { ok: false, text: "That mailbox is already connected. Use Reconnect in the list if it stopped working." },
   not_found: { ok: false, text: "That account no longer exists or signs in another way." },
   not_configured: { ok: false, text: "Signing in with this provider is not set up on this server yet." },
   failed: { ok: false, text: "The provider did not complete the sign-in. Try again." },

@@ -44,8 +44,10 @@ describe("every server-loaded page", () => {
     }
   });
 
-  test("a page about one run or source answers 404 for an id the account does not have", async () => {
-    await expect((await page("runs/[id]")).load(event("/runs/x", { id: "66666666-6666-4666-8666-666666666666" }))).rejects.toMatchObject({ status: 404 });
+  test.each(["runs/[id]", "settings/email-accounts/[id]"])("%s answers 404 for an id the account does not have, and for one that is no id", async (route) => {
+    for (const id of ["66666666-6666-4666-8666-666666666666", "x"]) {
+      await expect((await page(route)).load(event(`/${route.replace("[id]", id)}`, { id }))).rejects.toMatchObject({ status: 404 });
+    }
   });
 
   test("the welcome checklist starts at zero and offers no feed as added", async () => {

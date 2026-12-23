@@ -1,5 +1,6 @@
 // The add-account sheet on /settings/email-accounts: the address step comes first and is checked in
 // the browser, a provider that cannot be connected gets no form, and a supported one prefills it.
+// The table and the detail page behind it are in `email-account-pages.test.ts`.
 import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/svelte";
 import { tick } from "svelte";
@@ -28,7 +29,7 @@ function match(overrides: Partial<MailProviderMatch>): MailProviderMatch {
 }
 
 async function openAddSheet() {
-  const view = render(EmailAccountsPage, { props: { data: { accounts: [] }, form: null } as never });
+  const view = render(EmailAccountsPage, { props: { data: { accounts: [], activity: {} }, form: null } as never });
   await fireEvent.click(view.getAllByRole("button", { name: /add account/i })[0]);
   await tick();
   const lookup = view.container.ownerDocument.querySelector<HTMLFormElement>("#lookup-form");
@@ -84,19 +85,6 @@ describe("add email account", () => {
     expect(doc().querySelector("#lookup-form")).not.toBeNull();
   });
 
-  test("editing an account skips the address step", async () => {
-    const account = {
-      id: "00000000-0000-4000-8000-000000000001", label: "Private", host: "imap.example.org", user: "jane@example.org",
-      authKind: "password", oauthError: null, oauthErrorAt: null,
-      folder: "INBOX", isNewsAccount: false, customInstructions: null, ignore: null, createdAt: null, updatedAt: null,
-    };
-    const view = render(EmailAccountsPage, { props: { data: { accounts: [account] }, form: null } as never });
-    await fireEvent.click(view.getByRole("button", { name: "Edit Private" }));
-    await tick();
-    expect(doc().querySelector("#lookup-form")).toBeNull();
-    expect(field("host")).toBe("imap.example.org");
-  });
-
   test("a server refusal stays on the address step with its message", async () => {
     const { lookup } = await openAddSheet();
     await enterAddress(lookup, "jane@example.com");
@@ -113,11 +101,6 @@ describe("OAuth mailboxes", () => {
     oauthConfigured: true, host: "", user: "", instructionsHtml: "<p>Sign in with Google.</p>", ...over,
   });
   const button = (text: string) => [...doc().querySelectorAll("button")].find((b) => b.textContent?.includes(text));
-  const oauthAccount = (over: Record<string, unknown> = {}) => ({
-    id: "00000000-0000-4000-8000-000000000002", label: "Work", host: "imap.gmail.com", user: "jane@gmail.com",
-    authKind: "google", oauthError: null, oauthErrorAt: null,
-    folder: "INBOX", isNewsAccount: false, customInstructions: null, ignore: null, createdAt: null, updatedAt: null, ...over,
-  });
 
   test("a Google address gets a sign-in form with no host or password, posting to the provider's start route", async () => {
     const { lookup } = await openAddSheet();
@@ -145,28 +128,5 @@ describe("OAuth mailboxes", () => {
     expect(doc().querySelector("[role=status]")?.textContent).toContain("not set up on this server");
     expect(button("Continue with Google")).toBeUndefined();
     expect(button("Use another address")).toBeDefined();
-  });
-
-  test("editing an OAuth mailbox keeps host and login hidden, has no password and offers Reconnect", async () => {
-    const view = render(EmailAccountsPage, { props: { data: { accounts: [oauthAccount({ oauthError: "invalid_grant", oauthErrorAt: "2026-12-20T06:30:00Z" })] }, form: null } as never });
-    await fireEvent.click(view.getByRole("button", { name: "Edit Work" }));
-    await tick();
-
-    expect(accountForm()!.getAttribute("action")).toBe("?/update");
-    expect(accountForm()!.querySelector("[name=password]")).toBeNull();
-    expect(accountForm()!.querySelector<HTMLInputElement>("[name=host]")!.type).toBe("hidden");
-    expect(field("user")).toBe("jane@gmail.com");
-    expect(doc().body.textContent).toContain("Signed in with Google as");
-    expect(doc().body.textContent).toContain("no longer lets PIDRA read this mailbox (invalid_grant)");
-    const reconnect = doc().querySelector<HTMLFormElement>("form[action='/settings/email-accounts/oauth/google/start']")!;
-    expect(reconnect.querySelector<HTMLInputElement>("[name=reconnect]")!.value).toBe("00000000-0000-4000-8000-000000000002");
-  });
-
-  test("a card flags a dead grant and offers Reconnect, a healthy one does not", async () => {
-    const view = render(EmailAccountsPage, {
-      props: { data: { accounts: [oauthAccount({ oauthError: "invalid_grant" }), oauthAccount({ id: "00000000-0000-4000-8000-000000000003", label: "Fine", user: "a@gmail.com" })] }, form: null } as never,
-    });
-    expect(view.getAllByText("Reconnect needed").length).toBe(1);
-    expect(view.getAllByRole("button", { name: "Reconnect" }).length).toBe(1);
   });
 });

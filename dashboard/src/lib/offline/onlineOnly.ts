@@ -26,6 +26,10 @@ export const ONLINE_ONLY: Readonly<Record<string, { label: string; reason: strin
     label: "Email accounts",
     reason: "Managing IMAP credentials needs a live connection, and offline is never the right place to queue a password change.",
   },
+  "/settings/email-accounts/[id]": {
+    label: "Email account",
+    reason: "A mailbox's settings and mail statistics are read live from the server and are never kept on a device.",
+  },
   "/settings/newsletters": {
     label: "Newsletter sources",
     reason: "RSS feed health is a live query against the pipeline's own tables.",

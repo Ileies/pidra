@@ -20,6 +20,15 @@ export interface StepAttempt {
  */
 export type IngestFailureKind = "timeout" | "auth" | "connection" | "config" | "unknown";
 
+/** Each kind as the end of a sentence that starts with the source's name. */
+export const FAILURE_TEXT: Record<IngestFailureKind, string> = {
+  timeout: "never answered",
+  auth: "rejected the login",
+  connection: "could not be reached",
+  config: "is not configured",
+  unknown: "failed",
+};
+
 export interface IngestFailure {
   /**
    * `imap:<account>`, `rss:<feed>`, `calendar`, `tasks`, or `ingest` when Phase 1 failed as a whole; for

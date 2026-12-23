@@ -63,32 +63,56 @@ export interface OAuthAccountInput extends Omit<EmailAccountInput, "password"> {
   refreshToken: string;
 }
 
-function normalise(input: Partial<EmailAccountInput>): Omit<EmailAccountInput, "password"> {
-  const label = (input.label ?? "").trim();
-  const host = (input.host ?? "").trim();
-  const user = (input.user ?? "").trim();
-  if (!label) throw new EmailAccountError("A label is required.");
-  if (!host) throw new EmailAccountError("A host is required.");
-  if (!user) throw new EmailAccountError("A user is required.");
-
+/** Cleans the fields that are there and leaves the others out; a label, host or user that is there but blank is an error. */
+function clean(patch: Partial<EmailAccountInput>): Partial<Omit<EmailAccountInput, "password">> {
+  const required = (value: string | undefined, name: string) => {
+    if (value === undefined) return undefined;
+    if (!value.trim()) throw new EmailAccountError(`A ${name} is required.`);
+    return value.trim();
+  };
   return {
-    label,
-    host,
-    user,
-    folder: (input.folder ?? "").trim() || "INBOX",
-    isNewsAccount: !!input.isNewsAccount,
-    customInstructions: (input.customInstructions ?? "").trim() || null,
-    ignore: (input.ignore ?? []).map((a) => a.trim()).filter(Boolean),
+    label: required(patch.label, "label"),
+    host: required(patch.host, "host"),
+    user: required(patch.user, "user"),
+    folder: patch.folder === undefined ? undefined : patch.folder.trim() || "INBOX",
+    isNewsAccount: patch.isNewsAccount,
+    customInstructions: patch.customInstructions === undefined ? undefined : (patch.customInstructions ?? "").trim() || null,
+    ignore: patch.ignore?.map((a) => a.trim()).filter(Boolean),
   };
 }
 
-export async function listEmailAccounts(user: TenantId): Promise<EmailAccountRow[]> {
+/** A whole new account: what `clean` does, with the required fields demanded and the rest defaulted. */
+function normalise(input: Partial<EmailAccountInput>): Omit<EmailAccountInput, "password"> {
+  const n = clean({ ...input, label: input.label ?? "", host: input.host ?? "", user: input.user ?? "" });
+  return {
+    label: n.label!,
+    host: n.host!,
+    user: n.user!,
+    folder: n.folder ?? "INBOX",
+    isNewsAccount: !!n.isNewsAccount,
+    customInstructions: n.customInstructions ?? null,
+    ignore: n.ignore ?? [],
+  };
+}
+
+function selectAccounts(user: TenantId, id?: string): Promise<EmailAccountRow[]> {
   return userQuery(user)<EmailAccountRow>`
     SELECT id, label, host, account_user AS "user", folder,
            auth_kind AS "authKind", oauth_error AS "oauthError", oauth_error_at AS "oauthErrorAt",
            is_news_account AS "isNewsAccount", custom_instructions AS "customInstructions",
            ignore, created_at AS "createdAt", updated_at AS "updatedAt"
-    FROM public.email_accounts WHERE user_id = ${user} ORDER BY created_at ASC`;
+    FROM public.email_accounts
+    WHERE user_id = ${user} AND (${id ?? null}::uuid IS NULL OR id = ${id ?? null}::uuid)
+    ORDER BY created_at ASC`;
+}
+
+export function listEmailAccounts(user: TenantId): Promise<EmailAccountRow[]> {
+  return selectAccounts(user);
+}
+
+/** One account, or null when `id` (a uuid, checked by the caller) is not this user's. */
+export async function getEmailAccount(user: TenantId, id: string): Promise<EmailAccountRow | null> {
+  return (await selectAccounts(user, id))[0] ?? null;
 }
 
 export async function createEmailAccount(user: TenantId, input: EmailAccountInput): Promise<{ id: string }> {
@@ -142,20 +166,22 @@ export async function reconnectOAuthEmailAccount(
   throw new OAuthIdentityMismatch("That sign-in was for a different mailbox than this account.");
 }
 
-export async function updateEmailAccount(user: TenantId, id: string, input: EmailAccountInput): Promise<void> {
-  const n = normalise(input);
-  const password = (input.password ?? "").trim();
+/** Changes the fields `patch` has and leaves every other column as it is, so saving one field cannot undo another. */
+export async function updateEmailAccount(user: TenantId, id: string, patch: Partial<EmailAccountInput>): Promise<void> {
+  const n = clean(patch);
+  const password = (patch.password ?? "").trim();
 
   // A blank password keeps the stored one. An OAuth mailbox keeps its host and login too: they belong to the
   // token, and only a fresh sign-in (`reconnectOAuthEmailAccount`) may change who it is.
   const [row] = await userQuery(user)`
     UPDATE public.email_accounts SET
-      label = ${n.label},
-      host = CASE WHEN auth_kind = 'password' THEN ${n.host}::text ELSE host END,
-      account_user = CASE WHEN auth_kind = 'password' THEN ${n.user}::text ELSE account_user END,
-      folder = ${n.folder},
-      is_news_account = ${n.isNewsAccount}, custom_instructions = ${n.customInstructions},
-      ignore = ${n.ignore}::jsonb,
+      label = coalesce(${n.label ?? null}::text, label),
+      host = CASE WHEN auth_kind = 'password' THEN coalesce(${n.host ?? null}::text, host) ELSE host END,
+      account_user = CASE WHEN auth_kind = 'password' THEN coalesce(${n.user ?? null}::text, account_user) ELSE account_user END,
+      folder = coalesce(${n.folder ?? null}::text, folder),
+      is_news_account = coalesce(${n.isNewsAccount ?? null}::boolean, is_news_account),
+      custom_instructions = CASE WHEN ${n.customInstructions !== undefined}::boolean THEN ${n.customInstructions ?? null}::text ELSE custom_instructions END,
+      ignore = coalesce(${n.ignore ?? null}::jsonb, ignore),
       updated_at = now(),
       password = CASE WHEN auth_kind = 'password' THEN coalesce(${password ? encryptSecret(password) : null}::text, password) ELSE password END
     WHERE user_id = ${user} AND id = ${id}

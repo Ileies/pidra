@@ -152,6 +152,13 @@ export function fmtScore(value: number | null | undefined, digits = 1): string {
   return value.toFixed(digits);
 }
 
+/** An average count, "82.3": one decimal so a column lines up, and "<0.1" rather than a zero that is not one. */
+export function fmtRate(value: number | null | undefined): string {
+  if (value == null) return EMPTY;
+  if (value > 0 && value < 0.05) return "<0.1";
+  return value.toLocaleString(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
 /** "2m 14s" from a millisecond duration. */
 export function fmtDuration(ms: number | null | undefined): string {
   if (ms == null) return EMPTY;

@@ -36,9 +36,9 @@ const t0 = performance.now();
 const say = (line: string) => console.log(`[${((performance.now() - t0) / 1000).toFixed(1)}s] ${line}`);
 const mb = (bytes: number) => `${(bytes / 1048576).toFixed(1)} MB`;
 
-/** The host's `psql` as the postgres superuser, one value back. */
+/** The host's `psql` as the postgres superuser, one value back. The query goes over stdin: ssh joins its arguments unquoted, so the remote shell would expand `count(*)`. */
 async function liveValue(query: string): Promise<string> {
-  const out = await $`ssh ${HOST} sudo -u postgres psql -X -At -d ${DB} -c ${query}`.quiet();
+  const out = await $`ssh ${HOST} sudo -u postgres psql -X -At -v ON_ERROR_STOP=1 -d ${DB} < ${new Response(query)}`.quiet();
   return out.stdout.toString().trim();
 }
 

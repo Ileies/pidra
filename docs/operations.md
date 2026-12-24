@@ -265,11 +265,15 @@ Both synthesis calls append a machine-readable `<!--SYSTEM ... -->` JSON block a
 Every pipeline step is wrapped in `withRetry` (`src/pipeline/withRetry.ts`):
 
 - Up to **3 attempts** per step, with a 2 s delay after attempt 1 and 5 s after attempt 2.
+- `BudgetExceeded` and `ModelTimeout` end the step after one attempt.
 - Each failed attempt is recorded as a `StepAttemptError` (`{step, attempt, error, stack, ts}`). When all fail, a `StepError` is thrown carrying the log.
 - `run.ts` catches `StepError` and writes the outcome to `pipeline_runs`: `status`, `failed_step`, `step_errors` (JSONB array), `duration_ms`. The dashboard renders it as an error card with each attempt's message and timestamp and an expandable stack trace.
 
 - Steps the run can do without (quick actions, news editor, news repeat judge (fails open on its own), review absorb, question discovery, question reconcile) use `tolerant(step, fn, fallback, errors, message)` from the same file: retries as above, but on exhaustion the attempts are pushed to `step_errors`, `message` is logged and `fallback()` stands in, so the run continues.
 - `withRetry`, `withFlexRetry` (`src/ai/openai.ts`) and the Brave request loop (`src/search/brave.ts`) are thin callers of the one generic `retry()` in `src/util/retry.ts`; add no new hand-written retry loops.
+- **Model requests** (`src/ai/openai.ts`, `src/ai/model-timeout.ts`): `withFlexRetry` is the only retry layer around a request. The SDK's own retries are off (`maxRetries: 0`), so every retry is counted in `flex_retries`. It makes up to 4 attempts (2 s, 8 s, 20 s apart) on connection errors, 408, 409, 429 and 5xx.
+- **Request deadline:** 15 minutes per request (`MODEL_TIMEOUT_MS`), headers and body, with Bun's own fetch limit off: it cut silent requests off after about 6 minutes, less than a long flex answer takes. A timed-out request is sent at most twice, then becomes `ModelTimeout`, which `withRetry` does not restart a step for, so a silent model ends a call after about 30 minutes.
+- Section 1's attempts share the repeat judge's verdict (`shareSection1Inputs`, `src/pipeline/phase5-synthesis.ts`), so a retry redoes only the writing.
 
 `sweepTenantStaleRuns()` (`src/pipeline/tenant-run-store.ts`, policy in `src/pipeline/stale-runs.ts`) runs at the start of `runPipeline`, before `beginTenantRun` inserts the new run row (`finishTenantRun` closes it): any of the account's `pipeline_runs` rows still `running` more than `STALE_RUN_HOURS` (6) after `started_at` becomes `failed` with `failed_step` "abandoned", a `step_errors` entry, `completed_at` and `duration_ms`, so a run whose process died stops showing as running on `/runs`. A failure of the sweep is logged and never stops the run.
 

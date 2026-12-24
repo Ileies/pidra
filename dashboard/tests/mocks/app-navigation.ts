@@ -12,6 +12,8 @@ export async function invalidate(match: (url: URL) => boolean): Promise<void> {
   invalidated.push(keys.filter((key) => match(new URL(key))).sort());
 }
 
+export async function refreshAll(): Promise<void> {}
+
 /**
  * `goto` calls in order. SvelteKit 3's real `goto` throws for a URL that is no page route; a test
  * lists those URLs in `unroutable` to get the same behaviour.

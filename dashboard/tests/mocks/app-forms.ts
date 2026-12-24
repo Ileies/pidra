@@ -33,4 +33,7 @@ export async function submitEnhanced(form: HTMLFormElement, result: Result): Pro
   return true;
 }
 
+/** Only for pages that post an action themselves; the devalue encoding of `data` is not decoded. */
+export const deserialize = (text: string): Result => JSON.parse(text) as Result;
+
 export type SubmitFunction = (...args: unknown[]) => unknown;

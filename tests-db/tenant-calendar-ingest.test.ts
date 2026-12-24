@@ -151,9 +151,15 @@ test("a parked transport holds no connection in a DB transaction, and a failing 
   try {
     expect(await Promise.race([entered.promise.then(() => true), paused.then(() => false, () => false), Bun.sleep(3000).then(() => false)]))
       .toBe(true);
-    const [activity] = await sql`SELECT count(*)::int AS n FROM pg_stat_activity
-      WHERE usename=${role.role} AND xact_start IS NOT NULL`;
-    expect(activity.n).toBe(0);
+    // pg_stat_activity can lag the previous test's commits by a moment under load: poll, don't sample
+    // once. A transaction held across the parked transport stays open and still fails here.
+    let open = -1;
+    for (const deadline = Date.now() + 2000; open !== 0 && Date.now() < deadline; await Bun.sleep(20)) {
+      const [activity] = await sql`SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE usename=${role.role} AND xact_start IS NOT NULL`;
+      open = activity.n;
+    }
+    expect(open).toBe(0);
 
     const healthy = await ingest(b, outage, list(timed("fixture-healthy-id", "B independently reached storage", outage)));
     expect(healthy).toMatchObject({ stored: 1, successful: 1, failures: [] });

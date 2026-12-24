@@ -71,6 +71,15 @@ describe("selectNotes", () => {
     expect(await names({ sender: null, text: "netcup invoice" })).toEqual(["plain"]);
   });
 
+  test("mailboxes match the mailbox a mail arrived in, and never an item that is not mail", async () => {
+    await database.sql`insert into notes (content, scope, applies_to) values ('the club runs it', 'personal', '{"mailboxes": ["me@club.example.com", "me@tv.example.com"]}')`;
+    const count = async (item: Parameters<typeof selectNotes>[3]) => (await selectNotes(user, "classify", TODAY, item)).length;
+    expect(await count({ sender: "new@example.com", text: "hi", mailbox: "Me@Club.example.com" })).toBe(1);
+    expect(await count({ sender: "new@example.com", text: "hi", mailbox: "me@tv.example.com" })).toBe(1);
+    expect(await count({ sender: "me@club.example.com", text: "me@club.example.com", mailbox: "private@example.com" })).toBe(0);
+    expect(await count({ text: "me@club.example.com" })).toBe(0);
+  });
+
   test("entities match the item text or its entity names", async () => {
     await database.sql`insert into notes (content, scope, applies_to) values ('about acme', 'personal', '{"entities": ["Acme"]}')`;
     expect(await selectNotes(user, "classify", TODAY, { text: "unrelated", entities: ["Acme Corp"] })).toHaveLength(1);

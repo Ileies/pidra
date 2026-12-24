@@ -5,7 +5,8 @@ import { parseJsonRows } from "../util/json";
 import { extractions, activeTopics, sourceQuality, contacts, notes, rawItems } from "../db";
 import type { TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
-import { selectNotes, selectNotesForItems, type NoteItem } from "../notes/select";
+import { claimItem } from "../notes/match";
+import { selectNotesForItems } from "../notes/select";
 import { eq, and, isNull, inArray } from "drizzle-orm";
 import type { CalendarEvent, TodoItem } from "../ingest/google";
 import { runAllSlots, type WebSearchResult } from "../search/slots";
@@ -16,6 +17,7 @@ import { orderNewsletterItems, SECTION1_CAPACITY } from "./section1-handoff";
 import { revivableTopics } from "./topic-lifecycle";
 import { span } from "../util/trace";
 import { gateExtractions, persistGate, type ExtractionWithSource } from "./gate-items";
+import { selectSection2Notes } from "./section2-notes";
 import { prioritiseTodos } from "./todos";
 
 export interface ContextPayload {
@@ -41,17 +43,6 @@ export interface ContextPayload {
   longTermContext: LongTermContext;
 }
 
-/** What a targeted note is matched against for one Section 1 claim: its source, its wording and the names it carries. */
-function itemForNotes(item: ExtractionWithSource): NoteItem {
-  const json = item.extraction.extractedJson ?? {};
-  const names: string[] = Array.isArray(json.entities) ? json.entities.map(String) : [];
-  return {
-    sender: item.sourceName,
-    text: [json.headline, json.key_claim, ...names].filter(Boolean).join("\n"),
-    entities: names,
-  };
-}
-
 export async function runPhase3(
   user: TenantId,
   runDate: string,
@@ -69,7 +60,6 @@ export async function runPhase3(
   const [
     todaysExtractions,
     qualityResult,
-    notesPersonal,
     allContacts,
     calendarRaw,
     todoRaw,
@@ -81,7 +71,6 @@ export async function runPhase3(
       .leftJoin(rawItems, and(eq(rawItems.id, extractions.rawItemId), eq(rawItems.userId, extractions.userId)))
       .where(and(eq(extractions.userId, user), eq(extractions.runDate, runDate)))),
     withPipelineUser(user, (tx) => tx.select().from(sourceQuality).where(eq(sourceQuality.userId, user))),
-    selectNotes(user, "section2", runDate),
     withPipelineUser(user, (tx) => tx.select().from(contacts).where(and(eq(contacts.userId, user), isNull(contacts.removedAt)))),
     withPipelineUser(user, (tx) => tx.select({ rawContent: rawItems.rawContent })
       .from(rawItems)
@@ -118,7 +107,7 @@ export async function runPhase3(
     user,
     "section1",
     runDate,
-    newsletterItems.slice(0, SECTION1_CAPACITY).map(itemForNotes),
+    newsletterItems.slice(0, SECTION1_CAPACITY).map((item) => claimItem(item.sourceName, item.extraction.extractedJson)),
   );
 
   // The remaining sections receive every item the gate passed.
@@ -126,6 +115,7 @@ export async function runPhase3(
     (i) => i.gate.passed && (i.sourceType === "personal_email" || i.sourceType === "sms"),
   );
   const newsItems = items.filter((i) => i.gate.passed && i.sourceType === NEWS_SOURCE_TYPE);
+  const notesPersonal = await selectSection2Notes(user, runDate, personalItems, calendarItems, todoItems);
 
   // Every newsletter item that passed the gate cleared the threshold, so the two are the same
   // figure now.

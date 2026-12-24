@@ -39,7 +39,7 @@ const MAX_PER_MAIL = 2;
 /** The standing instructions for the day's mails: untargeted `actions` notes, plus targeted ones that apply to at least one of the mails. */
 async function instructionsFor(user: TenantId, runDate: string, mails: Mail[]): Promise<string[]> {
   const rows = (await selectStepNotes(user, "actions", runDate))
-    .filter((note) => !isTargeted(note.appliesTo) || mails.some((mail) => matchesItem(note.appliesTo, { sender: mail.sender, text: mail.text })));
+    .filter((note) => !isTargeted(note.appliesTo) || mails.some((mail) => matchesItem(note.appliesTo, { sender: mail.sender, text: mail.text, mailbox: mail.mailbox })));
   await recordLoads(user, "actions", runDate, rows);
   return rows.map((note) => note.content);
 }

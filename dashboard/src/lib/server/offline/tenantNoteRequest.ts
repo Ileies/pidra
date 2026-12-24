@@ -8,6 +8,7 @@ const id = z.uuid();
 const expiry = z.string().nullable();
 const targets = z.object({
   senders: z.array(z.string()).optional(), keywords: z.array(z.string()).optional(), entities: z.array(z.string()).optional(),
+  mailboxes: z.array(z.string()).optional(),
 }).strict().nullable().optional();
 const targeting = {
   steps: z.array(z.string()).optional(), appliesTo: targets, activeFrom: expiry.optional(),

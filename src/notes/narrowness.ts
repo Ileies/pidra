@@ -11,7 +11,7 @@ export const DORMANT_DAYS = 30;
 export const NARROWNESS = ["always", "step", "targeted", "dated"] as const;
 export type Narrowness = (typeof NARROWNESS)[number];
 
-type Targets = Partial<Record<"senders" | "entities" | "keywords", string[]>>;
+type Targets = Partial<Record<"senders" | "entities" | "keywords" | "mailboxes", string[]>>;
 
 /** The fields narrowness reads; the row shape on either side maps onto it. */
 export interface NarrowFields {

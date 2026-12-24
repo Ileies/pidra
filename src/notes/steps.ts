@@ -14,6 +14,8 @@ export interface NoteTargets {
   entities?: string[];
   /** Substring of the item text. */
   keywords?: string[];
+  /** Substring of the login of the reader's own mailbox the mail arrived in (`raw_items.account_id`). */
+  mailboxes?: string[];
 }
 
 /**

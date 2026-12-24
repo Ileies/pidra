@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * The "where it loads" part of the note editor: which steps read the note, which senders, entities or
-   * keywords it is for, and the day it starts. Empty everywhere means it loads wherever its scope
+   * The "where it loads" part of the note editor: which steps read the note, which senders, entities,
+   * keywords or mailboxes it is for, and the day it starts. Empty everywhere means it loads wherever its scope
    * reaches. Collapsed unless the note is already narrowed, so a plain note's editor stays short.
    */
   import { NOTE_STEPS } from "$pipeline/notes/steps";
@@ -16,7 +16,7 @@
   let { draft = $bindable() }: Props = $props();
 
   const narrowed = $derived(
-    draft.steps.length > 0 || draft.senders !== "" || draft.entities !== "" || draft.keywords !== "" || draft.activeFrom !== "",
+    draft.steps.length > 0 || draft.senders !== "" || draft.entities !== "" || draft.keywords !== "" || draft.mailboxes !== "" || draft.activeFrom !== "",
   );
 
   function toggle(step: string) {
@@ -49,7 +49,7 @@
       </div>
     </div>
 
-    <div class="grid gap-2 sm:grid-cols-3">
+    <div class="grid gap-2 sm:grid-cols-2">
       {#each TARGET_FIELDS as field (field.key)}
         <label class="flex min-w-0 flex-col gap-1">
           <span>{field.label} <span class="opacity-70">(comma-separated)</span></span>
@@ -72,6 +72,6 @@
       {/if}
     </label>
 
-    <p>A note with a sender, entity or keyword loads only for items that match all the lists you fill in. Section 1 loads it when it matches at least one of today's items. Section 2, News and the question check have no single item and never load it.</p>
+    <p>A note with a sender, entity, keyword or mailbox loads only for items that match all the lists you fill in. Both report sections and the question check load it when it matches at least one of today's items. News never loads it.</p>
   </div>
 </details>

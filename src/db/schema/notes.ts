@@ -2,6 +2,7 @@ import { index, jsonb, pgTable, primaryKey, text, foreignKey, uniqueIndex, uuid 
 import { sql } from "drizzle-orm";
 import { createdAt, dateStr, pk, timestamptz } from "./columns";
 import { ownerId } from "./tenancy";
+import type { NoteTargets } from "../../notes/steps";
 import { skillExecutions } from "./config";
 import { chatConversations } from "./chat";
 
@@ -30,8 +31,8 @@ export const notes = pgTable("notes", {
   sourceKey: text("source_key"),
   /** Pipeline steps that load this note (`NoteStep` in src/notes/select.ts); empty means every step its scope reaches. */
   steps: text("steps").array().notNull().default(sql`'{}'::text[]`),
-  /** Narrowing to the item being processed: `{ senders?, entities?, keywords? }` (`NoteTargets` in src/notes/select.ts). Null means always. */
-  appliesTo: jsonb("applies_to").$type<{ senders?: string[]; entities?: string[]; keywords?: string[] }>(),
+  /** Narrowing to the item being processed: `{ senders?, entities?, keywords?, mailboxes? }` (`NoteTargets` in src/notes/steps.ts). Null means always. */
+  appliesTo: jsonb("applies_to").$type<NoteTargets>(),
   /** First day the note is live; pairs with `expiresAt`. Null means live from creation. */
   activeFrom: dateStr("active_from"),
 }, (t) => [
@@ -51,7 +52,7 @@ export const noteRevisions = pgTable("note_revisions", {
   previousExpiresAt: dateStr("previous_expires_at"),
   /** Targeting before the change. `previousSteps` null marks a revision from before targeting existed: a revert leaves the three targeting fields alone then. */
   previousSteps: text("previous_steps").array(),
-  previousAppliesTo: jsonb("previous_applies_to").$type<{ senders?: string[]; entities?: string[]; keywords?: string[] }>(),
+  previousAppliesTo: jsonb("previous_applies_to").$type<NoteTargets>(),
   previousActiveFrom: dateStr("previous_active_from"),
   changedBy: text("changed_by").notNull(), // user | chat | system | harvest
   skillExecutionId: uuid("skill_execution_id"),

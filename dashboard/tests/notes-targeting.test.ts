@@ -18,11 +18,20 @@ const draftOf = (row: NoteRow, extra: Partial<Draft> = {}): Draft => ({
 
 describe("draft targeting", () => {
   test("comma-separated lists become applies_to, trimmed and de-duplicated, and an empty draft is null", () => {
-    expect(targetsOf({ senders: " netcup, Netcup.de ,netcup", entities: "", keywords: "invoice" })).toEqual({
+    expect(targetsOf({ senders: " netcup, Netcup.de ,netcup", entities: "", keywords: "invoice", mailboxes: "" })).toEqual({
       senders: ["netcup", "Netcup.de"],
       keywords: ["invoice"],
     });
-    expect(targetsOf({ senders: " , ", entities: "", keywords: "" })).toBeNull();
+    expect(targetsOf({ senders: " , ", entities: "", keywords: "", mailboxes: "" })).toBeNull();
+  });
+
+  test("a mailbox target survives the editor: shown in the draft, kept when untouched, sent when changed", () => {
+    const row = note("n1", { applies_to: { mailboxes: ["me@example.com"] } });
+    expect(draftTargeting(row).mailboxes).toBe("me@example.com");
+    expect(targetingPatch(row, draftOf(row))).toEqual({});
+    expect(targetingPatch(row, draftOf(row, { mailboxes: "me@example.com, work@example.com" }))).toEqual({
+      applies_to: { mailboxes: ["me@example.com", "work@example.com"] },
+    });
   });
 
   test("an untouched draft produces no patch, and only the changed targeting fields are sent", () => {

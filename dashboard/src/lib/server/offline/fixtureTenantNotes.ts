@@ -23,6 +23,7 @@ const fields = {
     senders: z.array(text).optional(),
     keywords: z.array(text).optional(),
     entities: z.array(text).optional(),
+    mailboxes: z.array(text).optional(),
   }).nullable().optional(),
   active_from: day,
 };

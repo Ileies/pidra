@@ -5,7 +5,7 @@
 import { NoteError } from "./errors";
 import { NOTE_STEPS, type NoteStep, type NoteTargets } from "./select";
 
-export const TARGET_KEYS = ["senders", "entities", "keywords"] as const;
+export const TARGET_KEYS = ["senders", "entities", "keywords", "mailboxes"] as const;
 
 /** Lower-cased, de-duplicated and checked against `NOTE_STEPS`. */
 export function normaliseSteps(steps: string[]): NoteStep[] {
@@ -41,7 +41,7 @@ export function listFromText(value: unknown): string[] {
   return text.split(",").map((v) => v.trim()).filter(Boolean);
 }
 
-/** The flat `senders` / `entities` / `keywords` skill parameters as one `applies_to`; undefined when none was passed. */
+/** The flat `senders` / `entities` / `keywords` / `mailboxes` skill parameters as one `applies_to`; undefined when none was passed. */
 export function targetsFromParams(params: Record<string, unknown>): NoteTargets | undefined {
   const given = TARGET_KEYS.filter((k) => params[k] !== undefined && params[k] !== null && params[k] !== "");
   if (given.length === 0) return undefined;

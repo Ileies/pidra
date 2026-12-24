@@ -14,11 +14,11 @@
  * What Section 2 receives is every item answer of the last `ANSWER_DAYS`, so an answer sent after
  * one briefing went out is used by the next run's.
  */
-import { squash } from "../util/text";
 import { and, eq } from "drizzle-orm";
 import { extractions, rawItems } from "../db";
 import type { TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
+import { splitMail } from "../context/mail";
 import { staleContextCandidates } from "./stale-context-questions";
 import { capCreated, mechanicalPlan } from "../questions/plan";
 import { reconcileQueue, type CandidateInput } from "../questions/reconcile";
@@ -50,14 +50,6 @@ export interface GateResult {
   aiCalls: number;
 }
 
-/** `raw_content` of a mail is "Subject: ...\nFrom: ...\n\n<body>" (`src/ingest/imap.ts`). */
-function splitMail(raw: string | null): { subject: string | null; body: string } {
-  const text = raw ?? "";
-  const subject = text.match(/^Subject: (.*)$/m)?.[1]?.trim() || null;
-  const cut = text.indexOf("\n\n");
-  return { subject, body: squash(cut >= 0 ? text.slice(cut + 2) : text) };
-}
-
 /** This run's mail that the classifier could not place, minus anything a question already carries. */
 async function candidatesFor(user: TenantId, runDate: string, asked: ReadonlySet<string>): Promise<CandidateInput[]> {
   const rows = await withPipelineUser(user, (tx) => tx
@@ -67,6 +59,7 @@ async function candidatesFor(user: TenantId, runDate: string, asked: ReadonlySet
       sourceName: rawItems.sourceName,
       sourceType: rawItems.sourceType,
       rawContent: rawItems.rawContent,
+      mailbox: rawItems.accountId,
       extractedJson: extractions.extractedJson,
     })
     .from(extractions)
@@ -83,6 +76,7 @@ async function candidatesFor(user: TenantId, runDate: string, asked: ReadonlySet
         kind: "item" as const,
         question: row.questionForUser?.trim() || `Who or what is ${from}, and why did they get in touch?`,
         source: { extraction_id: row.id, from, subject, source_type: row.sourceType, run_date: runDate },
+        noteItem: { sender: from, text: row.rawContent, mailbox: row.mailbox },
         detail: {
           type: json.type ?? null,
           urgency: json.urgency ?? null,

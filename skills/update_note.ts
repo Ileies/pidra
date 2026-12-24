@@ -1,6 +1,7 @@
 import { provenanceOf, type Skill } from "../src/skills/loader";
 import { expiryInDays, getNote, updateNote, NOTE_SCOPES, type NoteWrite } from "../src/notes/store";
 import { listFromText, targetsFromParams } from "../src/notes/targeting";
+import { describeReach } from "../src/notes/reach";
 import { NOTE_STEPS } from "../src/notes/select";
 
 /**
@@ -25,9 +26,10 @@ const skill: Skill = {
     expires_in_days: { type: "number", required: false, description: "New expiry this many days from today, 1 to 3650. Ignored when expires_at is given. Default: expiry unchanged" },
     active_from: { type: "string", required: false, description: "New first day the note applies, YYYY-MM-DD, or 'none' to apply at once. Default: unchanged" },
     steps: { type: "string", required: false, description: `Comma-separated pipeline steps that load the note, from: ${NOTE_STEPS.join(", ")}, or 'none' for every step its scope reaches. Replaces the old list. Default: unchanged` },
-    senders: { type: "string", required: false, description: "Comma-separated senders (substring match). Passing any of senders, entities or keywords replaces the note's whole targeting, so give every list to keep; 'none' clears one. Default: targeting unchanged" },
+    senders: { type: "string", required: false, description: "Comma-separated senders (substring match). Passing any of senders, entities, keywords or mailboxes replaces the note's whole targeting, so give every list to keep; 'none' clears one. Default: targeting unchanged" },
     entities: { type: "string", required: false, description: "Comma-separated names (substring match). See senders. Default: targeting unchanged" },
     keywords: { type: "string", required: false, description: "Comma-separated words that must appear in the item text. See senders. Default: targeting unchanged" },
+    mailboxes: { type: "string", required: false, description: "Comma-separated addresses of the user's own mailboxes the mail arrived in. See senders. Default: targeting unchanged" },
   },
   execute: async (params, ctx) => {
     const noteId = String(params.note_id ?? "");
@@ -62,7 +64,7 @@ const skill: Skill = {
 
     const note = await updateNote(ctx.user, noteId, patch, provenanceOf(ctx));
 
-    return `Note ${note.id} updated (scope: ${note.scope}). The previous version is in the note's history.`;
+    return `Note ${note.id} updated (scope: ${note.scope}). The previous version is in the note's history. ${await describeReach(ctx.user, note)}`;
   },
 };
 

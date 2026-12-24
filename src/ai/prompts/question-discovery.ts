@@ -22,7 +22,7 @@ Input (JSON):
   anything of the same shape again. "open" is still waiting: never ask it again
 - calendar: events from the last 30 days and the next 14, each with how many events share its title
 - tasks: the reader's open to-dos, by list
-- mail: personal mail and SMS of the last 7 days: sender, subject, the classifier's reading, an
+- mail: personal mail and SMS of the last 7 days: sender, the reader's mailbox it came to, subject, the classifier's reading, an
   excerpt. Receipts, payments and bookings count: they name people, places and plans
 - news: the stories the last briefings carried, with the group they ran under
 

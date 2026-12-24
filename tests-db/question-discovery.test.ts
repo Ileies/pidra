@@ -70,8 +70,19 @@ describe("what the discovery call is shown", () => {
 
     expect(calls[0].tasks).toEqual({ Plans: ["Theory exam"] });
     expect(calls[0].mail).toEqual([
-      { type: "personal_email", date: addDays(today, -1), from: "service@example.com", subject: "You sent a payment", reading: "automated: Check the payment", excerpt: "You sent 26 EUR to Alex Example." },
+      { type: "personal_email", date: addDays(today, -1), from: "service@example.com", mailbox: null, subject: "You sent a payment", reading: "automated: Check the payment", excerpt: "You sent 26 EUR to Alex Example." },
     ]);
+  });
+
+  test("a targeted note comes along when this week's mail matches it, by sender or by mailbox", async () => {
+    const id = await raw("personal_email", today, "Subject: Studio\nFrom: r\n\nSaturday at nine", "ruth@club.example.com");
+    await database.sql`update raw_items set account_id = 'me@club.example.com' where id = ${id}`;
+    await database.sql`insert into notes (content, scope, applies_to) values
+      ('the club runs this mailbox', 'personal', '{"mailboxes": ["me@club"]}'),
+      ('about someone else', 'personal', '{"senders": ["other@"]}')`;
+    await discover();
+    expect(JSON.stringify(calls[0])).toContain("the club runs this mailbox");
+    expect(JSON.stringify(calls[0])).not.toContain("about someone else");
   });
 
   test("the last reports' stories without links, and the earlier questions with their status and answer", async () => {

@@ -49,7 +49,7 @@ export async function selectStepNotes(user: TenantId, step: NoteStep, runDate: s
 export const MAX_ITEM_NOTES = 15;
 
 /**
- * Notes for a stage that reads many items in one call (Section 1): every untargeted note, then each
+ * Notes for a stage that reads many items in one call (Section 1, Section 2, the question calls): every untargeted note, then each
  * targeted one that matches at least one of `items`, capped at `MAX_ITEM_NOTES` (oldest first). A
  * targeted note matching no item stays out and is not recorded as loaded.
  */
@@ -64,7 +64,7 @@ export async function selectNotesForItems(user: TenantId, step: NoteStep, runDat
   return used;
 }
 
-/** Live notes for `step` on `runDate`. Pass the `item` the stage is about to process; a stage with no single item (Section 2, news, reconcile) passes none and so never loads targeted notes; Section 1 uses `selectNotesForItems`. */
+/** Live notes for `step` on `runDate`. Pass the `item` the stage is about to process; a stage with no item (news) passes none and so never loads targeted notes; one that reads many uses `selectNotesForItems`. */
 export async function selectNotes(user: TenantId, step: NoteStep, runDate: string, item?: NoteItem): Promise<Note[]> {
   const rows = notesForItem(await selectStepNotes(user, step, runDate), item);
   await recordLoads(user, step, runDate, rows);

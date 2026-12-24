@@ -7,7 +7,7 @@ import { and, desc, eq, gte, inArray, isNull, notInArray } from "drizzle-orm";
 import { contacts, dailyReports, extractions, questions, rawItems } from "../db/schema";
 import type { TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
-import { selectNotes } from "../notes/select";
+import { selectNotesForItems } from "../notes/select";
 import { activePrompt } from "../ai/active-prompts";
 import { extractJson, usageTally } from "../ai/openai";
 import { formatForPrompt } from "../context/corrections";
@@ -140,6 +140,7 @@ async function recentMail(user: TenantId) {
     .select({
       type: rawItems.sourceType,
       from: rawItems.sourceName,
+      mailbox: rawItems.accountId,
       raw: rawItems.rawContent,
       runDate: rawItems.runDate,
       extracted: extractions.extractedJson,
@@ -157,6 +158,7 @@ async function recentMail(user: TenantId) {
       type: r.type,
       date: r.runDate,
       from: r.from,
+      mailbox: r.mailbox,
       subject: text.match(/^Subject: (.*)$/m)?.[1]?.trim() ?? null,
       reading: squash([json.email_category ?? json.type, json.action_required].filter(Boolean).join(": "), 250) || null,
       excerpt: squash(cut >= 0 ? text.slice(cut + 2) : text, 400),
@@ -206,9 +208,8 @@ export async function discoverQuestions(
     return none;
   }
 
-  const [longTermContext, noteRows, contactRows, calendar, tasks, mail, news, asked] = await Promise.all([
+  const [longTermContext, contactRows, calendar, tasks, mail, news, asked] = await Promise.all([
     opts.longTermContext ?? loadLongTermContext(user),
-    selectNotes(user, "reconcile", today),
     withPipelineUser(user, (tx) => tx
       .select({ name: contacts.name, identifier: contacts.identifier, relationship: contacts.relationship })
       .from(contacts)
@@ -219,6 +220,11 @@ export async function discoverQuestions(
     recentMail(user),
     recentNews(user),
     askedBefore(user),
+  ]);
+  // With the targeted notes on what is about to be looked at, or it asks about something a note already explains.
+  const noteRows = await selectNotesForItems(user, "reconcile", today, [
+    ...mail.map((m) => ({ sender: m.from, text: [m.subject, m.excerpt].filter(Boolean).join("\n"), mailbox: m.mailbox })),
+    ...calendar.map((e) => ({ text: [e.title, e.location, e.description].filter(Boolean).join("\n") })),
   ]);
 
   const payload = {

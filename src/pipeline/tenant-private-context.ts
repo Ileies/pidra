@@ -3,14 +3,13 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { contacts, extractions, rawItems, sourceQuality } from "../db/schema";
 import { requireTenantId, type TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
-import { recordLoads } from "../notes/loads";
-import { matchesItem, type NoteItem } from "../notes/match";
-import { isTargeted } from "../notes/narrowness";
-import { MAX_ITEM_NOTES, selectNotes, selectStepNotes } from "../notes/select";
+import { claimItem } from "../notes/match";
+import { selectNotesForItems } from "../notes/select";
 import { isLocalDate } from "../util/time";
 import { gateExtractions, type ExtractionWithSource } from "./gate-selection";
 import type { ContextPayload } from "./phase3-context";
 import { handoffForOrder, orderNewsletterItems, SECTION1_CAPACITY } from "./section1-handoff";
+import { selectSection2Notes } from "./section2-notes";
 
 const PRIVATE_SOURCE_TYPES = ["newsletter", "personal_email", "sms"] as const;
 const PERSIST_CHUNK = 500;
@@ -67,25 +66,6 @@ async function persistOwnedGate(
   }
 }
 
-function itemForNotes(item: ExtractionWithSource): NoteItem {
-  const json = item.extraction.extractedJson ?? {};
-  const names = Array.isArray(json.entities) ? json.entities.filter((name) => typeof name === "string") : [];
-  return { sender: item.sourceName, text: [json.headline, json.key_claim, ...names].filter(Boolean).join("\n"), entities: names };
-}
-
-/** Same matching order and cap as the briefing's current Section 1 selection. */
-async function loadIntelNotes(user: TenantId, day: string, items: ExtractionWithSource[]) {
-  const candidates = await selectStepNotes(user, "section1", day);
-  const input = items.map(itemForNotes);
-  const notes = [
-    ...candidates.filter((note) => !isTargeted(note.appliesTo)),
-    ...candidates.filter((note) => isTargeted(note.appliesTo) && input.some((item) => matchesItem(note.appliesTo, item)))
-      .slice(0, MAX_ITEM_NOTES),
-  ];
-  await recordLoads(user, "section1", day, notes);
-  return notes;
-}
-
 /** Only this account's current-run source material. The actual prompt uses only the top 30. */
 export async function loadTenantPrivateContext(
   account: TenantId, date: string,
@@ -105,8 +85,8 @@ export async function loadTenantPrivateContext(
 
   const selectedNewsletterItems = newsletters.slice(0, SECTION1_CAPACITY);
   const [notesIntel, notesPersonal, knownContacts] = await Promise.all([
-    loadIntelNotes(user, date, selectedNewsletterItems),
-    selectNotes(user, "section2", date),
+    selectNotesForItems(user, "section1", date, selectedNewsletterItems.map((item) => claimItem(item.sourceName, item.extraction.extractedJson))),
+    selectSection2Notes(user, date, personalItems, [], []),
     withPipelineUser(user, (tx) => tx.select().from(contacts)
       .where(and(eq(contacts.userId, user), isNull(contacts.removedAt)))),
   ]);

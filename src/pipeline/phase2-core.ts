@@ -134,7 +134,7 @@ interface RunClassificationContext {
 
 /** What `item` is classified with: the notes that apply to its sender and text, newest `MAX_CLASSIFICATION_NOTES` of them (relevance filters first, recency only trims what is left). */
 function classificationContextFor(ctx: RunClassificationContext, item: ExtractionItem): ClassificationContext {
-  const applicable = notesForItem(ctx.noteRows, { sender: item.sourceName, text: item.rawContent });
+  const applicable = notesForItem(ctx.noteRows, { sender: item.sourceName, text: item.rawContent, mailbox: item.accountId });
   // `selectStepNotes` is oldest first; the cap keeps the newest.
   const used = applicable.reverse().slice(0, MAX_CLASSIFICATION_NOTES);
   for (const n of used) ctx.usedNoteIds.add(n.id);

@@ -1,5 +1,5 @@
 /**
- * Draft, patch and display helpers for a note's targeting (steps, senders/entities/keywords, start day).
+ * Draft, patch and display helpers for a note's targeting (steps, senders/entities/keywords/mailboxes, start day).
  * The server validates and normalises; this only converts between what the editor holds and the API shape.
  */
 import type { NoteTargets } from "$pipeline/notes/steps";
@@ -10,6 +10,7 @@ export const TARGET_FIELDS = [
   { key: "senders", label: "Senders", hint: "Names, addresses or domains, e.g. netcup" },
   { key: "entities", label: "Entities", hint: "People or companies mentioned in the item" },
   { key: "keywords", label: "Keywords", hint: "Words that must appear in the item" },
+  { key: "mailboxes", label: "Mailboxes", hint: "Your own address the mail arrived in" },
 ] as const;
 
 /** What each step does with a note, for the editor's chips. */
@@ -27,7 +28,7 @@ const toList = (text: string) => [...new Set(text.split(",").map((v) => v.trim()
 const toText = (list: string[] | undefined) => (list ?? []).join(", ");
 
 /** The `applies_to` an editor draft describes; null when no list has an entry. */
-export function targetsOf(draft: Pick<Draft, "senders" | "entities" | "keywords">): NoteTargets | null {
+export function targetsOf(draft: Pick<Draft, "senders" | "entities" | "keywords" | "mailboxes">): NoteTargets | null {
   const out: NoteTargets = {};
   for (const { key } of TARGET_FIELDS) {
     const list = toList(draft[key]);
@@ -37,13 +38,14 @@ export function targetsOf(draft: Pick<Draft, "senders" | "entities" | "keywords"
 }
 
 /** The targeting part of a draft, from a stored note or empty for a new one. */
-export function draftTargeting(note?: NoteRow): Pick<Draft, "activeFrom" | "steps" | "senders" | "entities" | "keywords"> {
+export function draftTargeting(note?: NoteRow): Pick<Draft, "activeFrom" | "steps" | "senders" | "entities" | "keywords" | "mailboxes"> {
   return {
     activeFrom: note?.active_from ?? "",
     steps: [...(note?.steps ?? [])],
     senders: toText(note?.applies_to?.senders),
     entities: toText(note?.applies_to?.entities),
     keywords: toText(note?.applies_to?.keywords),
+    mailboxes: toText(note?.applies_to?.mailboxes),
   };
 }
 

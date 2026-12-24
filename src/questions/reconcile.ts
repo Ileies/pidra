@@ -9,7 +9,7 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import { contacts } from "../db/schema";
 import type { TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
-import { selectNotes } from "../notes/select";
+import { selectNotesForItems, type NoteItem } from "../notes/select";
 import { activePrompt } from "../ai/active-prompts";
 import { extractJson, usageTally } from "../ai/openai";
 import { formatForPrompt } from "../context/corrections";
@@ -73,6 +73,8 @@ const SCHEMA = {
 /** A candidate as the model sees it: the mail's classification and an excerpt, not the whole mail. */
 export interface CandidateInput extends Candidate {
   detail?: Record<string, unknown>;
+  /** What targeted notes are matched against, so a note about this sender or mailbox can settle the question. Never sent to the model. */
+  noteItem?: NoteItem;
 }
 
 export interface ReconcileResult {
@@ -90,6 +92,14 @@ function sendersOf(open: Question[], candidates: Candidate[]): string[] {
       ...open.flatMap((q) => q.sources.map((s) => s.from.toLowerCase())),
       ...candidates.flatMap((c) => (c.source ? [c.source.from.toLowerCase()] : [])),
     ]),
+  ];
+}
+
+/** The questions as items a targeted note can match: by sender, by wording, and for this run's mail by its text and mailbox. */
+function noteItems(open: Question[], candidates: CandidateInput[]): NoteItem[] {
+  return [
+    ...open.flatMap((q) => [{ text: q.question }, ...q.sources.map((s) => ({ sender: s.from, text: [s.subject, q.question].filter(Boolean).join("\n") }))]),
+    ...candidates.map((c) => c.noteItem ?? { sender: c.source?.from, text: c.question }),
   ];
 }
 
@@ -113,7 +123,7 @@ export async function reconcileQueue(
   const [longTermContext, answered, noteRows, contactRows] = await Promise.all([
     opts.longTermContext ?? loadLongTermContext(user),
     listRecentlyAnswered(user, ANSWER_MEMORY_DAYS),
-    selectNotes(user, "reconcile", today),
+    selectNotesForItems(user, "reconcile", today, noteItems(open, candidates)),
     senders.length > 0
       ? withPipelineUser(user, (tx) => tx.select().from(contacts)
         .where(and(eq(contacts.userId, user), inArray(contacts.identifier, senders), isNull(contacts.removedAt))))

@@ -2,12 +2,21 @@
 import { isTargeted } from "./narrowness";
 import type { NoteTargets } from "./steps";
 import type { Note } from "./store";
+import type { ExtractedJson } from "../db/schema";
 
 /** What one stage input offers for `applies_to` matching. Items without a sender (calendar, tasks) leave `sender` out, so a `senders` target never matches them. */
 export interface NoteItem {
   sender?: string | null;
   text?: string | null;
   entities?: string[];
+  /** The reader's mailbox a mail arrived in; absent for everything that is not mail. */
+  mailbox?: string | null;
+}
+
+/** A newsletter claim as Section 1 matches notes against it: its source, its wording and the names it carries. */
+export function claimItem(source: string | null, json: ExtractedJson | null): NoteItem {
+  const entities = Array.isArray(json?.entities) ? json.entities.filter((name) => typeof name === "string") : [];
+  return { sender: source, text: [json?.headline, json?.key_claim, ...entities].filter(Boolean).join("\n"), entities };
 }
 
 const clean = (list: string[] | undefined) => (list ?? []).map((s) => s.trim().toLowerCase()).filter(Boolean);
@@ -24,10 +33,13 @@ export function matchesItem(targets: NoteTargets | null | undefined, item?: Note
   const senders = clean(targets?.senders);
   const wantedEntities = clean(targets?.entities);
   const keywords = clean(targets?.keywords);
+  const mailboxes = clean(targets?.mailboxes);
+  const mailbox = (item.mailbox ?? "").toLowerCase();
   return (
     (senders.length === 0 || senders.some((s) => sender.includes(s))) &&
     (wantedEntities.length === 0 || wantedEntities.some((e) => text.includes(e) || entities.some((x) => x.includes(e)))) &&
-    (keywords.length === 0 || keywords.some((k) => text.includes(k)))
+    (keywords.length === 0 || keywords.some((k) => text.includes(k))) &&
+    (mailboxes.length === 0 || mailboxes.some((m) => mailbox.includes(m)))
   );
 }
 

@@ -154,6 +154,7 @@ export interface Draft {
   senders: string;
   entities: string;
   keywords: string;
+  mailboxes: string;
   saving: boolean;
   error: string | null;
 }

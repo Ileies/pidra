@@ -16,6 +16,8 @@ export interface Mail {
   sourceType: string;
   /** Sender address or phone number (`raw_items.source_name`); what a note's `applies_to.senders` matches. */
   sender: string | null;
+  /** The reader's mailbox it arrived in, for `applies_to.mailboxes`; null for SMS. */
+  mailbox: string | null;
   receivedAt: string | null;
   text: string;
   classification: Record<string, unknown>;
@@ -33,6 +35,7 @@ export async function candidateMails(user: TenantId, runDate: string): Promise<M
       rawItemId: rawItems.id,
       sourceType: rawItems.sourceType,
       sender: rawItems.sourceName,
+      mailbox: rawItems.accountId,
       receivedAt: rawItems.receivedAt,
       rawContent: rawItems.rawContent,
       json: extractions.extractedJson,
@@ -59,6 +62,7 @@ export async function candidateMails(user: TenantId, runDate: string): Promise<M
       extractionIds: [row.extractionId],
       sourceType: row.sourceType,
       sender: row.sender,
+      mailbox: row.mailbox,
       receivedAt: row.receivedAt,
       text: stripControlChars(row.rawContent ?? "").slice(0, MAIL_CHARS),
       classification: {

@@ -82,7 +82,27 @@ describe("describeReach", () => {
     await mail("a@example.com", "The Zebra project starts");
     const text = await describeReach(user, note({ scope: "intel", appliesTo: { entities: ["Zebra"] } }));
     expect(text).toStartWith("PROBLEM");
-    expect(text).toContain("only scope personal reads");
+    expect(text).toContain("But 1 mails and SMS match (a@example.com (1)), which only scope personal");
+  });
+
+  test("a note limited to the question check reads mail, so it is not reported as broken", async () => {
+    await mail("a@example.com", "Zebra");
+    expect(await describeReach(user, note({ steps: ["reconcile"], appliesTo: { keywords: ["zebra"] } }))).toContain("1 of 1 mails and SMS");
+  });
+
+  test("events and dated tasks count once each however often they were snapshotted; undated tasks do not", async () => {
+    const agenda = (type: string, date: string, entry: object) => database.sql`insert into raw_items (run_date, source_type, source_name, raw_content)
+      values (${date}::date, ${type}, 'Google', ${JSON.stringify(entry)})`;
+    for (const date of [today, addDays(today, -1)]) {
+      await agenda("calendar", date, { id: "e", title: "Dentist", location: "Main street" });
+      await agenda("todo", date, { id: "t", title: "Renew passport", due: today });
+      await agenda("todo", date, { id: "u", title: "Fix bicycle", due: null });
+    }
+    const reach = (word: string, steps: string[] = []) => describeReach(user, note({ steps, appliesTo: { keywords: [word] } }));
+    expect(await reach("dentist")).toContain("1 of 1 calendar events");
+    expect(await reach("passport")).toContain("1 of 1 dated tasks");
+    expect(await reach("bicycle")).toStartWith("PROBLEM");
+    expect(await reach("dentist", ["classify"])).toStartWith("PROBLEM");
   });
 
   test("an untargeted note names its steps, and items older than the window do not count", async () => {

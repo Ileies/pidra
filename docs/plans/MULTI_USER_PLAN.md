@@ -259,6 +259,7 @@ Gate: end-to-end in Stripe test mode, including failed payment, cancel and react
 - [ ] Demo and the offline layer: namespace the IndexedDB and caches for the demo so a demo mirror never mixes with a real account on the same device (section 6.4). Add a clear "Demo" banner and a signup call to action.
 - [ ] Abuse controls on `/demo`: rate limit, no unbounded session creation, cheap to serve (the demo should be readable from a snapshot).
 - [ ] Landing page, pricing, FAQ, status and contact. Rewrite `/privacy` and `/terms` (today they speak of one "operator" who "configured your access"). They are prerendered, so adapter-node serves them without the hook's security headers. Fix that.
+- [ ] `dashboard/static/llms.txt`, shipped together with the landing page and not before (until then there is no public content to index): what PIDRA is, how to get access, and links to the public pages.
 - [ ] Optional later: a "try it with your interests" teaser that needs no account. Not in v1 (it spends money for anonymous visitors).
 
 Gate: a visitor with no account can use the demo on a phone in under a minute, and cannot cause any write, spend or outbound message.

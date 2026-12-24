@@ -10,7 +10,7 @@
   import Segmented from "#lib/components/Segmented.svelte";
   import type { Column } from "#lib/components/table.js";
   import { fmtAgo, fmtDate, fmtNum, fmtPct, fmtRate } from "#lib/format.js";
-  import { CHART_WEEKS, MAILBOX_KIND_INFO, needsAttention, PERIODS, PROVIDER_NAMES, STATUS, type MailboxActivity, type PeriodKey } from "#lib/mailbox.js";
+  import { CHART_WEEKS, MAILBOX_KIND_INFO, needsAttention, PERIODS, STATUS, type MailboxActivity, type PeriodKey } from "#lib/mailbox.js";
   import { FAILURE_TEXT } from "#lib/pipeline.js";
   import { takeSearchParam } from "#lib/takeSearchParam.svelte.js";
   import { toastFormResult, toasts } from "#lib/toast.svelte.js";
@@ -65,11 +65,7 @@
 
 {#snippet accountCell(row: Row)}
   <span class="flex min-w-0 flex-col gap-0.5">
-    <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <a href="/settings/email-accounts/{row.id}" class="break-words font-medium text-surface-100">{row.label}</a>
-      {#if MAILBOX_KIND_INFO[row.kind].badge}<Badge tone="muted">{MAILBOX_KIND_INFO[row.kind].badge}</Badge>{/if}
-      {#if row.authKind !== "password"}<Badge tone="muted">{PROVIDER_NAMES[row.authKind]}</Badge>{/if}
-    </span>
+    <a href="/settings/email-accounts/{row.id}" class="break-words font-medium text-surface-100">{row.label}</a>
     {#if row.user !== row.label}<span class="break-all font-mono text-xs text-surface-400">{row.user}</span>{/if}
   </span>
 {/snippet}
@@ -152,11 +148,11 @@
     emptyHint="Add one: the pipeline has no mail to read until you do."
     columns={[
       { key: "account", header: "Account", card: "title", cell: accountCell },
+      { key: "kind", header: "Used for", card: "row", value: (row) => MAILBOX_KIND_INFO[row.kind].short, class: "whitespace-nowrap" },
       { key: "status", header: "Status", card: "row", cell: statusCell },
       { key: "rate", header: "Mails / week", align: "right", card: "row", cell: rateCell },
       { key: "trend", header: `Last ${CHART_WEEKS} weeks`, showAt: "lg", card: "hidden", cell: trendCell },
       { key: "used", header: "Used in briefings", align: "right", card: "row", cell: usedCell },
-      { key: "last", header: "Last mail", card: "row", value: (row) => fmtAgo(row.activity.lastMailAt), class: "whitespace-nowrap text-surface-300" },
       { key: "action", header: "", align: "right", card: "actions", cell: actionCell },
     ] as Column<Row>[]}
   />

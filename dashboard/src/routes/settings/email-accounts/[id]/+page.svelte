@@ -116,7 +116,6 @@
     <div class="flex flex-wrap items-center gap-2">
       <h1 class="break-words text-xl font-bold text-surface-50">{account.label}</h1>
       <Badge tone={STATUS[activity.status].tone}>{STATUS[activity.status].label}</Badge>
-      {#if MAILBOX_KIND_INFO[account.kind].badge}<Badge tone="muted">{MAILBOX_KIND_INFO[account.kind].badge}</Badge>{/if}
     </div>
     <p class="text-xs text-surface-400">
       {activity.lastOkAt ? `Last read ${fmtAgo(activity.lastOkAt)}` : "Not read yet"}

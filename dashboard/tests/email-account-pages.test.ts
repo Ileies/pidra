@@ -60,6 +60,19 @@ describe("the table", () => {
     expect(within(rows()[0]!).getByRole("link", { name: "Details of fresh" }).getAttribute("href")).toBe("/settings/email-accounts/fresh");
   });
 
+  test("says what each mailbox is used for in its own column, with nothing but the name beside the name", () => {
+    const { view, rows } = list([
+      [account("a", { authKind: "google" }), activity(busy)],
+      [account("b", { kind: "spam", authKind: "microsoft" }), activity(fading)],
+    ]);
+    const headers = within(view.getByRole("table")).getAllByRole("columnheader").map((th) => th.textContent!.trim());
+    expect(headers.slice(0, 3)).toEqual(["Account", "Used for", "Status"]);
+    expect(headers).not.toContain("Last mail");
+    const cells = rows().map((row) => within(row).getAllByRole("cell").slice(0, 2).map((td) => td.textContent!.trim()));
+    expect(cells.map(([name]) => name!.replace(/\s+/g, " "))).toEqual(["a a@example.org", "b b@example.org"]);
+    expect(cells.map(([, kind]) => kind)).toEqual(["Personal", "Spam"]);
+  });
+
   test("only a dead grant offers Reconnect, posting to its provider's sign-in", () => {
     const { rows } = list([
       [account("work", { authKind: "google", oauthError: "invalid_grant" }), activity({ status: "reconnect" })],

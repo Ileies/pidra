@@ -9,22 +9,22 @@ import type { IngestFailureKind } from "#lib/pipeline.js";
 /** Same names as `MAIL_OAUTH` in `src/ingest/mail-oauth.ts`, which cannot be imported here (it needs `node:crypto`). */
 export const PROVIDER_NAMES = { google: "Google", microsoft: "Microsoft" } as const;
 
-/** What the reader picks per mailbox; `badge` is the short form beside its name (none for the ordinary case). */
-export const MAILBOX_KIND_INFO: Record<MailboxKind, { label: string; badge: string | null; hint: string }> = {
+/** What the reader picks per mailbox; `short` is the form for the accounts table. */
+export const MAILBOX_KIND_INFO: Record<MailboxKind, { label: string; short: string; hint: string }> = {
   personal: {
-    label: "Personal account", badge: null,
+    label: "Personal account", short: "Personal",
     hint: "Mail that needs you appears in the briefing. Newsletters are read as news.",
   },
   work: {
-    label: "Work account", badge: "Work",
+    label: "Work account", short: "Work",
     hint: "Like a personal account, but judged as work: colleagues and clients count, cold sales and recruiting mail is spam.",
   },
   news: {
-    label: "Mostly newsletters", badge: "Newsletters",
+    label: "Mostly newsletters", short: "Newsletters",
     hint: "Every mailing list is read as news straight away. Other mail is still checked for what needs you.",
   },
   spam: {
-    label: "Spam account", badge: "Spam",
+    label: "Spam account", short: "Spam",
     hint: "For sign-ups you do not trust. Only urgent mail and newsletters you named under Newsletters appear, and PIDRA never asks about it.",
   },
 };

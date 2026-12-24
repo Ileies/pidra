@@ -6,7 +6,7 @@
  * own journal entry, and a real exit code. A non-zero exit marks the systemd
  * unit failed, which is what makes a missed run visible.
  *
- *   bun run src/job.ts pipeline [YYYY-MM-DD]
+ *   bun run src/job.ts pipeline              (always today: a briefing is never written for another day)
  *   bun run src/job.ts feedback [YYYY-MM-DD]
  *   bun run src/job.ts source-scoring
  *   bun run src/job.ts meta-run
@@ -86,7 +86,7 @@ async function seedContexts(): Promise<void> {
 }
 
 // Job names are the argument of the systemd units; renaming one means changing the nixos flake too.
-// `date` is passed to every job but only `pipeline` and `feedback` use it.
+// `date` is passed to every job but only `pipeline` and `feedback` use it, and only `feedback` takes one as an argument.
 const JOBS: Record<string, (date: string) => Promise<unknown>> = {
   "pipeline": async (date) => {
     await perAccount("pipeline", (user, day) => runPipeline(user, day))(date);
@@ -103,7 +103,13 @@ const JOBS: Record<string, (date: string) => Promise<unknown>> = {
 const [name, dateArg] = process.argv.slice(2);
 
 if (!name || !(name in JOBS)) {
-  console.error(`Usage: job <${Object.keys(JOBS).join("|")}> [YYYY-MM-DD] (src/job.ts, or job.js in the app root on pronix)`);
+  console.error(`Usage: job <${Object.keys(JOBS).join("|")}> (feedback also takes a YYYY-MM-DD; src/job.ts, or job.js in the app root on pronix)`);
+  process.exit(2);
+}
+
+// A briefing is about the morning it is written on: its mail, calendar and news cannot be had for another day.
+if (name === "pipeline" && dateArg !== undefined) {
+  console.error("The pipeline takes no date: it always writes today's briefing.");
   process.exit(2);
 }
 

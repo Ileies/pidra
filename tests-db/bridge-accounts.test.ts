@@ -25,7 +25,7 @@ const ACCOUNT_ROUTES: [string, string][] = [
   ["POST", `/api/notes/${ID}/restore`], ["GET", `/api/notes/${ID}/history`], ["POST", `/api/notes/revisions/${ID}/revert`],
   ["POST", `/api/questions/${ID}/dismiss`], ["POST", `/api/actions/${ID}/run`],
   ["GET", "/skills"], ["PATCH", "/skills/add_todo_item"], ["POST", `/api/skills/executions/${ID}/confirm`],
-  ["POST", "/api/pipeline/run"], ["POST", "/api/deepen"], ["POST", "/api/chat"], ["POST", "/api/assistant/chat"],
+  ["POST", "/api/deepen"], ["POST", "/api/chat"], ["POST", "/api/assistant/chat"],
   ["GET", "/api/report-audio/2026-10-05"], ["POST", "/api/report-audio/2026-10-05/0123456789abcdef"],
   ["POST", "/api/context/corrections"], ["POST", `/api/context/corrections/${ID}/revert`],
 ];
@@ -160,12 +160,11 @@ describe("two accounts through the bridge", () => {
     expect(await database.sql`select 1 from question_events where event = 'asked'`).toHaveLength(8);
   });
 
-  test("model turns, the pipeline run and audio act for the named account", async () => {
+  test("model turns and audio act for the named account", async () => {
     await call("/api/chat", { method: "POST", as: SECOND, json: { message: "hello" } });
     await call("/api/deepen", { method: "POST", as: SECOND, json: { ids: [ID] } });
-    await call("/api/pipeline/run", { method: "POST", as: SECOND });
     await call("/api/report-audio/2026-10-05", { as: SECOND });
     const first = Object.fromEntries(calls.map(([name, args]) => [name, args[0]]));
-    expect(first).toEqual({ sendMessage: SECOND, deepen: SECOND, runPipeline: SECOND, audioManifest: SECOND });
+    expect(first).toEqual({ sendMessage: SECOND, deepen: SECOND, audioManifest: SECOND });
   });
 });

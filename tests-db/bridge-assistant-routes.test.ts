@@ -93,19 +93,9 @@ describe("POST /api/assistant/chat (server-sent events)", () => {
 });
 
 describe("pipeline routes", () => {
-  test("run starts today's pipeline without waiting for it, and a crash in it does not reach the caller", async () => {
-    const log = spyOn(console, "error").mockImplementation(() => {});
-    stub.runPipeline = () => Promise.reject(new Error("pipeline blew up"));
-    const res = await call("/api/pipeline/run", { method: "POST" });
-    const body = (await res.json()) as { status: string; date: string };
-    await Bun.sleep(5);
-
-    expect(res.status).toBe(200);
-    expect(body.status).toBe("started");
-    expect(body.date).toBe(new Date().toISOString().slice(0, 10));
-    expect(calls).toEqual([["runPipeline", [BRIDGE_OWNER_ID, body.date]]]);
-    expect(log).toHaveBeenCalledTimes(1);
-    log.mockRestore();
+  test("no route starts a run: only the scheduled job does", async () => {
+    expect((await call("/api/pipeline/run", { method: "POST" })).status).toBe(404);
+    expect(calls).toEqual([]);
   });
 
   test("deepen keeps only UUIDs, at most ten, and refuses a request with none", async () => {

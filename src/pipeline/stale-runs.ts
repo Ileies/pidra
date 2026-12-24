@@ -11,7 +11,7 @@ import { pipelineRuns } from "../db";
 export const STALE_RUN_HOURS = 6;
 
 /**
- * Age past which a `running` row no longer blocks a new run, shared by the run button and `runPipeline`:
+ * Age past which a `running` row no longer blocks a new run of the same day (`runPipeline`):
  * `pipeline_runs_one_running` admits one running row per day, so a dead row must be closed before a rerun.
  */
 export const BLOCKING_RUN_HOURS = 3;

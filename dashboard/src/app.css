@@ -22,7 +22,7 @@
 
 @font-face {
   font-family: "Inter Variable";
-  src: url("/fonts/inter-latin-wght-normal.woff2") format("woff2-variations");
+  src: url("./lib/fonts/inter-latin-wght-normal.woff2") format("woff2-variations");
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
@@ -30,7 +30,7 @@
 
 @font-face {
   font-family: "JetBrains Mono Variable";
-  src: url("/fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations");
+  src: url("./lib/fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations");
   font-weight: 100 800;
   font-style: normal;
   font-display: swap;

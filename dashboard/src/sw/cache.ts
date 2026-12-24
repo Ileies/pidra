@@ -215,7 +215,7 @@ self.addEventListener("fetch", (event) => {
   // Never answer API data from cache: `repo.ts` owns staleness, `net.ts` bounds the request.
   if (url.pathname.startsWith("/api/") || url.pathname.endsWith("/__data.json")) return;
 
-  if (url.pathname.startsWith("/_app/immutable/") || url.pathname.startsWith("/fonts/") || url.pathname.startsWith("/icons/")) {
+  if (url.pathname.startsWith("/_app/immutable/") || url.pathname.startsWith("/icons/")) {
     event.respondWith(cacheFirst(request));
     return;
   }

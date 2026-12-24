@@ -3,6 +3,7 @@ import { readForm } from "#lib/server/form.js";
 import { fail } from "@sveltejs/kit";
 import { bridgeAction, jsonPost } from "#lib/server/bridge.js";
 import { requestUser } from "#lib/server/requestUser.js";
+import { PRIORITIES } from "./priorities.js";
 
 /**
  * The sender directory's one write (`update`). The read side is `+page.ts`.
@@ -16,7 +17,6 @@ import { requestUser } from "#lib/server/requestUser.js";
  */
 
 const EDITABLE = ["name", "relationship", "priority", "contextNotes"] as const;
-const PRIORITIES = ["critical", "high", "normal", "low"];
 
 export const actions: Actions = {
   update: async ({ request, locals }) => {
@@ -32,7 +32,7 @@ export const actions: Actions = {
       fields[key] = value === "" ? null : value;
     }
 
-    if (fields.priority && !PRIORITIES.includes(fields.priority)) {
+    if (fields.priority && !PRIORITIES.some((priority) => priority === fields.priority)) {
       return fail(400, { error: "Invalid priority" });
     }
 

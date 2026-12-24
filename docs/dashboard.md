@@ -23,7 +23,7 @@ Intelligence:
 - `/sources` - source quality list (trust scores, include rates, last delivery). Each row links to "Details"; "Enable" appears only for disabled sources. Enable writes straight to Postgres (`dashboard/src/lib/server/sources.ts`), so it works without the pipeline server; failures come back as a toast.
 - `/sources/[name]` - every delivery from one source and what extraction made of it. The only place a source can be hard-deleted: its scores and polling/matching settings are erased, past reports and their data are not. Optional "also open unsubscribe link" when one was found at ingest.
 - `/topics` - `active_topics` with resolve and archive. Curation only: no skill may write this table.
-- `/contacts` - the sender directory. Edits go through `recordCorrection`, so they behave exactly as the assistant's do.
+- `/contacts` - the sender directory, grouped by priority (`routes/contacts/priorities.ts` is the one list the page and the form action share; a stored value outside it reads as normal), with a client-side search over name, address, relationship and notes (every word must match) and priority chips. A row or its pencil button opens `ContactSheet` (a `Sheet`); a failed save shows inside it, because the modal dialog covers toasts. Editing is online-only, and edits go through `recordCorrection`, so they behave exactly as the assistant's do.
 
 Memory:
 

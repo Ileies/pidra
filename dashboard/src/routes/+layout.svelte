@@ -64,10 +64,11 @@
 
   // Whenever the page's data reloads - a navigation, or a form action's invalidation - the badge
   // counts may have moved. Read `page.data` so the effect re-runs on each reload; the fetch itself
-  // is background and throttled, and nothing waits for it.
+  // is background and throttled, and nothing waits for it. Signed out there is nothing to count,
+  // only a 401.
   $effect(() => {
     void page.data;
-    if (!localProfileMode) void navBadges.refresh();
+    if (!localProfileMode && loggedIn) void navBadges.refresh();
   });
 
   // Live badges while the app sits open. A push makes the worker pull the snapshot and announce

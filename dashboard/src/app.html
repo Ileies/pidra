@@ -12,8 +12,7 @@
     <!-- Matches the real body background. #0f1117 left a visible seam at the status bar. -->
     <meta name="theme-color" content="#111214" />
     <!-- Applies this device's stored theme before first paint, so a light or system choice never
-         flashes dark. Same key and values as `$lib/theme.svelte.ts`; its hash lives in hooks.server.ts
-         (INLINE_THEME_HASH). -->
+         flashes dark. Same key and values as `$lib/theme.svelte.ts`. -->
     <script>
       try {
         var m = localStorage.getItem('pidra:theme');
@@ -29,7 +28,7 @@
     <meta name="referrer" content="same-origin" />
     <!-- Chrome fires beforeinstallprompt once, ~100 ms after load, which is before the app has
          hydrated. The install button in Settings needs that event, so it is kept here (see
-         `$lib/pwa.svelte.ts`). Its hash lives in hooks.server.ts (INLINE_INSTALL_PROMPT_HASH). -->
+         `$lib/pwa.svelte.ts`). -->
     <script>
       window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__pidraInstallPrompt = e; });
     </script>
@@ -38,9 +37,9 @@
   <body data-sveltekit-preload-data="hover" data-theme="cerberus">
     <div style="display: contents">%sveltekit.body%</div>
     <!--
-      Inline on purpose: a `<script src>` is an unbudgeted fetch that hangs in a blackhole. All
-      three inline scripts are allowlisted by content hash in hooks.server.ts (RESOURCE_CSP); update
-      the hash when this text changes.
+      Inline on purpose: a `<script src>` is an unbudgeted fetch that hangs in a blackhole. The
+      CSP allows the inline scripts in this file by content hash, computed in vite.config.ts; keep
+      their tags free of attributes.
     -->
     <script>
       if ('serviceWorker' in navigator) {

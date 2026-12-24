@@ -176,33 +176,20 @@ async function fixtureHtml(response: Response, headers: Headers): Promise<Respon
  * `$lib/markdown.ts` is the real sanitiser; these headers are the backstop) and write actions have
  * no confirmation beyond the click, hence unconditional clickjacking protection.
  *
- * `RESOURCE_CSP` stays Report-Only because it can silently break a feature: flip `CSP_REPORT_ONLY`
- * to `false` after a day of real use shows no console violations.
+ * The resource policy stays Report-Only because it can silently break a feature: flip
+ * `CSP_REPORT_ONLY` to `false` after a day of real use shows no console violations.
  *
  * Prerendered pages (`/privacy`, `/terms`) are served by the adapter's static server and bypass
  * this hook entirely, so they get neither the gate nor these headers.
  */
 const CSP_REPORT_ONLY = true;
 
-/**
- * Hash of `app.html`'s inline service-worker registration script. Every inline script's hash must
- * be regenerated when its text changes (sha256 of the exact text between the tags, base64), or
- * `CSP_REPORT_ONLY` logs a violation; enforcing mode would block the script.
- */
-// Hash of the replacement registration in the disposable fixture, never a production permission.
+/** Hash of the replacement worker registration in the disposable fixture (`fixtureHtml`), never a production permission. */
 const FIXTURE_SW_REGISTER_HASH = "'sha256-JM/uRpTF/6PZgqkyKGfXGlnK5uqyED7meqYgoqqKy9A='";
 
-const INLINE_SW_REGISTER_HASH = "'sha256-irp4nRjMQ4b/OArOsq5FzDBOYQAKoTeWljraTc8xqrA='";
-
-/** Hash of `app.html`'s inline script that stashes `beforeinstallprompt`. */
-const INLINE_INSTALL_PROMPT_HASH = "'sha256-hquMtZi0IFK1YGzqBD29Px5iqPtAd2h7x8lFP6X67PU='";
-
-/** Hash of `app.html`'s theme script (applies the stored light/system choice before first paint). */
-const INLINE_THEME_HASH = "'sha256-C72l7v7bAGyNBfas58GpcwxS2axkSdhtuoECMO9yYlo='";
-
+/** Everything but `script-src`, which SvelteKit renders per page (`csp` in vite.config.ts). */
 const RESOURCE_CSP = [
   "default-src 'self'",
-  `script-src 'self' ${INLINE_SW_REGISTER_HASH} ${INLINE_INSTALL_PROMPT_HASH} ${INLINE_THEME_HASH}`,
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self'",
   "img-src 'self' data:",
@@ -218,11 +205,12 @@ function applySecurityHeaders(headers: Headers, fixtureWorker: boolean): void {
   // checks refuse. Other sites still get no referrer. `app.html` repeats this policy; keep both the same.
   headers.set("Referrer-Policy", "same-origin");
   headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), usb=(), payment=()");
+  // SvelteKit's own header on a rendered page: its `script-src` with this response's nonce. Read
+  // before it is replaced below; anything else (JSON, a redirect) runs no script.
+  const scriptSrc = headers.get("Content-Security-Policy") ?? "script-src 'self'";
   // Always enforced: nothing legitimately frames the app, loads a plugin or changes <base>.
-  headers.append("Content-Security-Policy", "frame-ancestors 'none'; object-src 'none'; base-uri 'self'");
-  const resourcePolicy = fixtureWorker
-    ? RESOURCE_CSP.replace(INLINE_SW_REGISTER_HASH, FIXTURE_SW_REGISTER_HASH)
-    : RESOURCE_CSP;
+  headers.set("Content-Security-Policy", "frame-ancestors 'none'; object-src 'none'; base-uri 'self'");
+  const resourcePolicy = `${RESOURCE_CSP}; ${scriptSrc}${fixtureWorker ? ` ${FIXTURE_SW_REGISTER_HASH}` : ""}`;
   headers.append(CSP_REPORT_ONLY ? "Content-Security-Policy-Report-Only" : "Content-Security-Policy", resourcePolicy);
 }
 

@@ -2,6 +2,7 @@
  * One lane: a browser context behind its own proxy, driven through every page in one network mode.
  * Each page is navigated to while believed online, cold-started, and has its controls tapped; the
  * lane then checks request budgets and, for lanes that write, that the queue survived and flushed.
+ * No page may violate the content security policy, report-only or enforced.
  */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -76,6 +77,11 @@ export async function runLane(browser: Awaited<ReturnType<typeof chromium.launch
   // must match `SESSION_UI_COOKIE` in `src/lib/server/auth.ts`.
   await context.addCookies([{ name: "pidra_ui", value: "1", url: proxy.origin }]);
   const open = () => context.newPage();
+  // Chrome logs a violation to the console for a report-only policy too.
+  const violations = new Set<string>();
+  context.on("console", (message) => {
+    if (message.text().includes("Content Security Policy")) violations.add(message.text());
+  });
 
   const step = async (name: string, fn: (deadline: number) => Promise<void>, page: Page, within = DESIGNED_WITHIN_MS, designed = true) => {
     const started = performance.now();
@@ -169,6 +175,16 @@ export async function runLane(browser: Awaited<ReturnType<typeof chromium.launch
       const controls = id in ONLINE_ONLY ? [RETRY] : lane.writes ? (CONTROLS[id] ?? []) : [];
       for (const control of controls) await step(`${id}: ${control.name}`, (deadline) => control.run(page, deadline), page);
     }
+
+    await step(
+      "no page violated the content security policy",
+      async () => {
+        if (violations.size > 0) throw new Error([...violations].join(" | ").replaceAll("\n", " "));
+      },
+      page,
+      DESIGNED_WITHIN_MS,
+      false,
+    );
 
     if (lane.partial) return;
 

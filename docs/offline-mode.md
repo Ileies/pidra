@@ -94,6 +94,8 @@ Budgets include reading the body.
 - the queue survives a reopen;
 - each queued write lands exactly once and in order after reconnecting.
 
+Every offline lane also fails when a page violates the content security policy, report-only or enforced (read from the console, `lane.ts`).
+
 A new page needs its path and expected text in `helpers.ts`; a new control needs an entry in `CONTROLS` (and a queued write in `EXPECTED_WRITES`) in `steps.ts`. `EXPECTED_WRITES` includes the `report.read` receipts of today's and yesterday's report: the proxy recognises the endpoint through the `WRITE` regex exported from `proxy.ts` (`verify.ts` imports it), and the first-launch step scrolls to the end of today's report online and waits for its receipt.
 
 **Module layout:** `run.ts` is only the runner. `helpers.ts` holds paths, expected text, timing rules and page helpers (including `tap(locator, deadline, opts)`, the one way to click within a lane's deadline); `steps.ts` the per-route `CONTROLS` and `EXPECTED_WRITES`; `links.ts` `checkInternalLinks`; `verify.ts` `checkBudgets` and `checkDelivered`; `lane.ts` the lane table and `runLane`; `server.ts` the build, `startServer` and `chromePath`.

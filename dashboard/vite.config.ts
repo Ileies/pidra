@@ -1,6 +1,7 @@
 import adapter from "@sveltejs/adapter-bun";
 import { sveltekit } from "@sveltejs/kit/vite";
 import { defineConfig, type Plugin } from "vite";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
@@ -39,6 +40,18 @@ function bundleJsdom(): Plugin {
   };
 }
 
+/**
+ * CSP hashes of `app.html`'s own inline scripts, taken from the file so an edit there can never
+ * leave a stale hash behind. Only attribute-less `<script>` tags without a `%sveltekit.*%`
+ * placeholder can be hashed; SvelteKit adds a nonce (a hash when prerendering) to its start script.
+ */
+function inlineScriptHashes(): `sha256-${string}`[] {
+  const html = readFileSync(new URL("./src/app.html", import.meta.url), "utf-8");
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]!);
+  if (scripts.length === 0) throw new Error("app.html: no inline script found to hash for the CSP");
+  return scripts.map((text) => `sha256-${createHash("sha256").update(text).digest("base64")}` as const);
+}
+
 export default defineConfig({
   resolve: {
     alias: { $pipeline: fileURLToPath(new URL("../src", import.meta.url)) },
@@ -50,13 +63,17 @@ export default defineConfig({
       adapter: adapter(),
       env: { dir: ".." },
       // Registered by hand in app.html, not auto-registered: the inline script costs no extra
-      // round trip, and its CSP hash is pinned in hooks.server.ts.
+      // round trip, and `inlineScriptHashes` covers it.
       serviceWorker: { register: false },
       // Root-relative asset paths, because the service worker serves one cached shell for every
       // mirrored path. With the default relative paths, a shell
       // captured at `/notes` says `./_app/...`, which at `/2026-09-25/detail/<ids>` resolves two
       // levels too deep, and SvelteKit derives its base from `location` the same way.
       paths: { relative: false },
+      // Only `script-src`, because only SvelteKit knows the nonce of the page it renders.
+      // hooks.server.ts takes this header over, adds the other directives and decides whether the
+      // result is enforced. Prerendered pages bypass the hook and enforce this part as a <meta> tag.
+      csp: { mode: "auto", directives: { "script-src": ["self", ...inlineScriptHashes()] } },
     })
   ],
   server: { port: 5173 }

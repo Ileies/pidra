@@ -76,14 +76,18 @@
       {#if page.status >= 500}
         <p class="text-xs text-surface-500 max-w-prose">The server answered but failed. <a href="/runs">Runs</a> and the dashboard's journal on pronix say more.</p>
       {/if}
-      <button
-        type="button"
-        onclick={retry}
-        disabled={retrying}
-        class="btn btn-md btn-solid mt-2"
-      >
-        {retrying ? "Retrying…" : "Try again"}
-      </button>
+      {#if page.status === 404}
+        <a href="/" class="btn btn-md btn-solid mt-2 no-underline">Open the latest briefing</a>
+      {:else}
+        <button
+          type="button"
+          onclick={retry}
+          disabled={retrying}
+          class="btn btn-md btn-solid mt-2"
+        >
+          {retrying ? "Retrying…" : "Try again"}
+        </button>
+      {/if}
     </div>
   </Page>
 {/if}

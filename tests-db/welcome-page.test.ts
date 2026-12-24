@@ -76,3 +76,18 @@ describe("starter questions", () => {
     expect(await actions.starterQuestions(ask())).toMatchObject({ status: 503, data: { error: expect.stringContaining("not reachable") } });
   });
 });
+
+describe("GET /api/onboarding", () => {
+  test("counts the signed-in account's own setup and says when it joined", async () => {
+    const { GET } = await import("../dashboard/src/routes/api/onboarding/+server");
+    const get = async () => (await GET(makeEvent({ method: "GET", session: { id: "s", user: ME } }) as any)).json();
+    expect(await get()).toEqual({ languageChosen: false, emailAccounts: 0, feeds: 0, questions: 0, openQuestions: 0, reports: 0, joinedAt: null });
+
+    const joined = "2026-12-24T05:35:00.000Z";
+    await database.sql`insert into auth_credentials (user_id, credential_id, rp_id, public_key, created_at) values (${ME}, 'cred-1', 'localhost', 'pk', ${joined})`;
+    // Another account's feed does not count.
+    await database.sql`insert into rss_feeds (source_name, url) values ('Someone else', 'https://feeds.example.test/a.xml')`;
+    await actions.addFeed(ask({ key: STARTER_FEEDS[0]!.key }));
+    expect(await get()).toMatchObject({ feeds: 1, joinedAt: joined });
+  });
+});

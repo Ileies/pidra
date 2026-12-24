@@ -53,7 +53,7 @@ describe("every server-loaded page", () => {
   test("the welcome checklist starts at zero and offers no feed as added", async () => {
     const data = await (await page("welcome")).load(event("/welcome"));
     expect(data).toEqual({
-      state: { languageChosen: false, emailAccounts: 0, feeds: 0, questions: 0, reports: 0 },
+      state: { languageChosen: false, emailAccounts: 0, feeds: 0, questions: 0, openQuestions: 0, reports: 0, joinedAt: null },
       contentLanguage: "en",
       addedFeeds: [],
     });

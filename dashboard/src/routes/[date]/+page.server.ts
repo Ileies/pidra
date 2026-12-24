@@ -4,7 +4,6 @@ import { fail } from "@sveltejs/kit";
 import { UUID_RE } from "#lib/server/extractions.js";
 import { requestUser } from "#lib/server/requestUser.js";
 import { rateTenantExtraction } from "#lib/server/tenantExtractions.js";
-import { bridgeAction } from "#lib/server/bridge.js";
 
 /**
  * Actions only. The read side moved to `+page.ts`: with the page on
@@ -13,8 +12,6 @@ import { bridgeAction } from "#lib/server/bridge.js";
  * unaffected by `ssr`; they always execute on the server when a form submits.
  */
 export const actions: Actions = {
-  runPipeline: ({ locals }) => bridgeAction(requestUser(locals), "/api/pipeline/run", { method: "POST" }, () => ({ triggered: true })),
-
   /**
    * Rating from inside the report (C4). `feedback_events` only filled up if the reader took a
    * two-click detour to the detail page, which starved the relevance calibration loop.

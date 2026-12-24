@@ -129,7 +129,8 @@
       {#if data.run.startedAt}
         <span class="text-xs text-surface-400 tabular-nums">started {fmtTime(data.run.startedAt, false)}</span>
       {/if}
-      <a href="/{data.run.runDate}" class="text-xs text-surface-400 hover:text-primary-400 ml-auto">Open the report</a>
+      <!-- With no report to open, the reader wants to know what did arrive. -->
+      <a href="/{data.run.runDate}{data.run.hasReport ? '' : '/triage'}" class="text-xs text-surface-400 hover:text-primary-400 ml-auto">{data.run.hasReport ? "Open the report" : "See what arrived"}</a>
     </div>
   </div>
 

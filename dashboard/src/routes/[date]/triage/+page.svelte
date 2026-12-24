@@ -13,6 +13,7 @@
   import IngestWarning from "#lib/report/IngestWarning.svelte";
   import TriageCard from "#lib/report/TriageCard.svelte";
   import { fmtDate } from "#lib/format.js";
+  import { navOrigin } from "#lib/navOrigin.svelte.js";
   import type { Outcome } from "#lib/triage/types.js";
   import type { PageData } from "./$types";
 
@@ -30,6 +31,9 @@
         `dropped before ingest. Reports are final; what can change is a note or a standing rule for tomorrow.`,
     });
   });
+
+  // A run without a report links here too, and its day has no page to go back to.
+  const back = $derived((navOrigin.back?.href.startsWith("/runs") ? navOrigin.back : null) ?? { href: `/${data.date}`, label: "Back to the report" });
 
   type Filter = "all" | Outcome;
 
@@ -105,7 +109,7 @@
         Every mail and feed item of this run, and where it stopped.
       </p>
     </div>
-    <a href="/{data.date}" class="text-xs text-primary-400 no-underline hover:text-primary-300">← Back to the report</a>
+    <a href={back.href} class="text-xs text-primary-400 no-underline hover:text-primary-300">← {back.label}</a>
   </div>
 
   <div class="flex flex-col gap-3">

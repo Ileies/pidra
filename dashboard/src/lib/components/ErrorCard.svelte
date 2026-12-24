@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * A failed run with every attempt behind it: renders the `StepAttempt`s the pipeline's
-   * `withRetry` wrote to `pipeline_runs.step_errors`. Used by NoReportState and /runs, /runs/[id].
+   * `withRetry` wrote to `pipeline_runs.step_errors`. Used by /runs and /runs/[id].
    *
    * The `degraded` variant covers a run that completed without one of its sources: same rows,
    * but nothing was retried and a report exists, so it uses the warning palette and drops the

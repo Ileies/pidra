@@ -136,9 +136,13 @@
           <div class="flex items-center gap-3 px-4 py-3">
             <div class="min-w-0 flex-1 flex flex-col gap-1.5">
               <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <a href="/{run.runDate}" class="text-sm font-medium text-surface-100 no-underline hover:text-primary-400 tabular-nums">
-                  {fmtDate(run.runDate)}
-                </a>
+                {#if run.hasReport}
+                  <a href="/{run.runDate}" class="text-sm font-medium text-surface-100 no-underline hover:text-primary-400 tabular-nums">
+                    {fmtDate(run.runDate)}
+                  </a>
+                {:else}
+                  <span class="text-sm font-medium text-surface-100 tabular-nums">{fmtDate(run.runDate)}</span>
+                {/if}
                 <Badge tone={toneFor(run.status)}>
                   {displayLabel(run.status)}
                 </Badge>

@@ -19,7 +19,7 @@ import type { NoteRow } from "../../src/lib/notes/api.ts";
 /** The UTC date, as the pages compute "today": a briefing is dated by its UTC day. */
 export const TODAY = new Date().toISOString().slice(0, 10);
 export const YESTERDAY = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
-/** A day the mirror has no report for, for the "no report" state and its Run pipeline form. */
+/** A past day the mirror has no report for: it has no page. */
 export const EMPTY_DAY = "2020-01-01";
 
 export const EXTRACTION = {

@@ -1,9 +1,9 @@
 <!--
   /[date]: the daily report. Data comes from `+page.ts` (client-only, reads the offline mirror, so the
-  page works offline); `+page.server.ts` holds only the `runPipeline` and `rate` form actions.
+  page works offline); `+page.server.ts` holds only the `rate` form action.
   Layout: Section 2 (EntryGroup "personal") -> NewsSection -> Section 1 (EntryGroup "intel") -> "Also
-  noted"; falls back to `reportHtml` markdown when there is no structured body, and to NoReportState
-  when there is no report. Side pieces: DayNav, IngestWarning, SectionNav (below xl), ReportSidebar
+  noted"; falls back to `reportHtml` markdown when there is no structured body, and to
+  AwaitingBriefing for today while there is no report (any other day without one is a 404). Side pieces: DayNav, IngestWarning, SectionNav (below xl), ReportSidebar
   (rail at xl), ReadProgress, and the Play button for the singleton ReportPlayer (mounted in the root layout).
   Per-entry rendering and rating is ReportEntry; section/target helpers are in `$lib/report/view.ts`.
 -->
@@ -13,6 +13,7 @@
 	import Page from '#lib/components/Page.svelte';
 	import StatBar from '#lib/components/StatBar.svelte';
 	import Badge from '#lib/components/Badge.svelte';
+	import AwaitingBriefing from '#lib/report/AwaitingBriefing.svelte';
 	import DayNav from '#lib/report/DayNav.svelte';
 	import EntryGroup from '#lib/report/EntryGroup.svelte';
 	import EntryHint from '#lib/report/EntryHint.svelte';
@@ -24,10 +25,10 @@
 	import { reportPlayer } from '#lib/report/player.svelte.js';
 	import PlaybackButton from '#lib/report/PlaybackButton.svelte';
 	import SectionNav from '#lib/report/SectionNav.svelte';
-	import NoReportState from '#lib/report/NoReportState.svelte';
 	import ReportSidebar from '#lib/report/ReportSidebar.svelte';
 	import { buildReportDigest } from '#lib/report/digest.js';
 	import { usePipelinePoll } from '#lib/report/usePipelinePoll.svelte.js';
+	import { useProfilePipelineStatus } from '#lib/report/useProfilePipelineStatus.svelte.js';
 	import { usePlayParam } from '#lib/report/usePlayParam.svelte.js';
 	import { useReadReceipt } from '#lib/report/useReadReceipt.svelte.js';
 	import { URGENCY_META } from '#lib/report/types.js';
@@ -65,6 +66,11 @@
 		}
 	});
 
+	// How today's briefing is doing, asked only while it is not on this device.
+	const pipeline = localProfileMode
+		? useProfilePipelineStatus(() => (data.report ? null : data.date))
+		: usePipelinePoll(() => ({ date: data.date, enabled: !data.report && !data.mirrorEmpty }));
+
 	// The report surface: the assistant can read this briefing and act on notes, todos, the
 	// calendar or the long-term context, but never edit the report. Reports are final.
 	$effect(() => {
@@ -77,7 +83,7 @@
 				today: data.today,
 				report: data.report,
 				newsGroups,
-				pipelineStatus: data.pipelineRun?.status ?? null,
+				pipelineStatus: data.pipelineRun?.status ?? pipeline.status?.run?.status ?? null,
 				ingestFailures: data.ingestFailures,
 				openActions
 			})
@@ -114,14 +120,6 @@
 		sectionTargets(data.structured, personalEntries > 0 || placement.unplaced.length > 0)
 	);
 
-	// Polls /api/pipeline/status only while there is no report yet and a run is (or was just asked to be) running.
-	let triggering = $state(false);
-	const pipeline = usePipelinePoll(() => ({
-		date: data.date,
-		enabled:
-			!localProfileMode && !data.report && (data.pipelineRun?.status === 'running' || triggering || !!form?.triggered)
-	}));
-
 	useReadReceipt(
 		() => ({ date: data.date, enabled: !!data.report && !data.readAt }),
 		localProfileMode ? markProfileBriefingRead : undefined
@@ -149,24 +147,27 @@
 	{/if}
 {/snippet}
 
-<!-- `size="app"`, not `read`: wide enough for the rail beside the article; below `xl` there is no grid and no rail. -->
+<!-- `size="app"`, not `read`: wide enough for the rail beside the article; below `xl`, or without a report, there is no grid and no rail. -->
 <Page
 	title={data.date}
 	size="app"
 	bleed={statsBar}
-	class="xl:grid xl:grid-cols-[minmax(0,1fr)_18rem] xl:items-start xl:gap-10"
+	class={data.report ? 'xl:grid xl:grid-cols-[minmax(0,1fr)_18rem] xl:items-start xl:gap-10' : ''}
 >
 	<div class="flex flex-col gap-5" bind:this={articleEl}>
-		<DayNav
-			date={data.date}
-			today={data.today}
-			prevDate={data.prevDate}
-			nextDate={data.nextDate}
-			latestDate={data.latestDate}
-			loadArchive={localProfileMode ? profileArchive : undefined}
-		/>
+		<!-- A new account has no other day to go to. -->
+		{#if !data.firstRun}
+			<DayNav
+				date={data.date}
+				today={data.today}
+				prevDate={data.prevDate}
+				nextDate={data.nextDate}
+				latestDate={data.latestDate}
+				loadArchive={localProfileMode ? profileArchive : undefined}
+			/>
+		{/if}
 
-		<!-- Above the "no report" state too: a dead source means the text below is incomplete. -->
+		<!-- A dead source means the text below is incomplete. -->
 		<IngestWarning failures={data.ingestFailures} date={data.date} hideLinks={localProfileMode} />
 
 		{#if todayArrived}
@@ -309,14 +310,12 @@
 				{@html data.reportHtml}
 			</div>
 		{:else}
-			<NoReportState
+			<AwaitingBriefing
 				date={data.date}
-				pipelineRun={data.pipelineRun}
-				polling={pipeline.polling}
-				liveStatus={pipeline.liveStatus}
+				status={pipeline.status}
+				first={data.firstRun}
+				latest={data.latest}
 				readOnly={localProfileMode}
-				firstRun={data.firstRun}
-				bind:triggering
 			/>
 		{/if}
 	</div>

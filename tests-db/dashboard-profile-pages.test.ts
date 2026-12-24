@@ -230,8 +230,8 @@ browserTest("real briefing and notes UI keeps offline data and queued edits with
               && response.status() === 200;
           }), tabA.goto(server.origin + "/" + progressDate)]);
           expect(await queuedPoll.json()).toEqual({hasReport:false,run:null});
-          await tabA.getByText(/^No report for /).waitFor();
-          expect(await tabA.getByText("The pipeline is running.",{exact:true}).count()).toBe(0);
+          await tabA.getByRole("heading",{name:/briefing arrives/}).waitFor();
+          expect(await tabA.getByRole("heading",{name:/is being written$/}).count()).toBe(0);
 
           firstRun = jobs.first();
           expect(await Promise.race([jobs.firstReady.then(()=>true), Bun.sleep(4000).then(()=>false)])).toBe(true);
@@ -243,10 +243,9 @@ browserTest("real briefing and notes UI keeps offline data and queued edits with
           diagnostics.length = 0;
           await tabA.bringToFront();
           await tabA.goto(server.origin + "/" + progressDate);
-          await tabA.getByText("The pipeline is running.",{exact:true}).waitFor().catch(async (error) => {
+          await tabA.getByRole("heading",{name:/is being written$/}).waitFor().catch(async (error) => {
             throw new Error(`Pending report missing; body=${await tabA.locator("body").innerText()}; diagnostics=${diagnostics.slice(-10)}`,{cause:error});
           });
-          expect(await tabA.getByRole("button",{name:"Run pipeline now"}).count()).toBe(0);
           secondRun = jobs.second();
           const sourcesReady = Promise.all([jobs.mailReady,jobs.calendarReady]).then(()=>true);
           expect(await Promise.race([sourcesReady,secondRun.then(()=>false),Bun.sleep(4000).then(()=>false)])).toBe(true);
@@ -269,7 +268,7 @@ browserTest("real briefing and notes UI keeps offline data and queued edits with
             expect(await secondPage.getByText(aText).count()).toBe(0);
             await secondPage.getByText(bCalendar,{exact:true}).waitFor();
             expect(await secondPage.getByText(aCalendar,{exact:true}).count()).toBe(0);
-            expect(await secondPage.getByText("The pipeline is running.").count()).toBe(0);
+            expect(await secondPage.getByRole("heading",{name:/is being written$/}).count()).toBe(0);
             expect(await secondPage.getByText(jobs.unavailable,{exact:true}).count()).toBe(0);
 
             await tabA.bringToFront();

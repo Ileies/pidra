@@ -16,6 +16,8 @@ export interface RunSummary {
   tokensIn: number | null;
   tokensOut: number | null;
   itemsIncluded: number | null;
+  /** Whether that day has a report: a day without one has no page to link to. */
+  hasReport: boolean;
   /** Estimated USD spent speaking the report, already priced when stored (`src/audio/cost.ts`); 0 when never played. */
   audioCostUsd: number;
 }
@@ -27,7 +29,7 @@ export async function loadRuns(user: TenantId): Promise<(RunSummary & { unreview
     SELECT
       r.id, r.run_date::text AS run_date, r.status, r.failed_step, r.step_errors,
       r.started_at, r.completed_at, r.duration_ms, r.audio_cost_usd,
-      d.tokens_in, d.tokens_out, d.items_included,
+      d.tokens_in, d.tokens_out, d.items_included, d.report_date IS NOT NULL AS has_report,
       (n.notification_key IS NULL
         AND (r.status = 'failed' OR COALESCE(jsonb_array_length(r.step_errors), 0) > 0)) AS unreviewed
     FROM public.pipeline_runs r
@@ -46,7 +48,7 @@ export async function loadRun(user: TenantId, id: string): Promise<RunSummary | 
     SELECT
       r.id, r.run_date::text AS run_date, r.status, r.failed_step, r.step_errors,
       r.started_at, r.completed_at, r.duration_ms, r.audio_cost_usd,
-      d.tokens_in, d.tokens_out, d.items_included
+      d.tokens_in, d.tokens_out, d.items_included, d.report_date IS NOT NULL AS has_report
     FROM public.pipeline_runs r
     LEFT JOIN public.daily_reports d ON d.user_id = r.user_id AND d.report_date = r.run_date
     WHERE r.user_id = ${user} AND r.id = ${id}
@@ -70,6 +72,7 @@ export function mapRun(row: Record<string, unknown>): RunSummary {
     tokensIn: num(row.tokens_in),
     tokensOut: num(row.tokens_out),
     itemsIncluded: num(row.items_included),
+    hasReport: row.has_report === true,
     audioCostUsd: num(row.audio_cost_usd) ?? 0,
   };
 }

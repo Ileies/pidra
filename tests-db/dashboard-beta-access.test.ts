@@ -170,7 +170,7 @@ browserTest("real beta invitation, source-free first briefing, and passkey recov
         expect(await checkPin(second.page,pinB)).toBe(200);
         await second.page.waitForURL(server.origin+"/"+day);
         expect(await profile(second.page)).toEqual({status:200,user:b});
-        await second.page.getByText(/^No report for .+\.$/).waitFor();
+        await second.page.getByRole("heading",{name:/^Your first briefing arrives .+ shortly after \d\d:\d\d$/}).waitFor();
         expect(await db.sql`SELECT id FROM daily_reports WHERE user_id=${b}`).toHaveLength(0);
         expect(await db.sql`SELECT id FROM email_accounts WHERE user_id=${b}`).toHaveLength(0);
         expect(await scheduleWithoutSources("tick",b,beforeDue,scheduler.url)).toEqual(["not_due"]);

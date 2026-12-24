@@ -8,6 +8,8 @@
   import Card from "#lib/components/Card.svelte";
   import { toastFormResult } from "#lib/toast.svelte.js";
   import { CONTENT_LANGUAGES } from "$pipeline/config/languages";
+  import { nextBriefing } from "$pipeline/config/schedule";
+  import { fmtTime } from "#lib/format.js";
   import { STARTER_FEEDS } from "#lib/onboarding.js";
   import type { ActionData, PageData } from "./$types";
 
@@ -112,9 +114,9 @@
       <p class="text-xs text-surface-400">
         {state.reports > 0
           ? "Your briefings are on the report page."
-          : "Open the report page and start your first briefing. It takes a few minutes and the page updates itself when it is ready."}
+          : `Briefings are written every morning, starting at ${fmtTime(nextBriefing(new Date()), false)}. The report page says when your first one arrives.`}
       </p>
-      <a href="/" class="btn btn-sm btn-primary self-start">{state.reports > 0 ? "Open the report" : "Go to the report page"}</a>
+      <a href="/" class="btn btn-sm btn-primary self-start">Open the report page</a>
     </Card>
   </div>
 </Page>

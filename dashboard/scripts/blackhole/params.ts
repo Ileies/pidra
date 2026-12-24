@@ -22,7 +22,7 @@ export async function runParams(browser: Browser, upstream: string): Promise<voi
     // The mirror fills first: until then a day page only shows the first download.
     await page.goto(`${proxy.origin}/`);
     await visible(page.getByText(F.TEXT.personal), performance.now() + 30_000);
-    await page.goto(`${proxy.origin}/${F.EMPTY_DAY}?play=1`, { waitUntil: "commit" });
+    await page.goto(`${proxy.origin}/${F.YESTERDAY}?play=1`, { waitUntil: "commit" });
     const dropped = page.waitForFunction(() => location.search === "", undefined, { timeout: DESIGNED_WITHIN_MS }).then(() => page.evaluate(() => true));
     const ok = await Promise.race([dropped.catch(() => false), Bun.sleep(DESIGNED_WITHIN_MS + 1_000).then(() => false)]);
     if (!ok) throw new Error("the parameter was not dropped, or the tab froze doing it");

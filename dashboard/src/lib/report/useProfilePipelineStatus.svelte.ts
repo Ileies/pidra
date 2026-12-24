@@ -3,14 +3,10 @@
 import { poll } from "#lib/offline/poll.js";
 import { onReachability } from "#lib/offline/net.js";
 import { profileRequest, refreshLocalProfileMirror } from "#lib/offline/profile-runtime.js";
-
-interface ReportStatus {
-  hasReport: boolean;
-  run: { status: string; failedStep: string | null; durationMs: number | null } | null;
-}
+import type { BriefingStatus } from "./awaiting.js";
 
 export function useProfilePipelineStatus(day: () => string | null) {
-  let result = $state<ReportStatus | null>(null);
+  let result = $state<BriefingStatus | null>(null);
   $effect(() => {
     const date = day();
     result = null;
@@ -20,7 +16,7 @@ export function useProfilePipelineStatus(day: () => string | null) {
     const stop = poll(async () => {
       const reply = await profileRequest(`/api/pipeline/status?date=${encodeURIComponent(date)}`, { signal: request.signal });
       if (!reply.ok || request.signal.aborted) return;
-      const body = await reply.json() as ReportStatus;
+      const body = await reply.json() as BriefingStatus;
       if (request.signal.aborted) return;
       result = body;
       if (body.hasReport) {
@@ -37,5 +33,5 @@ export function useProfilePipelineStatus(day: () => string | null) {
       forgetStaleStatus();
     };
   });
-  return { get result() { return result; } };
+  return { get status() { return result; } };
 }

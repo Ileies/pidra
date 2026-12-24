@@ -50,9 +50,9 @@ export const CONTROLS: Record<string, Control[]> = {
       name: "open a day with no report",
       async run(page, deadline) {
         await clickLink(page, `/${F.EMPTY_DAY}`);
-        await visible(page.getByText(/^No report for/), deadline);
-        await visible(page.getByText("Running the pipeline needs the connection."), deadline);
-        if (await page.getByRole("button", { name: "Run pipeline now" }).isEnabled()) throw new Error("Run pipeline now is enabled offline");
+        await visible(page.getByText(/^There is no briefing for/), deadline);
+        await tap(page.getByRole("link", { name: "Open the latest briefing" }), deadline);
+        await visible(page.getByText(F.TEXT.personal), deadline);
       },
     },
     {

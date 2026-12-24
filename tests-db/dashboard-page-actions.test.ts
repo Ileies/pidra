@@ -64,11 +64,8 @@ describe.each([["/[date]", date], ["/[date]/detail/[ids]", detail]])("rate on %s
 });
 
 describe("bridge-only actions", () => {
-  test("runPipeline posts to the pipeline route and reports it triggered", async () => {
-    expect(await date.actions.runPipeline(ask())).toEqual({ triggered: true });
-    expect([sent[0]!.url, sent[0]!.init.method]).toEqual(["http://bridge.test/api/pipeline/run", "POST"]);
-    upstream = () => Response.json({ error: "Already running" }, { status: 409 });
-    expect(await date.actions.runPipeline(ask())).toMatchObject({ status: 409, data: { error: "Already running" } });
+  test("the report page has no action that starts a run", () => {
+    expect(Object.keys(date.actions)).toEqual(["rate"]);
   });
 
   test("deepen sends the parsed ids and the date, and renders the answer as markdown", async () => {

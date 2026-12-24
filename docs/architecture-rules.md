@@ -36,6 +36,9 @@ The invariants of the system. Read this before any change that touches extractio
   - `daily_reports`, `extractions`, `raw_items` and `active_topics` belong to the pipeline and to Phase 6's `<!--SYSTEM-->` parsing. No skill may write them, so the assistant cannot; `read_report` is read-only and the only skill that touches a report.
   - `scripts/check-skill-writes.ts` (part of `bun run check`) fails the build if a skill inserts, updates or deletes one of those tables.
   - A wrong fact in a report is fixed forward: a note for tomorrow, or a `revise_context` correction for every future briefing. Never rewrite what the pipeline produced.
+- **Only the schedule starts a run, and only for today** (owner's decision).
+  - No page, form action or bridge route runs the pipeline, and `src/job.ts pipeline` refuses a date: a briefing is about the morning it is written on, whose mail, calendar and news cannot be had for another day.
+  - The operator script `bun run run:pipeline` is the one hand-started run, and it always means today.
 
 ## Personal data scope
 

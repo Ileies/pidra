@@ -299,7 +299,7 @@ Every new route must also be registered in `lib/routes.ts`, `lib/offline/tiers.t
 
 ### 6.2 API routes and the bridge
 
-Scope or restrict all of: `nav-badges` (global counts today), `search`, `extractions` and `extractions/[id]/raw` (no ownership check on `raw_items.raw_content`), `feedback`, `notifications/report-read/[date]`, `settings`, `push/subscribe`, `offline/snapshot`, `chat`, `assistant/*`, `notes/[...path]`, `actions/[id]/[op]`, `report-audio/*`, `pipeline/status`, `context-builder/*`, `server-status`. Bridge routes with no auth today: `POST /api/pipeline/run`, `POST /api/deepen`, report audio, notes, questions, actions, chat, assistant, `/skills`, `PATCH /skills/:name`, skill execution decisions, context corrections. All need the signed user token. `POST /api/pipeline/run` becomes "enqueue my run, rate limited". The SMS webhook is out for customers (A12) and per-user secret and owner-only flag for the owner.
+Scope or restrict all of: `nav-badges` (global counts today), `search`, `extractions` and `extractions/[id]/raw` (no ownership check on `raw_items.raw_content`), `feedback`, `notifications/report-read/[date]`, `settings`, `push/subscribe`, `offline/snapshot`, `chat`, `assistant/*`, `notes/[...path]`, `actions/[id]/[op]`, `report-audio/*`, `pipeline/status`, `context-builder/*`, `server-status`. Bridge routes with no auth today: `POST /api/deepen`, report audio, notes, questions, actions, chat, assistant, `/skills`, `PATCH /skills/:name`, skill execution decisions, context corrections. All need the signed user token. No route starts a pipeline run (owner's decision): only the scheduled job does. The SMS webhook is out for customers (A12) and per-user secret and owner-only flag for the owner.
 
 ### 6.3 Pipeline modules
 

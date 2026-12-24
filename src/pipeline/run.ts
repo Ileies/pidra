@@ -10,7 +10,7 @@ import { runPhase1 } from "./phase1-ingest";
 import { runPhase2 } from "./phase2-extract";
 import { runPhase3 } from "./phase3-context";
 import { runQuestionGate } from "./phase4-questiongate";
-import { newsItemsOf, runNewsSection, runSection1, runSection2 } from "./phase5-synthesis";
+import { newsItemsOf, runNewsSection, runSection1, runSection2, shareSection1Inputs } from "./phase5-synthesis";
 import { runPhase6 } from "./phase6-memory";
 import { BLOCKING_RUN_HOURS } from "./stale-runs";
 import { beginTenantRun, finishTenantRun, sweepTenantStaleRuns } from "./tenant-run-store";
@@ -118,8 +118,9 @@ async function executePipeline(user: TenantId, date: string, run: { id: string }
     const editorErrors: StepAttemptError[] = [];
     const actionErrors: StepAttemptError[] = [];
     const questionErrors: StepAttemptError[] = [];
+    const section1Inputs = shareSection1Inputs(user, ctx, date);
     const [s1, newsSection, gate, actions] = await Promise.all([
-      withRetry("phase5-section1", () => runSection1(user, ctx, date)),
+      withRetry("phase5-section1", () => runSection1(user, ctx, date, section1Inputs)),
       // The editor is the one step here with a fallback that loses nothing but polish: the
       // stories are checked and stored already, so they are written out as they stand.
       tolerant(

@@ -12,9 +12,10 @@ let failure: Error | null = null;
 
 // Section 1's repeat judge: no verdicts unless a test sets them.
 let judgement: Any = { repeats: [], groups: [] };
+let judgeCalls = 0;
 
 mock.module("../src/ai/openai", () => ({
-  extractJson: async () => judgement,
+  extractJson: async () => { judgeCalls++; return judgement; },
   synthesize: async (prompt: string, payload: string, options: Any) => {
     calls.push({ prompt, payload: JSON.parse(payload), options });
     if (failure) throw failure;
@@ -41,6 +42,7 @@ beforeEach(async () => {
   calls.length = 0;
   reply = { text: "", tokensIn: 100, tokensOut: 20 };
   failure = null;
+  judgeCalls = 0;
   judgement = { repeats: [], groups: [] };
   await database.sql`truncate raw_items, extractions, prompt_versions, notes cascade`;
 });
@@ -215,6 +217,23 @@ describe("Section 1", () => {
     failure = new Error("model down");
     await expect(runSection1(baseCtx({ newsletterItems: ids.map((id) => extraction(id)) }), DAY)).rejects.toThrow("model down");
     expect(await database.sql`select id from extractions where synthesis_handoff is not null`).toEqual([]);
+  });
+});
+
+describe("a second attempt at Section 1", () => {
+  test("reuses the repeat judge's verdict when only the writing failed", async () => {
+    const ids = await insertExtractions(2);
+    const ctx = baseCtx({ newsletterItems: ids.map((id) => extraction(id)) });
+    const inputs = synthesis.shareSection1Inputs(owner, ctx, DAY);
+    failure = new Error("model down");
+    await expect(synthesis.runSection1(owner, ctx, DAY, inputs)).rejects.toThrow("model down");
+    failure = null;
+    await synthesis.runSection1(owner, ctx, DAY, inputs);
+
+    expect(judgeCalls).toBe(1);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.payload).toEqual(calls[0]!.payload);
+    expect(await database.sql`select id from extractions where synthesis_handoff = 'sent'`).toHaveLength(2);
   });
 });
 

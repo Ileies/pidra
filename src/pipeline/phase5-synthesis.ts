@@ -75,15 +75,38 @@ async function synthesizeSection(
   return result;
 }
 
-/**
- * Side effect: marks the first SECTION1_CAPACITY items `extractions.synthesis_handoff = 'sent'`,
- * except those the repeat judge left out as already told, which are marked `already_told`.
- */
-export async function runSection1(user: TenantId, ctx: ContextPayload, runDate: string) {
+/** What Section 1 is written from: the day's items, what the reader was told, and the repeat judge's verdict. */
+async function loadSection1Inputs(user: TenantId, ctx: ContextPayload, runDate: string) {
   const selected = ctx.newsletterItems.slice(0, SECTION1_CAPACITY);
   const told = await alreadyTold(user, runDate);
   const judgeUsage = { tokensIn: 0, tokensOut: 0 };
   const verdict = await judgeSection1Repeats(user, selected, [...told, ...todaysNews(ctx, runDate)], judgeUsage);
+  return { selected, told, judgeUsage, verdict };
+}
+
+type Section1Inputs = Awaited<ReturnType<typeof loadSection1Inputs>>;
+
+/** One load shared by every attempt at Section 1, so writing it again does not pay for the judge again. */
+export function shareSection1Inputs(user: TenantId, ctx: ContextPayload, runDate: string): () => Promise<Section1Inputs> {
+  let cached: Promise<Section1Inputs> | null = null;
+  return () => cached ??= loadSection1Inputs(user, ctx, runDate).catch((err) => {
+    cached = null;
+    throw err;
+  });
+}
+
+/**
+ * Side effect: marks the first SECTION1_CAPACITY items `extractions.synthesis_handoff = 'sent'`,
+ * except those the repeat judge left out as already told, which are marked `already_told`.
+ * A caller that retries passes one `shareSection1Inputs` loader to every attempt.
+ */
+export async function runSection1(
+  user: TenantId,
+  ctx: ContextPayload,
+  runDate: string,
+  loadInputs = shareSection1Inputs(user, ctx, runDate),
+) {
+  const { selected, told, judgeUsage, verdict } = await loadInputs();
   const sent = verdict ? selected.filter((i) => !verdict.repeats.has(i.extraction.id)) : selected;
   const payload = buildSection1Payload(ctx, runDate, sent, told, verdict);
   const result = await synthesizeSection(user, "Section 1","section1", payload, BRIEFING_SECTION_OPTS);

@@ -112,21 +112,15 @@
 {/snippet}
 
 <Page title="Email accounts" size="app" class="flex flex-col gap-5">
-  <div class="flex flex-col gap-2">
-    <div class="flex items-center justify-between gap-3">
-      <h1 class="flex min-w-0 items-center gap-2 text-xl font-bold text-surface-50">
-        Email accounts <Badge tone="muted">{data.accounts.length}</Badge>
-      </h1>
-      <button
-        type="button"
-        onclick={() => (adding = true)}
-        class="btn btn-md btn-primary shrink-0"
-      ><Plus class="h-4 w-4" aria-hidden="true" />Add account</button>
-    </div>
-    <p class="text-xs text-surface-400 max-w-prose">
-      Mailboxes the daily pipeline and the Context Builder read from, over IMAP. A saved password
-      or sign-in token is never shown again.
-    </p>
+  <div class="flex items-center justify-between gap-3">
+    <h1 class="flex min-w-0 items-center gap-2 text-xl font-bold text-surface-50">
+      Email accounts <Badge tone="muted">{data.accounts.length}</Badge>
+    </h1>
+    <button
+      type="button"
+      onclick={() => (adding = true)}
+      class="btn btn-md btn-primary shrink-0"
+    ><Plus class="h-4 w-4" aria-hidden="true" />Add account</button>
   </div>
 
   {#if rows.length > 0}

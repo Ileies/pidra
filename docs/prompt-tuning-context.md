@@ -53,6 +53,7 @@ Functional, not stylistic:
 
 - **Extraction is one prompt for every source.** The idea of a richer extraction for dense weekly essay sources (`source_format: "essay"`, central argument rather than claims) is not implemented: `phase2-extract.ts` runs the same newsletter prompt regardless of tier or cadence.
 - **RSS body** (`src/ingest/rss.ts`): the longer of the full post from `content:encoded` and the snippet (`content`, `contentSnippet`, `summary`) is used, capped at 16000 characters. Reading only the snippet made extraction write "The newsletter examines X" from a title alone. Feeds that carry no full text (Money Stuff, Console.dev and War on the Rocks at last check) still extract from a short snippet.
+- **Telling newsletters from mail.** `is_publication` in the classification prompt is asked apart from `email_category`, and code guards it (`docs/newsletter-sources.md`). Stored verdicts are the model's own opinion, not ground truth: in 30 days of subjects only about a third of `general_news` mail was real news. Tune with `bun run scripts/mail-dry-run.ts [--days 30] [--kind personal|work|news|spam] [--only-news] [--match <text>]` (one or two real model calls per mail, nothing stored; needs migration 0017 on the database it reads), and judge by the subject, not by whether old and new verdicts agree.
 
 ## Output language and prompt tags
 

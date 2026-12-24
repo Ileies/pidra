@@ -15,7 +15,7 @@ A failed extraction call is `extraction_failed` for every source type, decided b
 
 **Corroboration bonus**, by the number of distinct raw items sharing an entity with the item (itself included): 2 sources +0.3, 3 sources +0.7, 4 or more +1.0, otherwise 0.
 
-**`personal_email` / `sms`:** category-based, not score-based. `spam` and `general_news` are dropped; `automated` passes only at `critical` or `high` urgency (otherwise `automated_low_urgency`); anything else passes on a positive score. Calendar and to-do items are `not_gated`.
+**`personal_email` / `sms`:** category-based, not score-based. `spam` and `general_news` are dropped; a mail to a `spam` mailbox passes only at `critical` or `high` urgency (otherwise `low_priority_mailbox`); `automated` passes only at `critical` or `high` urgency (otherwise `automated_low_urgency`); anything else passes on a positive score. Calendar and to-do items are `not_gated`. A mail Phase 2 read as a newsletter (`docs/newsletter-sources.md`) is gated as a newsletter item instead.
 
 **`web_news` (the news desks):** the validation checks written by `src/news/validate/` run first, in this order: unverified source, outside the window, duplicate of another desk, already reported on an earlier day (word overlap, then the `news_dedup` judge call, which also marks same-event duplicates across desks). Then a significance threshold of 3 (`NEWS_THRESHOLD`), or 4 (`NEWS_ABROAD_THRESHOLD`) for a story about a country the reader follows from abroad.
 

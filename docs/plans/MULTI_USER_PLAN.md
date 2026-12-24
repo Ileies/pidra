@@ -334,7 +334,7 @@ The owner becomes user #1 with the admin role. The process is rehearsed on a res
    - `raw_items` and `extractions`: rows with `source_type` of newsletter, RSS or web news (shared desks) get `user_id NULL`. Rows with `personal_email`, `sms`, `calendar`, `todo` get the owner. Web-news desks that used the owner's home location stay shared only if keyed by location, otherwise they stay owner rows (decide per desk).
    - `extractions` per-reader columns copy into `item_verdicts` for the owner.
    - `source_quality`: global facts into `sources`, per-reader columns into `user_sources` for the owner. `source_daily_scores` to the owner.
-   - `email_accounts`: the news account(s) become platform accounts (`user_id NULL`), personal accounts belong to the owner. Re-encrypt passwords under the new envelope scheme.
+   - `email_accounts`: a mailbox of kind `news` is not newsletters-only (its other mail is still checked for what needs the reader), so decide per mailbox whether it becomes a platform account (`user_id NULL`); the others belong to the owner. Re-encrypt passwords under the new envelope scheme.
    - `rss_feeds`, `newsletter_sender_rules` into `sources`.
    - `user_settings` row 1 to the owner's row, with timezone and home location filled in from the env values.
    - `auth_credentials`, `auth_pin`, `auth_sessions` to the owner (or force a fresh login).

@@ -6,14 +6,26 @@ Tiers: **S** essential daily reads, **A** high value, **B** niche but earns its 
 
 ## How a mail becomes a newsletter
 
-On accounts flagged `isNewsAccount`, `classifyEmail` (`src/ingest/sources.ts`) decides per message:
+It is decided per message, not per mailbox: news in a personal or work mailbox counts as much as anywhere else. What a mailbox is used for (`email_accounts.kind`: `personal` default, `work`, `news`, `spam`; `src/config/mailbox-kinds.ts`) is picked on `/settings/email-accounts`.
 
-1. An exact sender-address rule wins.
-2. Otherwise the longest matching domain rule wins, so a specific publication beats a generic parent such as `substack.com`.
-3. Otherwise a message carrying `List-Unsubscribe`, `List-Id` or `Precedence: bulk|list` (`isBulkMail`) is still a newsletter, named by the sender's display name, else its domain. A newly subscribed newsletter therefore needs no rule; add one at `/settings/newsletters` only to pin a canonical name.
-4. Anything else is personal mail.
+A sender rule is an exact address, else the longest matching domain, so a specific publication beats a generic parent such as `substack.com`. A newsletter is named by its rule, else the sender's display name, else its domain. List headers are `List-Unsubscribe`, `List-Id` or `Precedence: bulk|list` (`isBulkMail`).
 
-Accounts not flagged `isNewsAccount` never produce newsletters, because transactional mail carries `List-Unsubscribe` too. A newsletter whose source also has an RSS feed is dropped from the mail path (`covered_by_rss`), since the feed content is cleaner.
+**At ingest** (`classifyEmail`, `src/ingest/sources.ts`):
+
+- A `news` mailbox trusts a sender rule **or** list headers, so a newly subscribed newsletter needs no rule.
+- Every other kind needs a rule **and** list headers: invoices and alerts carry list headers too, and a ruled publication also sends receipts.
+- Everything else is personal mail and goes to the Phase 2 classifier.
+
+**In Phase 2** (`newsletterSourceOf`, `src/pipeline/phase2-core.ts`) the classifier answers `is_publication` separately from `email_category`. A mail becomes a newsletter only if all of these hold:
+
+- It is not `personal_important` and not urgent (`critical`/`high`).
+- Either the sender has a rule, or `is_publication` is true with no `action_required`, no addressed type (invoice, invitation, reply needed, personal, legal) and a mailbox that is not `spam`.
+- The source is not muted and has no RSS feed.
+- The newsletter extraction finds at least one claim that is not a teaser.
+
+Then `raw_items.source_type` and `source_name` are rewritten in the same transaction as the claims. Otherwise it stays the mail it was. The guards exist because the classifier mistakes promotions and club notices for news and changes its mind between runs. A newsletter recognised in Phase 2 gets no unsubscribe link, which is looked up only at ingest.
+
+A newsletter recognised at ingest whose source also has an RSS feed is dropped from the mail path (`covered_by_rss`), since the feed content is cleaner.
 
 ## Sources
 

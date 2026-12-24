@@ -1,4 +1,4 @@
-import OpenAI from "openai";
+import OpenAI, { APIConnectionError, APIConnectionTimeoutError } from "openai";
 import type { ReasoningEffort } from "openai/resources/shared";
 import type {
   FunctionTool,
@@ -7,6 +7,8 @@ import type {
   ResponseInput,
   ResponseInputItem,
 } from "openai/resources/responses/responses";
+import type { ModelAttempt, ModelAttemptMeter, ModelAttemptUsage } from "./model-attempt";
+import { fetchWithDeadline, MODEL_TIMEOUT_ATTEMPTS, MODEL_TIMEOUT_MS, ModelTimeout } from "./model-timeout";
 import { EXTRACTION_MODEL, SYNTHESIS_MODEL } from "./models";
 import { retry } from "../util/retry";
 import { stripControlChars } from "../util/text";
@@ -20,7 +22,13 @@ import { assertModelBudget, chargeModelUsage } from "../usage/account-budget";
  */
 if (!process.env.OPENAI_API_KEY) throw new Error("OPENAI_API_KEY is not set");
 
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+const openai = new OpenAI({
+  apiKey: process.env.OPENAI_API_KEY,
+  timeout: MODEL_TIMEOUT_MS,
+  // `withFlexRetry` is the only retry: the SDK's own would run inside it, uncounted.
+  maxRetries: 0,
+  fetch: fetchWithDeadline,
+});
 
 export { EXTRACTION_MODEL, SYNTHESIS_MODEL };
 
@@ -28,21 +36,37 @@ export { EXTRACTION_MODEL, SYNTHESIS_MODEL };
 // retried the same way (a several-hundred-item run hits them).
 const FLEX_RETRY_DELAYS_MS = [2000, 8000, 20000];
 
-function isRetryable(err: unknown): boolean {
-  const status = (err as { status?: number }).status;
-  if (status === 429 || (status !== undefined && status >= 500)) return true;
-  // APIConnectionError / APIConnectionTimeoutError carry no status.
-  const name = (err as { name?: string }).name ?? "";
-  return name === "APIConnectionError" || name === "APIConnectionTimeoutError";
+/** The deadline passed: the SDK's error before the response headers, the signal's own while reading the body. */
+function isTimeout(err: unknown): boolean {
+  return err instanceof APIConnectionTimeoutError || (err as { name?: string }).name === "TimeoutError";
 }
 
-export function withFlexRetry<T>(fn: () => Promise<T>): Promise<T> {
-  return retry(fn, {
-    attempts: FLEX_RETRY_DELAYS_MS.length + 1,
-    delay: FLEX_RETRY_DELAYS_MS,
-    shouldRetry: isRetryable,
-    onRetry: recordFlexRetry,
-  });
+function isRetryable(err: unknown): boolean {
+  // By class: the SDK's connection errors carry no status, and their `name` is just "Error".
+  if (isTimeout(err) || err instanceof APIConnectionError) return true;
+  const status = (err as { status?: number }).status;
+  return status === 408 || status === 409 || status === 429 || (status !== undefined && status >= 500);
+}
+
+/**
+ * The one retry around a model request. A timeout gets fewer tries than the quick failures and ends in
+ * `ModelTimeout`, which `withRetry` does not restart a step for.
+ */
+export async function withFlexRetry<T>(fn: () => Promise<T>): Promise<T> {
+  let timeouts = 0;
+  try {
+    return await retry(fn, {
+      attempts: FLEX_RETRY_DELAYS_MS.length + 1,
+      delay: FLEX_RETRY_DELAYS_MS,
+      shouldRetry: (err) => isTimeout(err) ? ++timeouts < MODEL_TIMEOUT_ATTEMPTS : isRetryable(err),
+      onRetry: (err) => {
+        recordFlexRetry();
+        if (isTimeout(err)) console.warn(`[OpenAI] No answer within ${MODEL_TIMEOUT_MS / 60_000} minutes, asking again`);
+      },
+    });
+  } catch (err) {
+    throw isTimeout(err) ? new ModelTimeout(err) : err;
+  }
 }
 
 class UnretryableTrackedError extends Error {
@@ -90,24 +114,7 @@ async function withTrackedFlexRetry<T, Sent>(
   }
 }
 
-export interface ModelAttempt {
-  operation: "extraction" | "synthesis" | "conversation";
-  model: string;
-  requestedTier: "flex";
-}
-
-/** Only provider-reported metadata. Missing values are unknown, not zero; includes incomplete replies. */
-export interface ModelAttemptUsage {
-  inputTokens: number | null;
-  outputTokens: number | null;
-  cachedInputTokens: number | null;
-  reportedTier: string | null;
-}
-
-export type ModelAttemptMeter = <T>(
-  attempt: ModelAttempt,
-  send: () => Promise<{ result: T; usage: ModelAttemptUsage }>,
-) => Promise<T>;
+export type { ModelAttempt, ModelAttemptMeter, ModelAttemptUsage };
 
 /** What every Responses call lets its caller tune, and the usage callback they all share. */
 export interface CallOptions {
@@ -260,8 +267,7 @@ function speechBody(text: string) {
 /**
  * Text to speech, MP3. The one model call here that is not a Responses call: the speech endpoint
  * has no `store` and no `service_tier` parameter, so the flex tier cannot be requested. It still
- * gets the 429 and 5xx retry, and callers cache the result, so a text is spoken once.
- * Legacy path: leave the SDK's own retry defaults and the wrapper's behavior unchanged.
+ * gets `withFlexRetry`, and callers cache the result, so a text is spoken once.
  */
 export async function speak(text: string): Promise<Buffer> {
   const response = await withFlexRetry(() => openai.audio.speech.create(speechBody(text)));

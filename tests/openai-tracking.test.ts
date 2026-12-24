@@ -41,12 +41,14 @@ class FakeOpenAI {
   };
 }
 
-mock.module("openai", () => ({ default: FakeOpenAI }));
+// The real error classes: they carry no status and are named just "Error", which a stand-in would hide.
+const sdk = await import("openai");
+mock.module("openai", () => ({ ...sdk, default: FakeOpenAI }));
 process.env.OPENAI_API_KEY ??= "test-key";
 const { extractJson, synthesize, converse, speakTracked, usageTally, EXTRACTION_MODEL, SYNTHESIS_MODEL } = await import("../src/ai/openai?openai-tracking-test");
 
 const httpError = (status: number) => Object.assign(new Error(`HTTP ${status}`), { status });
-const named = (name: string) => Object.assign(new Error(name), { name });
+const connectionLost = () => new sdk.APIConnectionError({});
 
 beforeEach(() => {
   responseCalls = [];
@@ -105,7 +107,7 @@ test("tracked speech does not retry at ledger preflight or after finalization fa
   await expect(speakTracked("Synthetic.", async () => { throw reserveFailed; })).rejects.toBe(reserveFailed);
   expect(speechCalls).toHaveLength(0);
 
-  const afterSuccess = named("APIConnectionError");
+  const afterSuccess = connectionLost();
   await expect(speakTracked("Synthetic.", async (send) => {
     await send();
     throw afterSuccess;
@@ -198,7 +200,7 @@ test("meter tags synthesis and conversation and distinguishes zero from unreport
 });
 
 test("metered text never retries a ledger failure", async () => {
-  const reserve = httpError(503), settle = named("APIConnectionError"), provider = httpError(429), replacement = httpError(429);
+  const reserve = httpError(503), settle = connectionLost(), provider = httpError(429), replacement = httpError(429);
   await expect(synthesize("System", "Synthetic", { attemptMeter: async () => { throw reserve; } })).rejects.toBe(reserve);
   expect(responseCalls).toHaveLength(0);
   script.push({ status: "incomplete", incomplete_details: { reason: "max_output_tokens" } }, provider);

@@ -19,7 +19,10 @@ let speechScript: (Error | null)[] = [];
 let sleeps: number[] = [];
 let sleepSpy: ReturnType<typeof spyOn>;
 
+let clientOptions: Params = {};
+
 class FakeOpenAI {
+  constructor(options: Params) { clientOptions = options; }
   responses = {
     create: async (params: Params, options?: Params) => {
       responseCalls.push(params);
@@ -42,12 +45,17 @@ class FakeOpenAI {
   };
 }
 
-mock.module("openai", () => ({ default: FakeOpenAI }));
+// The real error classes: they carry no status and are named just "Error", which a stand-in would hide.
+const sdk = await import("openai");
+mock.module("openai", () => ({ ...sdk, default: FakeOpenAI }));
 process.env.OPENAI_API_KEY ??= "test-key";
 const { extractJson, synthesize, converse, speak, withFlexRetry, usageTally } =await import("../src/ai/openai?openai-rules-test");
 
+const { ModelTimeout } = await import("../src/ai/model-timeout");
+
 const httpError = (status: number) => Object.assign(new Error(`HTTP ${status}`), { status });
-const named = (name: string) => Object.assign(new Error(name), { name });
+const connectionLost = () => new sdk.APIConnectionError({});
+const timedOut = () => new sdk.APIConnectionTimeoutError();
 
 beforeEach(() => {
   responseCalls = [];
@@ -177,7 +185,7 @@ test("the flex retry gives up after four tries with the last error, waiting 2 s,
 });
 
 test("5xx and connection errors are retried; other 4xx and plain errors are not", async () => {
-  script.push(httpError(502), named("APIConnectionError"), named("APIConnectionTimeoutError"), { output_text: "ok" });
+  script.push(httpError(502), connectionLost(), httpError(409), { output_text: "ok" });
   expect((await synthesize("s", "u")).text).toBe("ok");
   expect(responseCalls).toHaveLength(4);
 
@@ -188,6 +196,44 @@ test("5xx and connection errors are retried; other 4xx and plain errors are not"
     expect(responseCalls).toHaveLength(1);
     script.length = 0;
   }
+});
+
+test("the client has a 15 minute limit and leaves every retry to withFlexRetry", () => {
+  expect(clientOptions).toMatchObject({ timeout: 15 * 60_000, maxRetries: 0 });
+});
+
+test("the client's fetch turns Bun's own limit off and keeps the caller's abort", async () => {
+  const seen: (RequestInit & { timeout?: unknown })[] = [];
+  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (_url: unknown, init: RequestInit) => {
+    seen.push(init);
+    return new Response("{}");
+  }) as unknown as typeof fetch);
+  try {
+    const caller = new AbortController();
+    await (clientOptions.fetch as typeof fetch)("http://localhost/", { method: "POST", signal: caller.signal });
+    expect(seen[0]).toMatchObject({ method: "POST", timeout: false });
+    expect(seen[0]!.signal!.aborted).toBe(false);
+    caller.abort();
+    expect(seen[0]!.signal!.aborted).toBe(true);
+  } finally { fetchSpy.mockRestore(); }
+});
+
+test("a timeout is asked again once, and a second one ends in ModelTimeout", async () => {
+  script.push(timedOut(), { output_text: "late" });
+  expect((await synthesize("s", "u")).text).toBe("late");
+  expect(responseCalls).toHaveLength(2);
+
+  // The second kind is what the deadline raises while the body is being read.
+  responseCalls = [];
+  script.push(timedOut(), new DOMException("The operation timed out.", "TimeoutError"), { output_text: "never" });
+  await expect(synthesize("s", "u")).rejects.toBeInstanceOf(ModelTimeout);
+  expect(responseCalls).toHaveLength(2);
+});
+
+test("a timeout after quick failures still gets its one retry", async () => {
+  script.push(httpError(429), timedOut(), { output_text: "ok" });
+  expect((await synthesize("s", "u")).text).toBe("ok");
+  expect(responseCalls).toHaveLength(3);
 });
 
 test("withFlexRetry is usable on its own and counts a retry per wait", async () => {

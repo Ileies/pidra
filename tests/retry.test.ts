@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { retry } from "../src/util/retry";
+import { ModelTimeout } from "../src/ai/model-timeout";
 import { StepError, tolerant, withRetry, type StepAttemptError } from "../src/pipeline/withRetry";
 
 describe("retry", () => {
@@ -50,6 +51,14 @@ describe("withRetry and tolerant", () => {
     expect(err.step).toBe("t-step");
     expect(err.attempts).toHaveLength(1);
     expect(err.attempts[0].error).toBe("boom");
+  });
+
+  test("a model timeout is not started over: it was retried at full length already", async () => {
+    let calls = 0;
+    const err = await withRetry("t-step", async () => { calls++; throw new ModelTimeout(new Error("timed out")); }).catch((e) => e);
+    expect(err).toBeInstanceOf(StepError);
+    expect(err.attempts).toHaveLength(1);
+    expect(calls).toBe(1);
   });
 
   test("tolerant passes a successful result through and records nothing", async () => {

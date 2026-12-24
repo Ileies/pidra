@@ -70,7 +70,8 @@ class FakeOpenAI {
     },
   };
 }
-mock.module("openai",() => ({default:FakeOpenAI}));
+const sdk = await import("openai");
+mock.module("openai",() => ({...sdk,default:FakeOpenAI}));
 const { extractJson,synthesize } = await import("../src/ai/openai");
 const { runTenantBriefing } = await import("../src/pipeline/tenant-runner");
 const { createRunProviderUsage } = await import("../src/usage/run-provider-meter");

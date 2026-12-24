@@ -13,7 +13,6 @@ import { chatConversations, questionEvents, questions, type QuestionSource } fro
 import type { TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
 import { logEvent } from "./events";
-import { teachContact } from "./teach-contact";
 
 export type Question = typeof questions.$inferSelect;
 export type QuestionKind = "item" | "review" | "chat" | "context";
@@ -206,10 +205,7 @@ async function transitionQuestion(
   return updated ?? null;
 }
 
-/**
- * Records an answer. An item question about one sender also teaches the sender directory
- * (`teach-contact.ts`).
- */
+/** Records an answer. What it changes (contacts included) is `process-answer.ts`'s job, which sees the mail and the answer together. */
 export async function answerQuestion(user: TenantId, id: string, answer: string): Promise<Question> {
   const text = answer.trim();
   if (!text) throw new QuestionError("invalid", "The answer is empty");
@@ -218,11 +214,6 @@ export async function answerQuestion(user: TenantId, id: string, answer: string)
 
   const updated = await transitionQuestion(user, id, ["open"], { status: "answered", answer: text, answeredAt: new Date().toISOString() }, "answered");
   if (!updated) throw new QuestionError("conflict", "This question was closed in the meantime");
-
-  const senders = [...new Set(updated.sources.map((s) => s.from.toLowerCase()))];
-  if (updated.kind === "item" && senders.length === 1 && senders[0]!.includes("@")) {
-    await teachContact(user, senders[0]!, text, updated.sources[0]!.run_date);
-  }
   return updated;
 }
 

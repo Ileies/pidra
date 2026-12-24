@@ -1,5 +1,4 @@
 import {
-  ANSWER_CLASSIFICATION_PROMPT,
   NEWS_BEAT_PROMPT,
   NEWS_DEDUP_PROMPT,
   NEWS_FIELD_PROMPT,
@@ -25,7 +24,6 @@ export const PROMPT_SECTIONS = [
   "quick_actions",
   "questions",
   "question_discovery",
-  "answer_classification",
   "extraction",
   "personal_classification",
   "news_world",
@@ -54,7 +52,6 @@ const BASELINES: Record<PromptSection, string> = {
   quick_actions: QUICK_ACTIONS_PROMPT,
   questions: QUESTIONS_PROMPT,
   question_discovery: QUESTION_DISCOVERY_PROMPT,
-  answer_classification: ANSWER_CLASSIFICATION_PROMPT,
   extraction: NEWSLETTER_EXTRACTION_PROMPT,
   personal_classification: PERSONAL_EMAIL_PROMPT,
   news_world: NEWS_WORLD_PROMPT,

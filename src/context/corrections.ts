@@ -64,7 +64,7 @@ interface MergeResult {
 /** What differs from the current row, or null when the correction would change nothing. */
 function noChange(kind: string, patch: Fields): MergeResult | null {
   return Object.keys(patch).length === 0
-    ? { previousState: null, applied: `recorded as a correction; no ${kind} field actually changed, so the row is unchanged` }
+    ? { previousState: null, applied: `recorded as a statement, but no ${kind} field was given that differs, so the ${kind} itself is unchanged. If it should say this too, call again with the fields` }
     : null;
 }
 

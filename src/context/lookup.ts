@@ -1,4 +1,4 @@
-import { contacts, contextCorrections, dailyReports } from "../db/schema";
+import { contacts, contextCorrections, dailyReports, emailAccounts } from "../db/schema";
 import type { TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
 import { and, desc, eq, gte, lte, sql as drizzleSql, type SQL } from "drizzle-orm";
@@ -7,12 +7,12 @@ import { loadLongTermContext } from "../pipeline/long-term-context";
 /**
  * Read side of the context revision loop: what the assistant looks at before proposing a correction
  * (used by the read_context and read_report skills). Keyword lookup over `contacts`,
- * `context_corrections`, `daily_reports` and the harvested document (via loadLongTermContext); no
+ * `context_corrections`, the reader's mailboxes (never their credentials), `daily_reports` and the harvested document (via loadLongTermContext); no
  * vector store (docs/architecture-rules.md).
  */
 
 export interface ContextHit {
-  kind: "document" | "contact" | "correction";
+  kind: "document" | "contact" | "correction" | "mailbox";
   key: string;
   text: string;
 }
@@ -99,17 +99,33 @@ export async function searchContext(user: TenantId, query: string, kind?: string
 
   if (want("contact")) {
     const rows = await withPipelineUser(user, (tx) => tx
-      .select({ identifier: contacts.identifier, name: contacts.name, relationship: contacts.relationship, priority: contacts.priority, locked: contacts.locked, removedAt: contacts.removedAt })
+      .select({ identifier: contacts.identifier, name: contacts.name, relationship: contacts.relationship, priority: contacts.priority, contextNotes: contacts.contextNotes, emailCount: contacts.emailCount, locked: contacts.locked, removedAt: contacts.removedAt })
       .from(contacts)
       .where(and(
         eq(contacts.userId, user),
-        drizzleSql`${opts.includeRemoved ? drizzleSql`true` : drizzleSql`${contacts.removedAt} IS NULL`} AND ${matchAllTokens([drizzleSql`${contacts.identifier}`, drizzleSql`${contacts.name}`, drizzleSql`${contacts.relationship}`], tokens)}`,
+        drizzleSql`${opts.includeRemoved ? drizzleSql`true` : drizzleSql`${contacts.removedAt} IS NULL`} AND ${matchAllTokens([drizzleSql`${contacts.identifier}`, drizzleSql`${contacts.name}`, drizzleSql`${contacts.relationship}`, drizzleSql`${contacts.contextNotes}`], tokens)}`,
       ))
       .limit(perKind));
     hits.push(...rows.map((r) => ({
       kind: "contact" as const,
       key: r.identifier,
-      text: `${r.name ?? "unnamed"} - relationship=${r.relationship ?? "-"} priority=${r.priority ?? "-"}${r.removedAt ? " REMOVED" : ""}${r.locked ? " locked" : ""}`,
+      text: `${r.name ?? "unnamed"} - relationship=${r.relationship ?? "-"} priority=${r.priority ?? "-"} mails=${r.emailCount ?? 0}${r.contextNotes ? ` context_notes=${r.contextNotes}` : ""}${r.removedAt ? " REMOVED" : ""}${r.locked ? " locked" : ""}`,
+    })));
+  }
+
+  if (want("mailbox")) {
+    const rows = await withPipelineUser(user, (tx) => tx
+      .select({ login: emailAccounts.user, label: emailAccounts.label, kind: emailAccounts.kind, instructions: emailAccounts.customInstructions, disabledAt: emailAccounts.disabledAt })
+      .from(emailAccounts)
+      .where(and(
+        eq(emailAccounts.userId, user),
+        matchAllTokens([drizzleSql`${emailAccounts.user}`, drizzleSql`${emailAccounts.label}`, drizzleSql`${emailAccounts.customInstructions}`], tokens),
+      ))
+      .limit(perKind));
+    hits.push(...rows.map((r) => ({
+      kind: "mailbox" as const,
+      key: r.login,
+      text: `the reader's own mailbox "${r.label ?? r.login}", used for: ${r.kind}${r.disabledAt ? ", switched off" : ""}${r.instructions ? `. ${r.instructions}` : ""}`,
     })));
   }
 

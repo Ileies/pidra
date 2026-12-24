@@ -1,11 +1,7 @@
 // src/questions/store.ts against real SQL: status transitions, the event log, the chat-question
-// cap and contact learning from an answer. The model call behind contact learning is the only mock.
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+// cap, and that recording an answer writes nothing else.
+import { beforeEach, describe, expect, test } from "bun:test";
 import { useTestDatabase } from "./fixtures/database";
-
-let classification = { relationship: "supplier of the reader's office", spam_or_irrelevant: false };
-mock.module("../src/ai/openai", () => ({ extractJson: async () => classification }));
-mock.module("../src/ai/active-prompts", () => ({ activePrompt: async () => ({ text: "classify" }) }));
 
 const database = await useTestDatabase();
 const { db, questions, contacts, chatConversations } = await import("../src/db");
@@ -17,7 +13,6 @@ const user = (await import("../src/db/owner")).ownerUserId();
 const MISSING = "00000000-0000-4000-8000-000000000000";
 
 beforeEach(async () => {
-  classification = { relationship: "supplier of the reader's office", spam_or_irrelevant: false };
   await database.sql`truncate questions, contacts cascade`;
 });
 
@@ -92,33 +87,11 @@ describe("answerQuestion", () => {
     expect((await store.listQuestions(user, { status: "all" }))[0]!.answer).toBeNull();
   });
 
-  test("an item question about one address teaches the contact directory the standing relationship", async () => {
-    const q = await seed({ sources: [source("Billing@Supplier.example.com"), source("billing@supplier.example.com")] });
-    await store.answerQuestion(user,q.id, "They supply our office, pay on time.");
-    const rows = await db.select().from(contacts);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ identifier: "billing@supplier.example.com", relationship: "supplier of the reader's office", firstSeen: "2026-10-01" });
-  });
-
-  test("spam, several senders, a non-address sender and review questions teach nothing", async () => {
-    classification = { relationship: "x", spam_or_irrelevant: true };
-    await store.answerQuestion(user,(await seed({ sources: [source("a@spam.example.com")] })).id, "spam");
-    classification = { relationship: "a real relationship", spam_or_irrelevant: false };
-    await store.answerQuestion(user,(await seed({ sources: [source("a@one.example.com"), source("b@two.example.com")] })).id, "both");
-    await store.answerQuestion(user,(await seed({ sources: [source("Newsletter Name")] })).id, "no address");
-    await store.answerQuestion(user,(await seed({ kind: "review", sources: [source("c@three.example.com")] })).id, "review");
-    expect(await db.select().from(contacts)).toHaveLength(0);
-  });
-
-  test("a locked contact keeps its relationship, an unlocked one is updated", async () => {
-    await db.insert(contacts).values([
-      { identifier: "locked@corp.example.com", relationship: "set by a correction", locked: true },
-      { identifier: "open@corp.example.com", relationship: "old" },
-    ]);
-    await store.answerQuestion(user,(await seed({ sources: [source("locked@corp.example.com")] })).id, "a");
-    await store.answerQuestion(user,(await seed({ sources: [source("open@corp.example.com")] })).id, "b");
-    const byId = Object.fromEntries((await db.select().from(contacts)).map((c) => [c.identifier, c.relationship]));
-    expect(byId).toEqual({ "locked@corp.example.com": "set by a correction", "open@corp.example.com": "supplier of the reader's office" });
+  test("recording an answer changes no contact: that is the assistant turn's job", async () => {
+    await db.insert(contacts).values({ identifier: "open@corp.example.com", relationship: "old" });
+    await store.answerQuestion(user,(await seed({ sources: [source("open@corp.example.com")] })).id, "They supply our office.");
+    await store.answerQuestion(user,(await seed({ sources: [source("new@corp.example.com")] })).id, "A supplier.");
+    expect((await db.select().from(contacts)).map((c) => [c.identifier, c.relationship])).toEqual([["open@corp.example.com", "old"]]);
   });
 });
 

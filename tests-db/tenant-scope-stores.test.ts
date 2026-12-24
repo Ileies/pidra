@@ -7,7 +7,7 @@ mock.module("../src/skills/execute", () => ({ executeSkill: async () => ({ statu
 mock.module("../src/ingest/google", () => ({ calendarTimeZone: async () => "UTC", listCalendarEvents: async () => [] }));
 mock.module("../src/ai/active-prompts", () => ({ activePrompt: async () => ({ text: "classify", version: 1 }) }));
 mock.module("../src/ai/openai", () => ({
-  extractJson: async () => ({ relationship: "colleague", spam_or_irrelevant: false }),
+  extractJson: async () => ({}),
   usageTally: () => ({ tokensIn: 0, tokensOut: 0, onUsage() {} }),
 }));
 
@@ -22,7 +22,6 @@ const loads = await import("../src/notes/loads");
 const select = await import("../src/notes/select");
 const questions = await import("../src/questions/store");
 const { applyPlan } = await import("../src/questions/apply-plan");
-const { teachContact } = await import("../src/questions/teach-contact");
 const actions = await import("../src/actions/store");
 const corrections = await import("../src/context/corrections");
 const lookup = await import("../src/context/lookup");
@@ -114,7 +113,21 @@ describe("quick actions", () => {
 });
 
 describe("contacts, corrections and lookup", () => {
-  test("B cannot correct, revert, add over, search or teach A's contacts and corrections", async () => {
+  test("mail and mailbox look-ups stay inside the account", async () => {
+    const mail = await import("../src/context/mail");
+    const [row] = await database.sql`INSERT INTO raw_items (user_id,run_date,source_type,source_name,account_id,raw_content)
+      VALUES (${a},'2030-06-15','personal_email','ruth@club.example.com','alpha@club.example.com',${"Subject: Studio\nFrom: r\n\nSaturday at nine"}) RETURNING id`;
+    await database.sql`INSERT INTO email_accounts (user_id,account_user,label,kind,host,password,custom_instructions) VALUES (${a},'alpha@club.example.com','Club','work','imap.example.com','synthetic','Club mail')`;
+
+    expect(await mail.searchMail(a, { mailbox: "club.example.com" }, 5)).toMatchObject([{ id: row.id, subject: "Studio", body: "Saturday at nine" }]);
+    expect(await mail.searchMail(b, { mailbox: "club.example.com" }, 5)).toEqual([]);
+    expect(await mail.getMail(b, row.id)).toBeNull();
+    expect(await mail.mailSenders(b, { sender: "ruth" }, 5)).toEqual([]);
+    expect((await lookup.searchContext(a, "club", "mailbox")).map((h) => h.key)).toEqual(["alpha@club.example.com"]);
+    expect(await lookup.searchContext(b, "club", "mailbox")).toEqual([]);
+  });
+
+  test("B cannot correct, revert, add over or search A's contacts and corrections", async () => {
     await database.sql`INSERT INTO contacts (user_id,identifier,name,relationship) VALUES (${a},'anna@example.com','Anna','landlord')`;
     await expect(corrections.recordCorrection(b, {
       targetKind: "contact", targetKey: "anna@example.com", operation: "amend", statement: "x", fields: { name: "Hacked" },
@@ -130,8 +143,8 @@ describe("contacts, corrections and lookup", () => {
     expect(await lookup.searchContext(b, "anna", "contact")).toEqual([]);
     expect(await lookup.searchContext(b, "landlord", "correction")).toEqual([]);
 
-    // The same address is a separate contact for B, and neither teaching nor adding it edits A's row.
-    await teachContact(b, "anna@example.com", "my colleague", "2030-06-15");
+    // The same address is a separate contact for B, and adding it does not edit A's row.
+    await corrections.addContact(b, { identifier: "anna@example.com", relationship: "colleague" });
     await corrections.addContact(b, { identifier: "ben@example.com", name: "Ben" });
     const rows = await asSuperuser(database, (su) => su`SELECT user_id, identifier, name, relationship FROM contacts ORDER BY identifier`);
     expect(rows.filter((r: any) => r.user_id === a)).toMatchObject([{ identifier: "anna@example.com", name: "Anna A.", relationship: "landlord" }]);

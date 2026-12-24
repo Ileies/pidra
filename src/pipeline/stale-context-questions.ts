@@ -1,8 +1,8 @@
 /**
  * Contacts whose file the graph itself now doubts.
  *
- * `contacts.relationship`/`contextNotes` are set once - by a `revise_context` correction or by an
- * answered item question (`teachContact`, `src/questions/store.ts`) - and never touched again
+ * `contacts.relationship`/`contextNotes` are set once - by a `revise_context` correction, often
+ * from an answered question (`src/questions/process-answer.ts`) - and never touched again
  * except when the reader supplies a new answer. `contacts.updated_at`, by contrast, is bumped on
  * every single mail from that sender (`incrementContactEmailCounts`, `phase6/contacts.ts`), so it
  * says nothing about whether the file's *content* is still current - a contact who writes weekly

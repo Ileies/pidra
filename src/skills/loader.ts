@@ -15,6 +15,7 @@ import listNotes from "../../skills/list_notes";
 import listTodoItems from "../../skills/list_todo_items";
 import proposePromptVersion from "../../skills/propose_prompt_version";
 import readContext from "../../skills/read_context";
+import readMail from "../../skills/read_mail";
 import readReport from "../../skills/read_report";
 import restoreNote from "../../skills/restore_note";
 import revertContextRevision from "../../skills/revert_context_revision";
@@ -101,6 +102,7 @@ const registry = new Map<string, Skill>([
   listTodoItems,
   proposePromptVersion,
   readContext,
+  readMail,
   readReport,
   restoreNote,
   revertContextRevision,

@@ -21,4 +21,3 @@ export { SECTION2_SYSTEM_PROMPT } from "./section2";
 export { QUICK_ACTIONS_PROMPT } from "./actions";
 export { QUESTIONS_PROMPT } from "./questions";
 export { QUESTION_DISCOVERY_PROMPT } from "./question-discovery";
-export { ANSWER_CLASSIFICATION_PROMPT } from "./answer-classification";

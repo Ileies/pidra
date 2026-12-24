@@ -20,7 +20,7 @@ const skill: Skill = {
     target_key: { type: "string", required: true, description: "Document heading, or contact email address" },
     operation: { type: "string", required: true, description: "amend (harvest is wrong) | complement (harvest is incomplete) | retract (harvest states something false)" },
     statement: { type: "string", required: true, description: "The correct fact, written as a plain statement about the user. This is injected verbatim into daily briefings." },
-    supersedes: { type: "string", required: false, description: "The wrong text, quoted from the harvest. Required in practice for amend and retract - it is how the briefing knows what to disregard." },
+    supersedes: { type: "string", required: false, description: "The wrong text, quoted from the harvest. Required in practice for amend and retract - it is how the briefing knows what to disregard. Quote only the wrong words themselves, without a field name, and leave it out when a contact field was merely empty (operation complement)." },
     rationale: { type: "string", required: false, description: "Why this correction was made, from the conversation" },
     fields: { type: "string", required: false, description: 'JSON object of row fields to merge, for contact (name, relationship, priority, contextNotes) targets. Example: {"relationship":"girlfriend"}. The single-field parameters below are an easier way to say the same' },
     relationship: { type: "string", required: false, description: "Contact target: new relationship, e.g. landlord. Default: unchanged" },

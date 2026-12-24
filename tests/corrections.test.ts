@@ -131,7 +131,7 @@ test("a correction whose fields change nothing is recorded without touching the 
     statement: "A is normal.",
     fields: { priority: "normal" },
   });
-  expect(result.applied).toContain("no contact field actually changed");
+  expect(result.applied).toContain("the contact itself is unchanged");
   expect(updates).toHaveLength(0);
   expect(inserts.at(-1)!.values.previousState).toBeNull();
 });

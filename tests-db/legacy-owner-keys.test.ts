@@ -10,10 +10,9 @@ const database = await useTestDatabase();
 setPrivateEnv();
 const owner = requireTenantId(BRIDGE_OWNER_ID);
 
-let relationship = "colleague";
-mock.module("../src/ai/openai", () => ({ extractJson: async () => ({ relationship, spam_or_irrelevant: false }) }));
+mock.module("../src/ai/openai", () => ({ extractJson: async () => ({}) }));
 
-const { db, rawItems, extractions, sourceQuality, sourceDailyScores, contacts, dailyReports, promptVersions } = await import("../src/db");
+const { db, rawItems, extractions, sourceQuality, sourceDailyScores, dailyReports, promptVersions } = await import("../src/db");
 const { eq } = await import("drizzle-orm");
 const sql = database.sql;
 const OWNER = (await import("../src/db/owner")).ownerUserId();
@@ -74,19 +73,6 @@ describe("pipeline writers", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].fullReport).toContain("Rewritten section");
     expect(rows[0].userId).toBe(BRIDGE_OWNER_ID);
-  });
-
-  test("teachContact updates a contact on (user_id, identifier) unless it is locked", async () => {
-    const { teachContact } = await import("../src/questions/teach-contact");
-    const owner = (await import("../src/db/tenant-id")).requireTenantId(BRIDGE_OWNER_ID);
-    await teachContact(owner, "anna@example.com", "she is my colleague", "2026-10-05");
-    relationship = "friend";
-    await teachContact(owner, "anna@example.com", "actually a friend", "2026-10-06");
-    expect((await db.select().from(contacts)).map((c) => c.relationship)).toEqual(["friend"]);
-    await db.update(contacts).set({ locked: true });
-    relationship = "stranger";
-    await teachContact(owner, "anna@example.com", "never mind", "2026-10-07");
-    expect((await db.select().from(contacts)).map((c) => c.relationship)).toEqual(["friend"]);
   });
 
   test("raw_items is unique per owner and message id, whichever writer inserts it", async () => {

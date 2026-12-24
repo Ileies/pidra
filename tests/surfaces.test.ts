@@ -110,4 +110,8 @@ describe("the boundaries", () => {
       for (const skill of INTERACTIVE_SKILLS) expect([name, skill, isSkillAllowed(name, skill)]).toEqual([name, skill, true]);
     }
   });
+
+  test("only the questions surface reads mail bodies: elsewhere outsiders' text would sit next to file writing", () => {
+    for (const name of SURFACES_LIST) expect([name, isSkillAllowed(name, "read_mail")]).toEqual([name, name === "questions"]);
+  });
 });

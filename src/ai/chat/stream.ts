@@ -1,21 +1,18 @@
-import { errMessage } from "../../util/text";
 import { chatConversations, chatMessages, type ChatToolCall } from "../../db/schema";
 import { withPipelineUser } from "../../db/tenant";
 import type { TenantId } from "../../db/tenant-id";
 import { and, eq } from "drizzle-orm";
-import { converse, type ResponseInput } from "../openai";
 import { executeSkill } from "../../skills/execute";
-import { loadPromptVars } from "../../settings/store";
-import { normaliseContext, systemPrompt, type TurnContextInput } from "./context";
-import { skillTools, skillTouches } from "./tools";
-import { buildHistory, MAX_TOOL_RESULT_CHARS } from "./history";
+import { normaliseContext, type TurnContext, type TurnContextInput } from "./context";
+import { buildHistory } from "./history";
 import { persistAssistantTurn } from "./persist";
+import { runTurn, type TurnEvent, type TurnOptions } from "./turn";
 
-// The assistant turn loop: converse -> run tool calls via executeSkill (surface-gated) -> repeat.
+// One stored assistant turn: opens the conversation, runs the tool loop (`turn.ts`) with every call
+// going through executeSkill (surface-gated), and records the result.
 // Writes `chat_conversations` / `chat_messages` (via persist.ts); streamed by src/server/routes/chat.ts.
 
-// Hard stop so a model looping on a failing tool cannot run up a bill.
-const MAX_TOOL_ROUNDS = 8;
+export type { TurnEvent } from "./turn";
 
 export interface ChatTurn {
   conversationId: string;
@@ -24,16 +21,6 @@ export interface ChatTurn {
   /** Stores this turn changed. Empty means the page the user is on is still current. */
   touched: string[];
 }
-
-export type TurnEvent =
-  | { type: "conversation"; id: string }
-  | { type: "tool_call"; name: string; arguments: Record<string, unknown> }
-  | { type: "tool_result"; name: string; status: string; message: string }
-  | { type: "text"; text: string }
-  | { type: "done"; reply: string; toolCalls: ChatToolCall[]; touched: string[] }
-  | { type: "error"; message: string };
-
-type TurnContext = ReturnType<typeof normaliseContext>;
 
 /** The conversation a turn belongs to: the one named, which must exist, or a new one titled from the message. */
 async function openConversation(user: TenantId, conversationId: string | undefined, text: string, ctx: TurnContext, origin: string): Promise<string> {
@@ -51,45 +38,6 @@ async function openConversation(user: TenantId, conversationId: string | undefin
 }
 
 /**
- * One tool call of the model's: parsed, executed through `executeSkill` (which owns the gating and
- * the audit log), and reported as events as it goes. Returns what to feed back to the model and
- * what to record on the turn.
- */
-async function* runToolCall(
-  user: TenantId,
-  call: { callId: string; name: string; argumentsJson?: string | null },
-  ctx: TurnContext,
-  conversationId: string,
-  touched: Set<string>,
-): AsyncGenerator<TurnEvent, { output: string; record: ChatToolCall }> {
-  let args: Record<string, unknown>;
-  try {
-    args = call.argumentsJson ? JSON.parse(call.argumentsJson) : {};
-  } catch {
-    const message = `arguments were not valid JSON: ${call.argumentsJson}`;
-    yield { type: "tool_result", name: call.name, status: "failed", message };
-    return { output: message, record: { call_id: call.callId, name: call.name, arguments: {}, result: message, status: "failed" } };
-  }
-
-  yield { type: "tool_call", name: call.name, arguments: args };
-
-  const executed = await executeSkill(user, call.name, args, "chat", {
-    surface: ctx.surface,
-    conversationId,
-    timeZone: ctx.timeZone,
-  });
-  if (executed.status === "executed") {
-    for (const store of skillTouches(call.name)) touched.add(store);
-  }
-
-  yield { type: "tool_result", name: call.name, status: executed.status, message: executed.message };
-  return {
-    output: `${executed.status}: ${executed.message}`.slice(0, MAX_TOOL_RESULT_CHARS),
-    record: { call_id: call.callId, name: call.name, arguments: args, result: executed.message, status: executed.status },
-  };
-}
-
-/**
  * One user turn, emitted as events so the widget can show tool calls as they execute instead of
  * a spinner. The model call itself is not token-streamed: on the flex tier the wait is dominated
  * by queueing and tool rounds, not by token emission.
@@ -100,6 +48,7 @@ export async function* streamMessage(
   conversationId: string | undefined,
   contextInput: TurnContextInput = {},
   origin = "widget",
+  opts: TurnOptions = {},
 ): AsyncGenerator<TurnEvent> {
   const text = userMessage.trim();
   if (!text) throw new Error("message is required");
@@ -117,50 +66,13 @@ export async function* streamMessage(
     pageContext: ctx,
   }));
 
-  const input: ResponseInput = [...history, { role: "user", content: text }];
-  const tools = await skillTools(user, ctx.surface);
-  const vars = await loadPromptVars(user);
-  const toolCalls: ChatToolCall[] = [];
-  const touched = new Set<string>();
-  let reply = "";
+  const turn = yield* runTurn(user, ctx, [...history, { role: "user", content: text }], (name, args) =>
+    executeSkill(user, name, args, "chat", { surface: ctx.surface, conversationId: id, timeZone: ctx.timeZone }), opts);
 
-  try {
-    for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
-      const result = await converse(systemPrompt(ctx, vars), input, { tools, maxOutputTokens: 4096 });
-      if (result.text) {
-        reply = result.text;
-        yield { type: "text", text: result.text };
-      }
-
-      if (result.functionCalls.length === 0) break;
-
-      // The model's own items have to be replayed verbatim: `store: false` means the API holds no
-      // state, so a function_call_output with no preceding function_call is rejected.
-      input.push(...result.output);
-
-      for (const call of result.functionCalls) {
-        const { output, record } = yield* runToolCall(user, call, ctx, id, touched);
-        input.push({ type: "function_call_output", call_id: call.callId, output });
-        toolCalls.push(record);
-      }
-
-      if (round === MAX_TOOL_ROUNDS) {
-        reply = reply || "I stopped after too many tool calls in one turn. Tell me what to do next.";
-        break;
-      }
-    }
-  } catch (err) {
-    // Whatever already ran has to stay visible: the transcript records the partial turn rather
-    // than losing the fact that a write happened.
-    const message = errMessage(err);
-    reply = reply || `The run was interrupted: ${message}`;
-    await persistAssistantTurn(user, id, reply, toolCalls, ctx);
-    yield { type: "error", message };
-    return;
-  }
-
-  await persistAssistantTurn(user, id, reply, toolCalls, ctx);
-  yield { type: "done", reply, toolCalls, touched: [...touched] };
+  // A failed turn is recorded too, so a write that already happened stays visible in the transcript.
+  await persistAssistantTurn(user, id, turn.reply, turn.toolCalls, ctx);
+  if (turn.error) yield { type: "error", message: turn.error };
+  else yield { type: "done", reply: turn.reply, toolCalls: turn.toolCalls, touched: turn.touched };
 }
 
 /** The non-streaming form, for the plain JSON endpoint. Same loop, collected. */
@@ -170,13 +82,14 @@ export async function sendMessage(
   conversationId?: string,
   contextInput: TurnContextInput = {},
   origin = "page",
+  opts: TurnOptions = {},
 ): Promise<ChatTurn> {
   let id = conversationId ?? "";
   let reply = "";
   let toolCalls: ChatToolCall[] = [];
   let touched: string[] = [];
 
-  for await (const event of streamMessage(user, userMessage, conversationId, contextInput, origin)) {
+  for await (const event of streamMessage(user, userMessage, conversationId, contextInput, origin, opts)) {
     if (event.type === "conversation") id = event.id;
     else if (event.type === "text") reply = event.text;
     else if (event.type === "done") {

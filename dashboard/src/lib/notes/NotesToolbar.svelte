@@ -4,11 +4,10 @@
    * second. Trash is a view, not a filter, so it is a segmented control rather than one more button in
    * a row of filters. The line under the chips says what the chosen scope does to the briefing.
    */
+  import SearchField from "#lib/components/SearchField.svelte";
   import { NOTE_SCOPES, SCOPE_INFO } from "#lib/notes/api.js";
   import { label } from "#lib/labels.js";
   import type { NotesFilter } from "#lib/offline/repo.js";
-  import Search from "@lucide/svelte/icons/search";
-  import X from "@lucide/svelte/icons/x";
   import Plus from "@lucide/svelte/icons/plus";
   import ArrowUpDown from "@lucide/svelte/icons/arrow-up-down";
   import ListChecks from "@lucide/svelte/icons/list-checks";
@@ -44,25 +43,13 @@
 
 <div class="flex flex-col gap-3">
   <div class="flex items-center gap-2">
-    <div class="relative min-w-0 flex-1">
-      <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-surface-400" aria-hidden="true" />
-      <input
-        type="search"
-        value={filter.query}
-        oninput={(event) => onchange({ query: event.currentTarget.value })}
-        placeholder="Search notes…"
-        aria-label="Search notes"
-        class="input-base w-full pl-9 pr-9 [&::-webkit-search-cancel-button]:appearance-none"
-      />
-      {#if filter.query}
-        <button
-          type="button"
-          onclick={() => onchange({ query: "" })}
-          aria-label="Clear search"
-          class="absolute right-1 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded border-none bg-transparent text-surface-400 hover:text-surface-100"
-        ><X class="h-4 w-4" aria-hidden="true" /></button>
-      {/if}
-    </div>
+    <SearchField
+      value={filter.query}
+      oninput={(query) => onchange({ query })}
+      placeholder="Search notes…"
+      label="Search notes"
+      class="flex-1"
+    />
 
     <button
       type="button"

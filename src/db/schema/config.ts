@@ -82,6 +82,8 @@ export const emailAccounts = pgTable("email_accounts", {
   kind: text("kind").$type<MailboxKind>().notNull().default("personal"),
   customInstructions: text("custom_instructions"),
   ignore: jsonb("ignore").$type<string[]>(),
+  /** Set while the mailbox is switched off: kept, but read by neither the briefing run nor the Context Builder. */
+  disabledAt: timestamptz("disabled_at"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [

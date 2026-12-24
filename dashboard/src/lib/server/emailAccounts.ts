@@ -42,6 +42,8 @@ export interface EmailAccountRow {
   kind: MailboxKind;
   customInstructions: string | null;
   ignore: string[] | null;
+  /** When the mailbox was switched off; null while it is on. */
+  disabledAt: string | null;
   createdAt: string | null;
   updatedAt: string | null;
 }
@@ -107,7 +109,7 @@ function selectAccounts(user: TenantId, id?: string): Promise<EmailAccountRow[]>
     SELECT id, label, host, account_user AS "user", folder,
            auth_kind AS "authKind", oauth_error AS "oauthError", oauth_error_at AS "oauthErrorAt",
            kind, custom_instructions AS "customInstructions",
-           ignore, created_at AS "createdAt", updated_at AS "updatedAt"
+           ignore, disabled_at AS "disabledAt", created_at AS "createdAt", updated_at AS "updatedAt"
     FROM public.email_accounts
     WHERE user_id = ${user} AND (${id ?? null}::uuid IS NULL OR id = ${id ?? null}::uuid)
     ORDER BY created_at ASC`;
@@ -193,6 +195,18 @@ export async function updateEmailAccount(user: TenantId, id: string, patch: Part
       password = CASE WHEN auth_kind = 'password' THEN coalesce(${password ? encryptSecret(password) : null}::text, password) ELSE password END
     WHERE user_id = ${user} AND id = ${id}
     RETURNING id`.catch(duplicateMailbox);
+  if (!row) throw new EmailAccountError(`Email account ${id} not found`);
+}
+
+/**
+ * Switches a mailbox off or back on; repeating a call changes nothing, so "off since" keeps its first moment. `updated_at` stays:
+ * it says when the connection settings changed, and `mailboxStatus` would otherwise forget a failed read on every flip.
+ */
+export async function setEmailAccountEnabled(user: TenantId, id: string, enabled: boolean): Promise<void> {
+  const [row] = await userQuery(user)<{ id: string }>`
+    UPDATE public.email_accounts SET disabled_at = CASE WHEN ${enabled}::boolean THEN NULL ELSE coalesce(disabled_at, now()) END
+    WHERE user_id = ${user} AND id = ${id}
+    RETURNING id`;
   if (!row) throw new EmailAccountError(`Email account ${id} not found`);
 }
 

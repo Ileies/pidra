@@ -51,7 +51,7 @@ export interface PeriodStats {
   perWeek: number | null;
 }
 
-export type MailboxStatus = "working" | "reconnect" | "failed" | "changed" | "unread";
+export type MailboxStatus = "off" | "working" | "reconnect" | "failed" | "changed" | "unread";
 
 export interface MailboxActivity {
   status: MailboxStatus;
@@ -71,6 +71,7 @@ export interface MailboxActivity {
 }
 
 export const STATUS: Record<MailboxStatus, { label: string; tone: Tone }> = {
+  off: { label: "Off", tone: "muted" },
   working: { label: "Working", tone: "success" },
   reconnect: { label: "Reconnect needed", tone: "warning" },
   failed: { label: "Last read failed", tone: "error" },
@@ -82,15 +83,18 @@ export const STATUS: Record<MailboxStatus, { label: string; tone: Tone }> = {
 export const needsAttention = (status: MailboxStatus): boolean => status === "reconnect" || status === "failed";
 
 /**
- * A dead OAuth grant outranks everything. A failed read counts only until the account is changed (a new password, a
- * reconnect bumps `updatedAt`): from then on the old failure says nothing about the new settings.
+ * A mailbox that is switched off is just off: nothing reads it, so nothing about it needs fixing. Then a dead OAuth grant outranks
+ * the rest. A failed read counts only until the account is changed (a new password, a reconnect bumps `updatedAt`): from then on
+ * the old failure says nothing about the new settings.
  */
 export function mailboxStatus(input: {
+  disabled: boolean;
   oauthError: string | null;
   updatedAt: string | null;
   lastAttempt: { at: string; ok: boolean } | null;
 }): MailboxStatus {
-  const { oauthError, updatedAt, lastAttempt } = input;
+  const { disabled, oauthError, updatedAt, lastAttempt } = input;
+  if (disabled) return "off";
   if (oauthError) return "reconnect";
   if (!lastAttempt) return "unread";
   if (lastAttempt.ok) return "working";

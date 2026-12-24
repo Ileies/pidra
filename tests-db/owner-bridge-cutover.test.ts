@@ -82,10 +82,10 @@ describe("cutover", () => {
     const env = await fresh();
     const report = await runCutover(env.login, env.options);
     expect(report.committed).toBe(true);
-    expect(report.applied.length).toBe(16);
+    expect(report.applied.length).toBe(17);
     expect(report.skipped).toEqual(["0005_single_session_lookup.sql", "0014_account_lookup.sql"]);
     const ledger = await env.su`SELECT version FROM schema_migrations ORDER BY version`;
-    expect(ledger.map((r) => r.version)).toEqual([1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18]);
+    expect(ledger.map((r) => r.version)).toEqual([1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19]);
     const skips = await env.su`SELECT version FROM schema_migration_skips ORDER BY version`;
     expect(skips.map((r) => r.version)).toEqual([5, 14]);
     expect((await env.su`SELECT 1 FROM pg_namespace WHERE nspname = 'pidra_auth'`).length).toBe(0);
@@ -145,7 +145,7 @@ describe("cutover", () => {
     const dir = await mkdtemp(join(tmpdir(), "pidra-cutover-"));
     try {
       await cp(new URL("../migrations", import.meta.url), dir, { recursive: true });
-      await writeFile(join(dir, "0019_sabotage.sql"), "ALTER TABLE public.notes DISABLE ROW LEVEL SECURITY;\n");
+      await writeFile(join(dir, "0020_sabotage.sql"), "ALTER TABLE public.notes DISABLE ROW LEVEL SECURITY;\n");
       const message = await refusal(runCutover(env.login, { ...env.options, migrationsDir: dir }));
       expect(message).toContain("Post-check failed");
       expect(message).toContain("forced row security");
@@ -160,9 +160,9 @@ describe("cutover", () => {
     const dir = await mkdtemp(join(tmpdir(), "pidra-cutover-"));
     try {
       await cp(new URL("../migrations", import.meta.url), dir, { recursive: true });
-      await writeFile(join(dir, "0019_broken.sql"), "SELECT 1 / 0 AS secret_value_marker;\n");
+      await writeFile(join(dir, "0020_broken.sql"), "SELECT 1 / 0 AS secret_value_marker;\n");
       const message = await refusal(runCutover(env.login, { ...env.options, migrationsDir: dir }));
-      expect(message).toContain("0019_broken.sql");
+      expect(message).toContain("0020_broken.sql");
       expect(message).toContain("SQLSTATE 22012");
       expect(message).not.toContain("secret_value_marker");
       expect(await shape(env.su, env.roles)).toEqual(untouched);

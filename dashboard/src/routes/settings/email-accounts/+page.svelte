@@ -34,28 +34,31 @@
 
   type Row = PageData["accounts"][number] & { activity: MailboxActivity };
 
-  /** What needs the reader first, then the busiest mailbox first. */
+  /** What needs the reader first, then the busiest mailbox first; the ones switched off come last. */
   const rows = $derived(
     data.accounts
       .map((account): Row => ({ ...account, activity: data.activity[account.id] }))
       .sort((a, b) =>
         Number(needsAttention(b.activity.status)) - Number(needsAttention(a.activity.status)) ||
+        Number(a.activity.status === "off") - Number(b.activity.status === "off") ||
         (b.activity.periods[period].perWeek ?? -1) - (a.activity.periods[period].perWeek ?? -1)),
   );
   const broken = $derived(rows.filter((row) => needsAttention(row.activity.status)).length);
+  const off = $derived(rows.filter((row) => row.activity.status === "off").length);
   const totalPerWeek = $derived(rows.reduce((sum, row) => sum + (row.activity.periods[period].perWeek ?? 0), 0));
 
   $effect(() => {
     setPageContext({
       surface: "global",
       route: "/settings/email-accounts",
-      digest: `Email accounts: ${data.accounts.length} configured for the daily pipeline and the Context Builder, ${broken} not readable right now, about ${fmtRate(totalPerWeek)} mails a week in all.`,
+      digest: `Email accounts: ${data.accounts.length} configured for the daily pipeline and the Context Builder, ${broken} not readable right now, ${off} switched off, about ${fmtRate(totalPerWeek)} mails a week in all.`,
       focus: focusFrom(rows, "email_account", (a) => ({ id: a.id, label: `${a.label} (${a.user})` })),
     });
   });
 
   /** The line under the status: when it was last read, and why not since. */
-  function statusNote({ status, failure, lastOkAt }: MailboxActivity): string {
+  function statusNote({ disabledAt, activity: { status, failure, lastOkAt } }: Row): string {
+    if (status === "off") return `Not read since ${fmtDate(disabledAt)}`;
     if (status === "unread" || status === "changed") return "The next briefing run reads it";
     if (status === "working") return `Read ${fmtAgo(lastOkAt)}`;
     const read = lastOkAt ? `last read ${fmtAgo(lastOkAt)}` : "never read";
@@ -74,7 +77,7 @@
   {@const status = STATUS[row.activity.status]}
   <span class="inline-flex flex-col items-end gap-1 md:items-start">
     <Badge tone={status.tone}>{status.label}</Badge>
-    <span class="text-xs text-surface-400">{statusNote(row.activity)}</span>
+    <span class="text-xs text-surface-400">{statusNote(row)}</span>
   </span>
 {/snippet}
 

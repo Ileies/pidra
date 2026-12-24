@@ -32,7 +32,7 @@ const isoOrNull = (value: string | Date | null): string | null => (value === nul
 
 /** Activity per account id. An account that was never read gets zeros, never a missing entry. */
 export async function loadMailboxActivity(
-  user: TenantId, accounts: Pick<EmailAccountRow, "id" | "user" | "oauthError" | "createdAt" | "updatedAt">[], now = Date.now(),
+  user: TenantId, accounts: Pick<EmailAccountRow, "id" | "user" | "disabledAt" | "oauthError" | "createdAt" | "updatedAt">[], now = Date.now(),
 ): Promise<Record<string, MailboxActivity>> {
   if (accounts.length === 0) return {};
   const logins = accounts.map((account) => account.user);
@@ -84,7 +84,7 @@ export async function loadMailboxActivity(
 }
 
 function summarise(
-  account: Pick<EmailAccountRow, "user" | "oauthError" | "createdAt" | "updatedAt">, rows: WeekRow[], attempt: AttemptRow | undefined, now: number,
+  account: Pick<EmailAccountRow, "user" | "disabledAt" | "oauthError" | "createdAt" | "updatedAt">, rows: WeekRow[], attempt: AttemptRow | undefined, now: number,
 ): MailboxActivity {
   const times = rows.map((row) => Date.parse(iso(row.firstReadAt)));
   if (account.createdAt) times.push(Date.parse(iso(account.createdAt)));
@@ -105,6 +105,7 @@ function summarise(
 
   return {
     status: mailboxStatus({
+      disabled: account.disabledAt !== null,
       oauthError: account.oauthError,
       updatedAt: isoOrNull(account.updatedAt),
       lastAttempt: attempt ? { at: iso(attempt.at), ok: attempt.status === "ok" } : null,

@@ -2,13 +2,15 @@ import { isUuid } from "$pipeline/util/ids";
 import type { Actions, PageServerLoad } from "./$types";
 import { error, fail, redirect } from "@sveltejs/kit";
 import { readForm } from "#lib/server/form.js";
-import { deleteEmailAccount, EmailAccountError, getEmailAccount, readMailboxKind, updateEmailAccount, type EmailAccountInput } from "#lib/server/emailAccounts.js";
+import {
+  deleteEmailAccount, EmailAccountError, getEmailAccount, readMailboxKind, setEmailAccountEnabled, updateEmailAccount, type EmailAccountInput,
+} from "#lib/server/emailAccounts.js";
 import { loadMailboxActivity, loadTopSenders } from "#lib/server/mailboxActivity.js";
 import { requestUser } from "#lib/server/requestUser.js";
 
 /**
  * `/settings/email-accounts/[id]`: one mailbox, its activity and its settings. `update` changes only the fields the submitted
- * form carries (the page saves one at a time), `delete` answers with a redirect to the list, because this page is gone then.
+ * form carries (the page saves one at a time), `setEnabled` switches reading the mailbox off and on, `delete` answers with a redirect to the list, because this page is gone then.
  * Online-only like the list; reconnecting an OAuth mailbox goes through `../oauth/<provider>/start`.
  */
 
@@ -49,6 +51,19 @@ export const actions: Actions = {
       if (patch.password !== undefined && !patch.password.trim()) return fail(400, { error: "Enter the new password." });
       await updateEmailAccount(requestUser(locals), params.id, patch);
       return { ok: true, message: "Saved." };
+    } catch (err) {
+      if (err instanceof EmailAccountError) return fail(400, { error: err.message });
+      throw err;
+    }
+  },
+
+  setEnabled: async ({ params, request, locals }) => {
+    if (!isUuid(params.id)) error(404, "No such email account");
+    const wanted = (await readForm(request)).text("enabled");
+    if (wanted !== "true" && wanted !== "false") return fail(400, { error: "Say whether the account should be on or off." });
+    try {
+      await setEmailAccountEnabled(requestUser(locals), params.id, wanted === "true");
+      return { ok: true, message: wanted === "true" ? "Account switched on." : "Account switched off." };
     } catch (err) {
       if (err instanceof EmailAccountError) return fail(400, { error: err.message });
       throw err;

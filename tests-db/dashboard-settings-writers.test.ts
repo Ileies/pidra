@@ -168,6 +168,34 @@ describe("email accounts", () => {
     expect(await rejects(async () => detailPage.actions.delete(as(owner)))).toMatchObject({ status: 303, location: "/settings/email-accounts" });
     expect(await stored()).toEqual([]);
   });
+
+  test("switching a mailbox off and on keeps everything else, and only its own user can", async () => {
+    const { id } = await accounts.createEmailAccount(owner, account({ folder: "News" }));
+    const [before] = await stored();
+    const flip = (enabled: string, user: string = owner, target = id) => {
+      const body = new FormData();
+      body.set("enabled", enabled);
+      return detailPage.actions.setEnabled({ ...makeEvent({ body, session: { id: "s", user } }), params: { id: target } } as any);
+    };
+    expect(before!.disabled_at).toBeNull();
+
+    expect(await flip("false")).toEqual({ ok: true, message: "Account switched off." });
+    const [off] = await stored();
+    expect(off!.disabled_at).not.toBeNull();
+    expect({ ...off, disabled_at: null }).toEqual(before!);
+    expect((await accounts.getEmailAccount(owner, id))!.disabledAt).not.toBeNull();
+    // Asking twice keeps the first moment.
+    await flip("false");
+    expect(await stored()).toEqual([off!]);
+
+    expect(await flip("true", other)).toMatchObject({ status: 400 });
+    expect(await flip("maybe")).toMatchObject({ status: 400 });
+    expect(await rejects(() => flip("true", owner, "nonsense") as Promise<unknown>)).toMatchObject({ status: 404 });
+    expect(await stored()).toEqual([off!]);
+
+    expect(await flip("true")).toEqual({ ok: true, message: "Account switched on." });
+    expect(await stored()).toEqual([before!]);
+  });
 });
 
 describe("RSS feeds", () => {

@@ -17,7 +17,7 @@ const DAY = 86_400_000;
 const LOGIN = "me@example.test";
 const ago = (days: number) => new Date(Date.now() - days * DAY).toISOString();
 const mailbox = (over: Partial<Parameters<typeof loadMailboxActivity>[1][number]> = {}) =>
-  ({ id: "box", user: LOGIN, oauthError: null, createdAt: ago(200), updatedAt: ago(200), ...over });
+  ({ id: "box", user: LOGIN, disabledAt: null, oauthError: null, createdAt: ago(200), updatedAt: ago(200), ...over });
 const activity = async (over: Parameters<typeof mailbox>[0] = {}, user: TenantId = owner) => (await loadMailboxActivity(user, [mailbox(over)])).box!;
 
 beforeEach(async () => {
@@ -111,6 +111,7 @@ describe("health", () => {
     await read("failed", ago(1), [`imap:${LOGIN}: authentication failed`]);
     expect((await activity({ updatedAt: ago(0.5) })).status).toBe("changed");
     expect((await activity({ updatedAt: ago(0.5), oauthError: "invalid_grant" })).status).toBe("reconnect");
+    expect((await activity({ disabledAt: ago(0.2), oauthError: "invalid_grant" })).status).toBe("off");
   });
 });
 

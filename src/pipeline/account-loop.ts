@@ -1,6 +1,6 @@
 // The scheduled jobs' account loop: which accounts a job covers and how one account failing is
 // kept from stopping the rest. Used by `src/job.ts`; nothing here reads a request.
-import { count, eq } from "drizzle-orm";
+import { and, count, eq, isNull } from "drizzle-orm";
 import { listAccounts } from "../auth/accounts";
 import { emailAccounts } from "../db/schema";
 import { isOwnerAccount } from "../db/owner";
@@ -22,9 +22,10 @@ export async function listJobAccounts(): Promise<TenantId[]> {
     .map((a) => a.user);
 }
 
-/** Whether the account has stored a mailbox: the only source a Context Builder harvest has for a non-owner account. */
+/** Whether the account has a mailbox that is switched on: the only source a Context Builder harvest has for a non-owner account. */
 export async function hasEmailAccount(user: TenantId): Promise<boolean> {
-  const [row] = await withPipelineUser(user, (tx) => tx.select({ n: count() }).from(emailAccounts).where(eq(emailAccounts.userId, user)));
+  const [row] = await withPipelineUser(user, (tx) => tx.select({ n: count() }).from(emailAccounts)
+    .where(and(eq(emailAccounts.userId, user), isNull(emailAccounts.disabledAt))));
   return (row?.n ?? 0) > 0;
 }
 

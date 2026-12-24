@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { withPipelineUser } from "../db/tenant";
 import type { TenantId } from "../db/tenant-id";
 import { emailAccounts } from "../db/schema";
@@ -57,12 +57,13 @@ export type TenantEmailSecretReader = (
 const configKeyReader: TenantEmailSecretReader = (ciphertext) => decryptSecret(ciphertext);
 
 /**
- * The account's `email_accounts`, decrypting each password or refresh token with `readSecret`. Read fresh per call,
+ * The account's `email_accounts` to read mail from, decrypting each password or refresh token with `readSecret`. A mailbox that is
+ * switched off (`disabled_at`) is left out, so no caller connects to it. Read fresh per call,
  * nothing is cached between runs or users. The scoped transaction ends before the reader is called.
  */
 export async function loadEmailAccounts(user: TenantId, readSecret: TenantEmailSecretReader = configKeyReader): Promise<EmailAccount[]> {
   const rows = await withPipelineUser(user, (tx) => tx.select().from(emailAccounts)
-    .where(eq(emailAccounts.userId, user)).orderBy(asc(emailAccounts.createdAt)));
+    .where(and(eq(emailAccounts.userId, user), isNull(emailAccounts.disabledAt))).orderBy(asc(emailAccounts.createdAt)));
   return Promise.all(rows.map(async (row) => {
     // The table's credential check guarantees the matching secret exists; a null here means the check was bypassed.
     const ciphertext = row.authKind === "password" ? row.password : row.oauthRefreshToken;

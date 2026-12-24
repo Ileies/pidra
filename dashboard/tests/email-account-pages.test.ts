@@ -13,7 +13,7 @@ const DAY = 86_400_000;
 const ago = (days: number) => new Date(Date.now() - days * DAY).toISOString();
 
 const account = (id: string, over: Record<string, unknown> = {}) => ({
-  id, label: id, host: "imap.example.org", user: `${id}@example.org`, authKind: "password", oauthError: null, oauthErrorAt: null,
+  id, label: id, host: "imap.example.org", user: `${id}@example.org`, authKind: "password", oauthError: null, oauthErrorAt: null, disabledAt: null,
   folder: "INBOX", kind: "personal", customInstructions: null, ignore: null, createdAt: ago(300), updatedAt: ago(300), ...over,
 });
 const period = (received: number, weekly: number | null, used = 0) => ({ received, used, dropped: 0, perWeek: weekly });
@@ -82,6 +82,16 @@ describe("the table", () => {
     const form = within(rows()[0]!).getByRole("button", { name: "Reconnect" }).closest("form")!;
     expect(form.getAttribute("action")).toBe("/settings/email-accounts/oauth/google/start");
     expect(form.querySelector<HTMLInputElement>("[name=reconnect]")!.value).toBe("work");
+    expect(within(rows()[1]!).queryByRole("button", { name: "Reconnect" })).toBeNull();
+  });
+
+  test("a mailbox that is switched off comes last, says since when, and asks for nothing", () => {
+    const { rows, labels } = list([
+      [account("paused", { authKind: "google", oauthError: "invalid_grant", disabledAt: "2026-03-05T12:00:00Z" }), activity({ ...busy, status: "off" })],
+      [account("fading"), activity(fading)],
+    ]);
+    expect(labels()).toEqual(["fading", "paused"]);
+    expect(rows()[1]!.textContent).toContain("Not read since 05 Mar 2026");
     expect(within(rows()[1]!).queryByRole("button", { name: "Reconnect" })).toBeNull();
   });
 });
@@ -169,6 +179,26 @@ describe("the detail page", () => {
     expect(failed("timeout")).toContain("raw reason");
     expect(failed("timeout")).not.toContain("Check the user");
   });
+
+  test("the switch posts the state it leads to, and a mailbox that is off shows since when instead of its last failure", async () => {
+    const on = detail();
+    const toggle = on.getByRole("switch", { name: "Read this mailbox" });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    const form = toggle.closest("form")!;
+    expect(form.getAttribute("action")).toBe("?/setEnabled");
+    expect([...new FormData(form).entries()]).toEqual([["enabled", "false"]]);
+    await submitEnhanced(form, { type: "failure", status: 400, data: { error: "No." } });
+    await tick();
+    expect((toggle as HTMLButtonElement).disabled).toBe(false);
+    cleanup();
+
+    const off = detail({ disabledAt: "2026-03-05T12:00:00Z" }, { status: "off", failure: { kind: "auth", detail: "raw reason" } });
+    const back = off.getByRole("switch", { name: "Read this mailbox" });
+    expect(back.getAttribute("aria-checked")).toBe("false");
+    expect([...new FormData(back.closest("form")!).entries()]).toEqual([["enabled", "true"]]);
+    expect(off.container.textContent).toContain("Off since 05 Mar 2026");
+    expect(off.queryByRole("alert")).toBeNull();
+  });
 });
 
 test("the average ignores time before the mailbox was known and needs a full week", () => {
@@ -182,8 +212,9 @@ test("the average ignores time before the mailbox was known and needs a full wee
 
 test("a failure counts until the account changes", () => {
   const failed = { at: ago(1), ok: false };
-  expect(mailboxStatus({ oauthError: null, updatedAt: ago(2), lastAttempt: failed })).toBe("failed");
-  expect(mailboxStatus({ oauthError: null, updatedAt: ago(0.5), lastAttempt: failed })).toBe("changed");
-  expect(mailboxStatus({ oauthError: "invalid_grant", updatedAt: ago(0.5), lastAttempt: { at: ago(1), ok: true } })).toBe("reconnect");
-  expect(mailboxStatus({ oauthError: null, updatedAt: null, lastAttempt: null })).toBe("unread");
+  expect(mailboxStatus({ disabled: false, oauthError: null, updatedAt: ago(2), lastAttempt: failed })).toBe("failed");
+  expect(mailboxStatus({ disabled: false, oauthError: null, updatedAt: ago(0.5), lastAttempt: failed })).toBe("changed");
+  expect(mailboxStatus({ disabled: false, oauthError: "invalid_grant", updatedAt: ago(0.5), lastAttempt: { at: ago(1), ok: true } })).toBe("reconnect");
+  expect(mailboxStatus({ disabled: false, oauthError: null, updatedAt: null, lastAttempt: null })).toBe("unread");
+  expect(mailboxStatus({ disabled: true, oauthError: "invalid_grant", updatedAt: null, lastAttempt: failed })).toBe("off");
 });

@@ -82,6 +82,13 @@ test("no tenant cache and an invalid identity cannot fall back to the old single
   await sql`UPDATE email_accounts SET password = 'Synthetic updated' WHERE user_id = ${accountA}`;
   expect((await loadEmailAccounts(accountA, (value) => value))[0]?.password).toBe("Synthetic updated");
 
+  // A mailbox that is switched off is never handed out, and its credential is not even decrypted.
+  await sql`UPDATE email_accounts SET disabled_at = now() WHERE user_id = ${accountA}`;
+  expect(await loadEmailAccounts(accountA, () => { throw new Error("must not decrypt"); })).toEqual([]);
+  expect(await loadEmailAccounts(accountB, (value) => value)).toHaveLength(1);
+  await sql`UPDATE email_accounts SET disabled_at = NULL WHERE user_id = ${accountA}`;
+  expect(await loadEmailAccounts(accountA, (value) => value)).toHaveLength(1);
+
   const invalid = "legacy" as TenantId;
   await expect(loadNewsletterConfig(invalid)).rejects.toThrow("A valid account identity is required");
   await expect(loadRssFeeds(invalid)).rejects.toThrow("A valid account identity is required");

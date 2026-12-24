@@ -47,11 +47,13 @@ describe("which accounts a job covers", () => {
     expect(covered).not.toContain(suspended);
   });
 
-  test("a stored mailbox is what makes a non-owner account harvestable", async () => {
+  test("a stored mailbox that is switched on is what makes a non-owner account harvestable", async () => {
     const reader = await newUser("mailbox@example.test");
     expect(await loop.hasEmailAccount(reader)).toBe(false);
     await su`insert into email_accounts (user_id, label, host, account_user, password) values (${reader}, 'Main', 'imap.example.test', 'reader', 'ciphertext')`;
     expect(await loop.hasEmailAccount(reader)).toBe(true);
+    await su`update email_accounts set disabled_at = now() where user_id = ${reader}`;
+    expect(await loop.hasEmailAccount(reader)).toBe(false);
   });
 
   test("an account is a first build until one harvest has completed", async () => {

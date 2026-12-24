@@ -51,7 +51,7 @@ export async function runPhase1(user: TenantId, runDate: string): Promise<Ingest
   // same morning don't both pay for the AI fallback scan.
   const checkedUnsubscribeSources = new Set(checkedUnsubscribeRows.map((row) => row.sourceName));
   if (accounts.length === 0) {
-    console.warn("[Phase 1] No email accounts configured (see /settings/email-accounts)");
+    console.warn("[Phase 1] No email accounts to read: none configured or all switched off (see /settings/email-accounts)");
   }
 
   const imapSince = await imapSinceForRun(user, runDate);

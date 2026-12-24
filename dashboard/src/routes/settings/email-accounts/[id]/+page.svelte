@@ -1,6 +1,7 @@
 <script lang="ts">
   // `/settings/email-accounts/[id]` (online-only): one mailbox to read, not a form. Its health, how much mail it brings and who
-  // from, then its settings, each changed on its own through `EditableField` and `?/update`. Actions are in `+page.server.ts`.
+  // from, then its settings, each changed on its own through `EditableField` and `?/update`. `ReadSwitch`
+  // at the top stops reading it without deleting it. Actions are in `+page.server.ts`.
   import { setPageContext } from "#lib/assistant/state.svelte.js";
   import Page from "#lib/components/Page.svelte";
   import Badge from "#lib/components/Badge.svelte";
@@ -14,6 +15,7 @@
   import { CHART_WEEKS, MAILBOX_KIND_INFO, PROVIDER_NAMES, STATUS } from "#lib/mailbox.js";
   import { FAILURE_TEXT } from "#lib/pipeline.js";
   import { toastFormResult, toasts } from "#lib/toast.svelte.js";
+  import ReadSwitch from "../ReadSwitch.svelte";
   import WeekBars from "../WeekBars.svelte";
   import { MAILBOX_KINDS, type MailboxKind } from "$pipeline/config/mailbox-kinds";
   import type { ActionData, PageData } from "./$types";
@@ -123,6 +125,8 @@
       · settings changed {fmtDate(account.updatedAt)}
     </p>
   </header>
+
+  <ReadSwitch disabledAt={account.disabledAt} />
 
   {#if activity.status === "reconnect" && provider}
     <Card tone="warning" role="alert" class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">

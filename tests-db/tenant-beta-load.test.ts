@@ -48,7 +48,7 @@ loadTest("100 isolated scheduled briefings with bounded local workers and no res
     const migrations = await readMigrations();
     await runMigrations(sql,migrations,{through:1});
     await sql`INSERT INTO public.users (id,email,email_verified_at,role) VALUES (${owner.id},${owner.email},now(),'admin')`;
-    await runMigrations(sql,migrations,{through:18,owner,enforce:true,sessionRoles:await makeFixtureSessionRoles(sql)});
+    await runMigrations(sql,migrations,{through:19,owner,enforce:true,sessionRoles:await makeFixtureSessionRoles(sql)});
     // Small sequential transactions for fixtures. No extra concurrent workload or credential reader.
     for (let i = 0; i < members.length; i += 5) {
       await sql.begin(async (tx) => {

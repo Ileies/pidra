@@ -32,7 +32,7 @@ const oldId = "<old-message@example.invalid>";
 await runMigrations(sql, manifest);
 await sql`INSERT INTO users (id,email,email_verified_at,role) VALUES (${a},${owner.email},now(),'admin')`;
 await runMigrations(sql, manifest, {
-  through: 18, owner, enforce: true, sessionRoles: await makeFixtureSessionRoles(sql),
+  through: 19, owner, enforce: true, sessionRoles: await makeFixtureSessionRoles(sql),
 });
 await sql`INSERT INTO users (id,email) VALUES (${b},'other@example.invalid')`;
 await sql`INSERT INTO email_accounts(id,user_id,label,host,account_user,password,kind,ignore)

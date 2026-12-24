@@ -21,15 +21,16 @@ const neutralPrompts = {
 const files = await readMigrations();
 await runMigrations(sql,files,{through:1});
 await sql`INSERT INTO users(id,email,email_verified_at,role) VALUES (${a},${owner.email},now(),'admin')`;
-await runMigrations(sql,files,{through:8,owner,enforce:true,sessionRoles:await makeFixtureSessionRoles(sql)});
+await runMigrations(sql,files,{through:18,owner,enforce:true,sessionRoles:await makeFixtureSessionRoles(sql)});
 await sql`INSERT INTO users(id,email,email_verified_at) VALUES (${b},'phase2-beta@example.test',now())`;
 const role = await createTenantAppRole(database,{
   pipeline_runs:["SELECT","INSERT","UPDATE"],pipeline_run_steps:["SELECT","INSERT","UPDATE"],
   daily_reports:["SELECT","INSERT","UPDATE"],raw_items:["SELECT"], extractions:["SELECT","INSERT","DELETE"],
   notes:["SELECT"],note_loads:["INSERT"],contacts:["SELECT"],source_quality:["SELECT"],prompt_versions:["SELECT"],
+  newsletter_sender_rules:["SELECT"],rss_feeds:["SELECT"],
 });
-await sql.unsafe(`GRANT UPDATE (received_at) ON TABLE public.raw_items TO ${role.role}`);
-await sql.unsafe(`GRANT SELECT (user_id,account_user,custom_instructions,created_at) ON TABLE public.email_accounts TO ${role.role}`);
+await sql.unsafe(`GRANT UPDATE (source_type,source_name,received_at) ON TABLE public.raw_items TO ${role.role}`);
+await sql.unsafe(`GRANT SELECT (user_id,account_user,kind,custom_instructions,created_at) ON TABLE public.email_accounts TO ${role.role}`);
 process.env.DATABASE_URL = role.url;
 process.env.PIDRA_TENANT_EXTRACTION_FIXTURE = "1";
 // A static or runtime import of the real provider is a failure for this rehearsal.
@@ -227,6 +228,26 @@ test("an input replaced during inference cannot publish a stale extraction", asy
       .toEqual([{action:"revised parsed action"}]);
   } finally { resume.resolve(); await Promise.allSettled([first]); }
 },12_000);
+
+test("a mail read as news becomes that source's delivery together with its claims, and a rerun leaves it alone", async () => {
+  const day = "2095-09-15";
+  const id = await raw(a,day,"personal_email","hello@letter.example.test","letter-in-inbox",'Subject: Issue 4\nFrom: "A Letter" <hello@letter.example.test>\n\nAZURE essay');
+  const kept = await raw(a,day,"personal_email",sender,"mail-in-inbox",`Subject: Hi\nFrom: <${sender}>\n\nAZURE plain mail`);
+  await expect(rehearsePrivateExtraction(a,day,opts(async <T>(system:string,content:string) => {
+    if (system === neutralPrompts.extraction) return newsletter("AZURE") as T;
+    return {...classification("AZURE"),...(content.includes("essay")
+      ? {type:"automated",email_category:"general_news",is_publication:true,urgency:"low",action_required:null} : {})} as T;
+  }))).resolves.toBe("completed");
+  const state = () => sql`SELECT r.id,r.source_type,r.source_name,r.account_id,count(e.id)::int AS claims,bool_or(e.extracted_json ? 'mailbox') AS mail
+    FROM raw_items r JOIN extractions e ON e.raw_item_id=r.id WHERE r.user_id=${a} AND r.run_date=${day} GROUP BY r.id ORDER BY claims`;
+  const after = await state();
+  expect(after).toEqual([
+    {id:kept,source_type:"personal_email",source_name:sender,account_id:login,claims:1,mail:true},
+    {id,source_type:"newsletter",source_name:"A Letter",account_id:login,claims:2,mail:false},
+  ]);
+  await expect(rehearsePrivateExtraction(a,day,opts(async () => { throw new Error("a successful rerun used the model"); }))).resolves.toBe("completed");
+  expect(await state()).toEqual(after);
+});
 
 test("database role cannot read even its own encrypted mail credential in this fixture", async () => {
   const { withPipelineUser } = await import("../src/db/tenant");

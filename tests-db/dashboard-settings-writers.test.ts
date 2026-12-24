@@ -35,7 +35,7 @@ function decrypt(stored: string): string {
 }
 
 const account = (over: Partial<Parameters<typeof accounts.createEmailAccount>[1]> = {}) => ({
-  label: "Work", host: "imap.example.test", user: "user@example.test", password: "hunter2-secret", folder: "", isNewsAccount: false,
+  label: "Work", host: "imap.example.test", user: "user@example.test", password: "hunter2-secret", folder: "", kind: "personal",
   customInstructions: null, ignore: [], ...over,
 });
 const stored = async () => (await database.sql`select * from email_accounts order by created_at`) as Record<string, any>[];
@@ -114,27 +114,29 @@ describe("email accounts", () => {
   });
 
   test("the form actions turn the fields into an account and report a validation problem as a 400", async () => {
-    const fields = { label: "Private", host: "imap.example.test", user: "me@example.test", password: "pw-123", isNewsAccount: "on", ignore: "a@example.test, b@example.test," };
+    const fields = { label: "Private", host: "imap.example.test", user: "me@example.test", password: "pw-123", kind: "news", ignore: "a@example.test, b@example.test," };
     expect(await accountPage.actions.create(form(fields))).toEqual({ ok: true, message: "Account added." });
     const [row] = await accounts.listEmailAccounts(owner);
-    expect(row).toMatchObject({ isNewsAccount: true, ignore: ["a@example.test", "b@example.test"] });
+    expect(row).toMatchObject({ kind: "news", ignore: ["a@example.test", "b@example.test"] });
 
     expect(await accountPage.actions.create(form({ ...fields, password: "" }))).toMatchObject({ status: 400, data: { error: "A password is required." } });
+    expect(await accountPage.actions.create(form({ ...fields, user: "b@example.test", kind: "vip" }))).toMatchObject({ status: 400 });
     expect(await stored()).toHaveLength(1);
   });
 
   test("the detail page saves one field at a time and leaves every other one as it was", async () => {
-    const { id } = await accounts.createEmailAccount(owner, account({ folder: "News", isNewsAccount: true, customInstructions: "Be brief", ignore: ["a@example.test"] }));
+    const { id } = await accounts.createEmailAccount(owner, account({ folder: "News", kind: "news", customInstructions: "Be brief", ignore: ["a@example.test"] }));
     const secret = (await stored())[0]!.password;
     const save = (fields: Record<string, string>, params = { id }) => detailPage.actions.update({ ...form(fields), params });
     const saved = { ok: true, message: "Saved." };
-    const kept = { label: "Work", host: "imap.example.test", user: "user@example.test", folder: "News", isNewsAccount: true, customInstructions: "Be brief", ignore: ["a@example.test"] };
+    const kept = { label: "Work", host: "imap.example.test", user: "user@example.test", folder: "News", kind: "news", customInstructions: "Be brief", ignore: ["a@example.test"] };
 
     expect(await save({ label: " Office " })).toEqual(saved);
     expect(await accounts.getEmailAccount(owner, id)).toMatchObject({ ...kept, label: "Office" });
-    expect(await save({ isNewsAccount: "false" })).toEqual(saved);
+    expect(await save({ kind: "vip" })).toMatchObject({ status: 400, data: { error: "Choose what this account is used for." } });
+    expect(await save({ kind: "personal" })).toEqual(saved);
     expect(await save({ ignore: "b@example.test\n c@example.test ,\n\n" })).toEqual(saved);
-    expect(await accounts.getEmailAccount(owner, id)).toMatchObject({ ...kept, label: "Office", isNewsAccount: false, ignore: ["b@example.test", "c@example.test"] });
+    expect(await accounts.getEmailAccount(owner, id)).toMatchObject({ ...kept, label: "Office", kind: "personal", ignore: ["b@example.test", "c@example.test"] });
     // An emptied optional field is a value too, not an absent one.
     expect(await save({ customInstructions: "" })).toEqual(saved);
     expect(await save({ ignore: "" })).toEqual(saved);

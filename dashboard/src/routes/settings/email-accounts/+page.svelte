@@ -10,7 +10,7 @@
   import Segmented from "#lib/components/Segmented.svelte";
   import type { Column } from "#lib/components/table.js";
   import { fmtAgo, fmtDate, fmtNum, fmtPct, fmtRate } from "#lib/format.js";
-  import { CHART_WEEKS, needsAttention, PERIODS, PROVIDER_NAMES, STATUS, type MailboxActivity, type PeriodKey } from "#lib/mailbox.js";
+  import { CHART_WEEKS, MAILBOX_KIND_INFO, needsAttention, PERIODS, PROVIDER_NAMES, STATUS, type MailboxActivity, type PeriodKey } from "#lib/mailbox.js";
   import { FAILURE_TEXT } from "#lib/pipeline.js";
   import { takeSearchParam } from "#lib/takeSearchParam.svelte.js";
   import { toastFormResult, toasts } from "#lib/toast.svelte.js";
@@ -67,7 +67,7 @@
   <span class="flex min-w-0 flex-col gap-0.5">
     <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
       <a href="/settings/email-accounts/{row.id}" class="break-words font-medium text-surface-100">{row.label}</a>
-      {#if row.isNewsAccount}<Badge tone="muted">Newsletter</Badge>{/if}
+      {#if MAILBOX_KIND_INFO[row.kind].badge}<Badge tone="muted">{MAILBOX_KIND_INFO[row.kind].badge}</Badge>{/if}
       {#if row.authKind !== "password"}<Badge tone="muted">{PROVIDER_NAMES[row.authKind]}</Badge>{/if}
     </span>
     {#if row.user !== row.label}<span class="break-all font-mono text-xs text-surface-400">{row.user}</span>{/if}

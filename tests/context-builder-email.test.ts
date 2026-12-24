@@ -2,6 +2,7 @@
 // items, how the From header is split into name and address, and how a bad message or a dropped
 // connection is survived. The IMAP connection is a fake; the error log (a tracked file) is a stub.
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import type { EmailAccount } from "../src/config/email-accounts";
 import { EventEmitter } from "node:events";
 
 type Spec = { from?: string; subject?: string; id?: string | null; date?: string | null; body?: string; html?: string; rawHeaders?: string };
@@ -86,7 +87,7 @@ function fakeConnection() {
   };
 }
 
-const account = { label: "personal", host: "imap.example.com", user: "me@example.com", password: "x", folder: "INBOX", isNewsAccount: false, customInstructions: null };
+const account: EmailAccount = { label: "personal", host: "imap.example.com", user: "me@example.com", password: "x", folder: "INBOX", kind: "personal", customInstructions: null };
 const run = (skip: string[] = [], progress?: Parameters<typeof fetchEmailItems>[3], over: Partial<typeof account> = {}) =>
   fetchEmailItems({ ...account, ...over }, 2, new Set(skip), progress);
 const one = async (spec: Spec) => {
@@ -208,9 +209,9 @@ describe("which messages become items", () => {
     expect(logged).toEqual([]);
   });
 
-  test("a news account yields nothing and is never connected to", async () => {
+  test("a news or spam mailbox yields nothing and is never connected to", async () => {
     imap.mails = [{}];
-    expect(await run([], undefined, { isNewsAccount: true })).toEqual({ items: [], skipped: 0 });
+    for (const kind of ["news", "spam"] as const) expect(await run([], undefined, { kind })).toEqual({ items: [], skipped: 0 });
     expect(imap.opened).toBe(0);
   });
 

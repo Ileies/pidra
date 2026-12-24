@@ -3,6 +3,9 @@
 import type { extractions, rawItems } from "../db/schema";
 import type { ExtractOptions } from "../ai/openai";
 import { buildPersonalEmailPrompt, type ClassificationContext } from "../ai/prompts/extraction";
+import { DEFAULT_MAILBOX_KIND, type MailboxKind } from "../config/mailbox-kinds";
+import type { NewsletterConfig } from "../config/newsletter-sources";
+import { hasSenderRule, newsletterName } from "../ingest/sources";
 import { notesForItem } from "../notes/match";
 import type { Note } from "../notes/store";
 import { squash } from "../util/text";
@@ -12,10 +15,18 @@ export type ExtractionItem = typeof rawItems.$inferSelect;
 export type ExtractionValues = Omit<typeof extractions.$inferInsert, "userId">;
 export type ExtractionModel = <T>(system: string, content: string, options?: ExtractOptions) => Promise<T>;
 
+export interface Mailbox {
+  kind: MailboxKind;
+  customInstructions: string | null;
+}
+
 export interface ExtractionInputs {
   items: ExtractionItem[];
   disabledSources: ReadonlySet<string>;
-  accountInstructions: ReadonlyMap<string, string | null>;
+  /** By IMAP login, which is what `raw_items.account_id` holds. */
+  mailboxes: ReadonlyMap<string, Mailbox>;
+  newsletterConfig: NewsletterConfig;
+  rssSourceNames: ReadonlySet<string>;
   prompts: { extraction: string; personalClassification: string };
   knownContacts: ClassificationContext["knownContacts"];
   noteRows: Note[];
@@ -23,8 +34,11 @@ export interface ExtractionInputs {
 
 export interface ExtractionPersistence {
   hasSuccessful(item: ExtractionItem): Promise<boolean>;
-  /** Keep successful IDs on concurrent reruns; replace failed placeholders atomically. */
-  save(item: ExtractionItem, values: ExtractionValues[], succeeded: boolean): Promise<boolean>;
+  /**
+   * Keep successful IDs on concurrent reruns; replace failed placeholders atomically. With `newsletterSource` a personal mail
+   * turned out to be that newsletter: `values` are newsletter claims and the raw item becomes a delivery of that source.
+   */
+  save(item: ExtractionItem, values: ExtractionValues[], succeeded: boolean, newsletterSource?: string): Promise<boolean>;
   recordLoads(noteIds: string[]): Promise<void>;
 }
 
@@ -97,6 +111,7 @@ const NEWSLETTER_SCHEMA = {
 interface PersonalEmailClassification {
   type: string;
   email_category: "personal_important" | "general_news" | "automated" | "spam";
+  is_publication?: boolean;
   urgency: string;
   deadline: string | null;
   action_required: string | null;
@@ -126,11 +141,55 @@ function classificationContextFor(ctx: RunClassificationContext, item: Extractio
   return { knownContacts: ctx.knownContacts, notes: used.map((n) => squash(n.content, NOTE_CHARS)) };
 }
 
+async function extractNewsletter(item: ExtractionItem, runDate: string, prompt: string, model: ExtractionModel): Promise<ExtractionValues[]> {
+  const data = await model<NewsletterExtraction>(prompt, item.rawContent ?? "", { schema: NEWSLETTER_SCHEMA });
+  const base = { rawItemId: item.id, runDate, novelty: "new", includedInReport: false, aiFailed: false };
+  if (data.items.length === 0) {
+    return [{ ...base, extractedJson: { skip_reason: data.skip_reason }, relevanceScore: 0, effectiveRelevance: 0 }];
+  }
+  return data.items.map((extracted) => ({
+    ...base,
+    extractedJson: extracted,
+    relevanceScore: extracted.relevance_score,
+    effectiveRelevance: extracted.relevance_score,
+  }));
+}
+
+/** Mail types that are addressed to the reader. With one of these an `is_publication` verdict contradicts itself. */
+const ADDRESSED_TYPES = new Set(["invoice", "invitation", "reply_needed", "personal", "legal"]);
+
+/**
+ * The newsletter a mail may be a delivery of, or null when it must stay mail. The classifier's word alone is not enough
+ * (it mistakes promotions and club notices for news, and changes its mind between runs), so anything it says that points at
+ * the reader keeps the mail, and `extractItem` still moves it only if reading it as news finds something. A sender rule is the
+ * reader's own word and outranks every verdict but "this needs you". A muted source stays muted, one with a feed is read there.
+ */
+function newsletterSourceOf(
+  item: ExtractionItem, kind: MailboxKind, verdict: PersonalEmailClassification,
+  inputs: Pick<ExtractionInputs, "newsletterConfig" | "rssSourceNames" | "disabledSources">,
+): string | null {
+  const from = item.rawContent?.match(/^From: (.*)$/m)?.[1];
+  if (item.sourceType !== "personal_email" || !from) return null;
+
+  const urgent = verdict.urgency === "critical" || verdict.urgency === "high";
+  if (urgent || verdict.email_category === "personal_important") return null;
+  const readsAsNews = kind !== "spam" && verdict.is_publication === true
+    && !verdict.action_required && !ADDRESSED_TYPES.has(verdict.type);
+  if (!readsAsNews && !hasSenderRule(from, inputs.newsletterConfig)) return null;
+
+  const name = newsletterName(from, inputs.newsletterConfig);
+  return name && !inputs.disabledSources.has(name) && !inputs.rssSourceNames.has(name) ? name : null;
+}
+
+/** Whether a newsletter reading found anything beyond bare headlines. */
+function hasClaims(values: ExtractionValues[]): boolean {
+  return values.some(({ extractedJson: json }) => json?.headline && (json as { substance?: string }).substance !== "teaser");
+}
+
 async function extractItem(
   item: ExtractionItem,
   runDate: string,
-  accountCustomInstructions: string | null,
-  prompts: ExtractionInputs["prompts"],
+  inputs: ExtractionInputs,
   classificationContext: RunClassificationContext,
   persistence: ExtractionPersistence,
   model: ExtractionModel,
@@ -138,60 +197,46 @@ async function extractItem(
 ): Promise<boolean> {
   if (await persistence.hasSuccessful(item)) return true;
 
+  const { prompts } = inputs;
   let values: ExtractionValues[];
   let succeeded = true;
+  let newsletterSource: string | undefined;
   try {
     if (item.sourceType === "newsletter") {
-      const newsletterData = await model<NewsletterExtraction>(
-        prompts.extraction,
-        item.rawContent ?? "",
-        { schema: NEWSLETTER_SCHEMA },
-      );
-
-      values = newsletterData.items.map((extracted) => ({
-        rawItemId: item.id,
-        runDate,
-        extractedJson: extracted,
-        relevanceScore: extracted.relevance_score,
-        effectiveRelevance: extracted.relevance_score,
-        novelty: "new",
-        includedInReport: false,
-        aiFailed: false,
-      }));
-
-      if (newsletterData.items.length === 0) {
-        values = [{
-          rawItemId: item.id,
-          runDate,
-          extractedJson: { skip_reason: newsletterData.skip_reason },
-          relevanceScore: 0,
-          effectiveRelevance: 0,
-          novelty: "new",
-          includedInReport: false,
-          aiFailed: false,
-        }];
-      }
+      values = await extractNewsletter(item, runDate, prompts.extraction, model);
     } else if (item.sourceType === "personal_email" || item.sourceType === "sms") {
-      const prompt = buildPersonalEmailPrompt(prompts.personalClassification, accountCustomInstructions, classificationContextFor(classificationContext, item));
+      const mailbox = item.accountId ? inputs.mailboxes.get(item.accountId) : undefined;
+      const kind = mailbox?.kind ?? DEFAULT_MAILBOX_KIND;
+      const prompt = buildPersonalEmailPrompt(prompts.personalClassification, kind, mailbox?.customInstructions ?? null, classificationContextFor(classificationContext, item));
       const classification = await model<PersonalEmailClassification>(
         prompt,
         item.rawContent ?? ""
       );
 
-      const effectiveRelevance = emailEffectiveRelevance(classification.email_category, classification.urgency);
+      const source = newsletterSourceOf(item, kind, classification, inputs);
+      const claims = source ? await extractNewsletter(item, runDate, prompts.extraction, model) : [];
+      if (source && hasClaims(claims)) {
+        values = claims;
+        newsletterSource = source;
+      } else {
+        const effectiveRelevance = emailEffectiveRelevance(classification.email_category, classification.urgency);
+        // Nobody wants to be asked who a sender to their throwaway address is.
+        const asks = kind !== "spam";
 
-      values = [{
-        rawItemId: item.id,
-        runDate,
-        extractedJson: classification,
-        relevanceScore: effectiveRelevance,
-        effectiveRelevance,
-        novelty: "new",
-        unknownContext: classification.unknown_context,
-        questionForUser: classification.question_for_user,
-        includedInReport: false,
-        aiFailed: false,
-      }];
+        values = [{
+          rawItemId: item.id,
+          runDate,
+          // The gate and Section 2 read the mailbox kind from here: it is the one that applied on this run.
+          extractedJson: item.sourceType === "sms" ? classification : { ...classification, mailbox: kind },
+          relevanceScore: effectiveRelevance,
+          effectiveRelevance,
+          novelty: "new",
+          unknownContext: asks && classification.unknown_context,
+          questionForUser: asks ? classification.question_for_user : null,
+          includedInReport: false,
+          aiFailed: false,
+        }];
+      }
     } else {
       throw new Error(`Unsupported extraction source type: ${item.sourceType}`);
     }
@@ -208,7 +253,7 @@ async function extractItem(
       aiFailed: true,
     }];
   }
-  return persistence.save(item, values, succeeded);
+  return persistence.save(item, values, succeeded, newsletterSource);
 }
 
 export async function runExtractionCore(
@@ -218,7 +263,7 @@ export async function runExtractionCore(
   model: ExtractionModel,
   log?: ExtractionLog,
 ): Promise<ExtractionCounts> {
-  const { items, disabledSources, accountInstructions, prompts, noteRows } = inputs;
+  const { items, disabledSources, noteRows } = inputs;
   const classificationContext: RunClassificationContext = {
     knownContacts: inputs.knownContacts.map((contact) => ({
       ...contact,
@@ -244,8 +289,7 @@ export async function runExtractionCore(
   const workers = Array.from({ length: CONCURRENCY }, async () => {
     while (queue.length > 0) {
       const item = queue.shift()!;
-      const customInstructions = item.accountId ? accountInstructions.get(item.accountId) ?? null : null;
-      results.push(await extractItem(item, runDate, customInstructions, prompts, classificationContext, persistence, model, log));
+      results.push(await extractItem(item, runDate, inputs, classificationContext, persistence, model, log));
     }
   });
 

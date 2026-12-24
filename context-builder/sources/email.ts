@@ -8,6 +8,7 @@ import type { EmailAccount } from "../config";
 import { logError } from "../errors";
 import { cleanEmailContent } from "../../src/ingest/html";
 import { openImap } from "../../src/ingest/imap-client";
+import { describesTheReader } from "../../src/config/mailbox-kinds";
 
 export interface EmailItem {
   messageId: string;
@@ -201,7 +202,7 @@ function fetchBody(imap: Imap, uid: number): Promise<string> {
 }
 
 async function doFetch(account: EmailAccount, yearsBack: number, skipIds: Set<string>, progress?: EmailFetchProgress): Promise<EmailFetchResult> {
-  if (account.isNewsAccount) return { items: [], skipped: 0 };
+  if (!describesTheReader(account.kind)) return { items: [], skipped: 0 };
 
   const since = new Date();
   since.setFullYear(since.getFullYear() - yearsBack);
@@ -258,7 +259,7 @@ async function doFetch(account: EmailAccount, yearsBack: number, skipIds: Set<st
   return { items: results, skipped };
 }
 
-/** One account's new personal mail since now minus `yearsBack`; news accounts yield nothing. Retries once after a connection error, then returns empty. */
+/** One account's new personal mail since now minus `yearsBack`; a news or throwaway mailbox yields nothing. Retries once after a connection error, then returns empty. */
 export async function fetchEmailItems(account: EmailAccount, yearsBack: number, skipIds: Set<string>, progress?: EmailFetchProgress): Promise<EmailFetchResult> {
   try {
     return await doFetch(account, yearsBack, skipIds, progress);

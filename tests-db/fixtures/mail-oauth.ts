@@ -22,11 +22,11 @@ export const rejects = async (fn: () => Promise<unknown>) => {
 };
 
 export const oauthInput = (over: Partial<{ provider: "google" | "microsoft"; label: string; host: string; user: string; refreshToken: string }> = {}) => ({
-  provider: "google" as const, label: "Work", host: "imap.gmail.com", user: "jane@gmail.test", folder: "", isNewsAccount: false,
+  provider: "google" as const, label: "Work", host: "imap.gmail.com", user: "jane@gmail.test", folder: "", kind: "personal",
   customInstructions: null, ignore: [] as string[], refreshToken: "refresh-secret", ...over,
 });
 
 export const passwordInput = (over: Partial<{ label: string; host: string; user: string; password: string }> = {}) => ({
-  label: "Plain", host: "imap.example.test", user: "plain@example.test", password: "hunter2-secret", folder: "", isNewsAccount: false,
+  label: "Plain", host: "imap.example.test", user: "plain@example.test", password: "hunter2-secret", folder: "", kind: "personal",
   customInstructions: null, ignore: [] as string[], ...over,
 });

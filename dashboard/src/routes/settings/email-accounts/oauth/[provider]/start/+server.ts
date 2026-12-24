@@ -3,6 +3,7 @@ import { error, redirect } from "@sveltejs/kit";
 import { readForm } from "#lib/server/form.js";
 import { parseMailAddress } from "#lib/mailAddress.js";
 import { isMailOAuthProvider, MAIL_OAUTH } from "$pipeline/ingest/mail-oauth";
+import { isMailboxKind, type MailboxKind } from "$pipeline/config/mailbox-kinds";
 import { isUuid } from "$pipeline/util/ids";
 import { listEmailAccounts } from "#lib/server/emailAccounts.js";
 import { beginMailOAuth, MailOAuthNotConfigured, type OAuthIntent } from "#lib/server/mailOAuth.js";
@@ -32,13 +33,14 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
     loginHint = account!.user;
   } else {
     const address = parseMailAddress(form.text("address"));
-    if (!address) back("failed");
+    const kind = form.data.get("kind");
+    if (!address || !isMailboxKind(kind)) back("failed");
     intent = {
       kind: "add",
       fields: {
         label: form.text("label"),
         folder: form.text("folder"),
-        isNewsAccount: form.data.get("isNewsAccount") === "on",
+        kind: kind as MailboxKind,
         customInstructions: form.text("customInstructions"),
         ignore: form.text("ignore").split(",").map((a) => a.trim()).filter(Boolean),
       },

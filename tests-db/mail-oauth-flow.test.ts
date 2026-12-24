@@ -44,7 +44,7 @@ const jwt = (claims: object) => `h.${Buffer.from(JSON.stringify(claims)).toStrin
 const granted = (email = "jane@gmail.test", over: object = {}) => () => ({
   body: { access_token: "at", refresh_token: "refresh-from-provider", expires_in: 3600, scope: "openid email https://mail.google.com/", id_token: jwt({ email }), ...over },
 });
-const addFields = { label: "", folder: "Mail", isNewsAccount: true, customInstructions: "keep it short", ignore: ["noise@example.test"] };
+const addFields = { label: "", folder: "Mail", kind: "news", customInstructions: "keep it short", ignore: ["noise@example.test"] };
 const begin = (intent: Parameters<typeof flow.beginMailOAuth>[2] = { kind: "add", fields: addFields }, as = owner, p: "google" | "microsoft" = "google") => {
   const url = new URL(flow.beginMailOAuth(as, p, intent, "jane@gmail.test"));
   return { url, state: url.searchParams.get("state")! };
@@ -76,7 +76,7 @@ describe("sign-in flow", () => {
     const [row] = await stored();
     expect(row).toMatchObject({
       label: "jane@gmail.test", account_user: "jane@gmail.test", host: "imap.gmail.com", auth_kind: "google", folder: "Mail",
-      is_news_account: true, custom_instructions: "keep it short", ignore: ["noise@example.test"], password: null,
+      kind: "news", custom_instructions: "keep it short", ignore: ["noise@example.test"], password: null,
     });
     expect(decrypt(row!.oauth_refresh_token)).toBe("refresh-from-provider");
   });
@@ -189,7 +189,7 @@ describe("routes", () => {
   test("start: an unknown provider is a 404, a missing app is a notice, a good request goes to the provider", async () => {
     expect((await thrown(() => startRoute.POST(post("yahoo", { address: "a@yahoo.test" })))).status).toBe(404);
 
-    const ok = await thrown(() => startRoute.POST(post("google", { address: "Jane@Gmail.test", label: "Mine", folder: "INBOX", isNewsAccount: "on", ignore: "a@b.test, c@d.test" })));
+    const ok = await thrown(() => startRoute.POST(post("google", { address: "Jane@Gmail.test", label: "Mine", folder: "INBOX", kind: "news", ignore: "a@b.test, c@d.test" })));
     expect(ok.status).toBe(303);
     const target = new URL(ok.location);
     expect(target.origin).toBe("https://accounts.google.com");
@@ -197,8 +197,10 @@ describe("routes", () => {
 
     expect((await thrown(() => startRoute.POST(post("google", { address: "not an address" })))).location).toBe("/settings/email-accounts?oauth=failed");
 
+    expect((await thrown(() => startRoute.POST(post("google", { address: "jane@gmail.test", kind: "vip" })))).location).toBe("/settings/email-accounts?oauth=failed");
+
     setPrivateEnv({ MAIL_GOOGLE_CLIENT_ID: undefined });
-    expect((await thrown(() => startRoute.POST(post("google", { address: "jane@gmail.test" })))).location).toBe("/settings/email-accounts?oauth=not_configured");
+    expect((await thrown(() => startRoute.POST(post("google", { address: "jane@gmail.test", kind: "personal" })))).location).toBe("/settings/email-accounts?oauth=not_configured");
   });
 
   test("start: Reconnect works for the person's own OAuth mailbox of that provider only", async () => {

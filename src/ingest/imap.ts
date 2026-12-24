@@ -43,8 +43,8 @@ function fetchMessagesSince(imap: Imap, folder: string, since: Date): Promise<Bu
 /**
  * Phase 1 IMAP ingest for one account: fetches mail since `since` into `raw_items` (`message_id`
  * dedupes) and logs discarded mails to `ingest_drops`. `since` is `imapSinceForRun` (last completed
- * run, 1 to 3 days back); omitted, it is `IMAP_LOOKBACK_DAYS` (default 1) before now. News accounts are
- * classified newsletter vs personal by ./sources.ts; the first mail of each newsletter source also
+ * run, 1 to 3 days back); omitted, it is `IMAP_LOOKBACK_DAYS` (default 1) before now. ./sources.ts decides
+ * newsletter vs personal; the first mail of each newsletter source also
  * fills `source_quality.unsubscribe_url`. `checkedUnsubscribeSources` is shared across accounts and
  * mutated. Returns how many items were stored. Connection errors throw. Every write is its own short
  * scoped unit for `user`; the mailbox fetch and the unsubscribe fallback run with no DB connection held.
@@ -72,7 +72,7 @@ export async function ingestImapAccount(user: TenantId, account: EmailAccount, r
   let stored = 0;
   let dropped = 0;
   const seen = new Set<string>();
-  const policy = { accountId: account.user, ignore: account.ignore, isNewsAccount: account.isNewsAccount, newsletterConfig, rssSourceNames };
+  const policy = { accountId: account.user, ignore: account.ignore, mailboxKind: account.kind, newsletterConfig, rssSourceNames };
 
   for (let start = 0; start < raw.length; start += PARSE_BATCH) {
     const batch = await Promise.all(raw.slice(start, start + PARSE_BATCH).map(parseImapMessage));

@@ -14,7 +14,7 @@ const ago = (days: number) => new Date(Date.now() - days * DAY).toISOString();
 
 const account = (id: string, over: Record<string, unknown> = {}) => ({
   id, label: id, host: "imap.example.org", user: `${id}@example.org`, authKind: "password", oauthError: null, oauthErrorAt: null,
-  folder: "INBOX", isNewsAccount: false, customInstructions: null, ignore: null, createdAt: ago(300), updatedAt: ago(300), ...over,
+  folder: "INBOX", kind: "personal", customInstructions: null, ignore: null, createdAt: ago(300), updatedAt: ago(300), ...over,
 });
 const period = (received: number, weekly: number | null, used = 0) => ({ received, used, dropped: 0, perWeek: weekly });
 const activity = (over: Partial<MailboxActivity> = {}): MailboxActivity => ({
@@ -118,17 +118,22 @@ describe("the detail page", () => {
     expect(view.container.querySelector("input[name=host]")).toBeNull();
   });
 
-  test("the newsletter switch posts the opposite of what is stored", () => {
-    const next = (on: boolean) => {
-      const view = detail({ isNewsAccount: on });
-      const control = view.getByRole("switch", { name: "Newsletter account" });
-      const posted = control.closest("form")!.querySelector<HTMLInputElement>("[name=isNewsAccount]")!.value;
-      const checked = control.getAttribute("aria-checked");
-      cleanup();
-      return [checked, posted];
-    };
-    expect(next(true)).toEqual(["true", "false"]);
-    expect(next(false)).toEqual(["false", "true"]);
+  test("what the account is used for is a select that explains the choice being made and posts only itself", async () => {
+    const view = detail({ kind: "work" });
+    expect(field(view, "Used for").getByText("Work account")).toBeDefined();
+    await fireEvent.click(field(view, "Used for").getByRole("button", { name: "Edit Used for" }));
+    await tick();
+    const select = view.container.querySelector<HTMLSelectElement>("select[name=kind]")!;
+    expect(select.value).toBe("work");
+    expect([...select.options].map((option) => option.value)).toEqual(["personal", "work", "news", "spam"]);
+    expect(select.form!.textContent).toContain("judged as work");
+
+    await fireEvent.input(select, { target: { value: "spam" } });
+    await fireEvent.change(select, { target: { value: "spam" } });
+    await tick();
+    expect(select.value).toBe("spam");
+    expect(select.form!.textContent).toContain("sign-ups you do not trust");
+    expect([...new FormData(select.form!).entries()]).toEqual([["kind", "spam"]]);
   });
 
   test("an OAuth mailbox has no user, host or password to edit, and a dead grant asks to reconnect once", () => {

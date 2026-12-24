@@ -48,7 +48,7 @@ loadTest("100 isolated scheduled briefings with bounded local workers and no res
     const migrations = await readMigrations();
     await runMigrations(sql,migrations,{through:1});
     await sql`INSERT INTO public.users (id,email,email_verified_at,role) VALUES (${owner.id},${owner.email},now(),'admin')`;
-    await runMigrations(sql,migrations,{through:11,owner,enforce:true,sessionRoles:await makeFixtureSessionRoles(sql)});
+    await runMigrations(sql,migrations,{through:18,owner,enforce:true,sessionRoles:await makeFixtureSessionRoles(sql)});
     // Small sequential transactions for fixtures. No extra concurrent workload or credential reader.
     for (let i = 0; i < members.length; i += 5) {
       await sql.begin(async (tx) => {
@@ -58,11 +58,11 @@ loadTest("100 isolated scheduled briefings with bounded local workers and no res
             await tx`INSERT INTO public.users (id,email,email_verified_at)
               VALUES (${member.user},${`load-reader-${index+1}@example.test`},now())`;
           }
-          await tx`INSERT INTO public.email_accounts (id,user_id,label,host,account_user,password,is_news_account,"ignore") VALUES
+          await tx`INSERT INTO public.email_accounts (id,user_id,label,host,account_user,password,kind,"ignore") VALUES
             (${member.personalMailbox},${member.user},'Fictional Inbox','mailbox.example.test','personal@example.test',
-              'synthetic-not-a-credential',false,'[]'),
+              'synthetic-not-a-credential','personal','[]'),
             (${member.newsletterMailbox},${member.user},'Fictional Newsletters','mailbox.example.test','digest@example.test',
-              'synthetic-not-a-credential',true,'[]')`;
+              'synthetic-not-a-credential','news','[]')`;
           await tx`INSERT INTO public.newsletter_sender_rules (user_id,match_kind,pattern,source_name)
             VALUES (${member.user},'address','fixture@digest.example.test','Fixture Digest')`;
         }
@@ -72,12 +72,12 @@ loadTest("100 isolated scheduled briefings with bounded local workers and no res
       jobs:["SELECT","INSERT","UPDATE"],pipeline_runs:["SELECT","INSERT","UPDATE"],pipeline_run_steps:["SELECT","INSERT","UPDATE"],
       daily_reports:["SELECT","INSERT","UPDATE"],raw_items:["SELECT","INSERT"],extractions:["SELECT","INSERT","UPDATE","DELETE"],
       notes:["SELECT"],note_loads:["INSERT"],contacts:["SELECT"],source_quality:["SELECT"],prompt_versions:["SELECT"],
-      newsletter_sender_rules:["SELECT"],ingest_drops:["SELECT","INSERT","DELETE"],imap_mailbox_checkpoints:["SELECT","INSERT","UPDATE"],
+      newsletter_sender_rules:["SELECT"],rss_feeds:["SELECT"],ingest_drops:["SELECT","INSERT","DELETE"],imap_mailbox_checkpoints:["SELECT","INSERT","UPDATE"],
     });
     await sql.unsafe(`GRANT SELECT (id,status,email_verified_at,deleted_at) ON TABLE public.users TO ${role.role}`);
-    await sql.unsafe(`GRANT SELECT (id,user_id,account_user,is_news_account,"ignore",custom_instructions,created_at)
+    await sql.unsafe(`GRANT SELECT (id,user_id,account_user,kind,"ignore",custom_instructions,created_at)
       ON TABLE public.email_accounts TO ${role.role}`);
-    await sql.unsafe(`GRANT UPDATE (run_date,raw_content,received_at) ON TABLE public.raw_items TO ${role.role}`);
+    await sql.unsafe(`GRANT UPDATE (run_date,source_type,source_name,raw_content,received_at) ON TABLE public.raw_items TO ${role.role}`);
     expect(await sql<{brave_access:boolean}[]>`SELECT has_table_privilege(${role.role}, 'public.brave_daily_usage', 'SELECT,INSERT,UPDATE') AS brave_access`)
       .toEqual([{brave_access:false}]);
 

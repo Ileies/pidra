@@ -14,18 +14,18 @@ await runMigrations(sql,migrations,{through:1});
 const a = requireTenantId(crypto.randomUUID()), b = requireTenantId(crypto.randomUUID());
 const owner = {id:a,email:"scheduler-a@example.test"};
 await sql`INSERT INTO users (id,email,email_verified_at,role) VALUES (${a},${owner.email},now(),'admin')`;
-await runMigrations(sql,migrations,{through:11,owner,enforce:true,sessionRoles:await makeFixtureSessionRoles(sql)});
+await runMigrations(sql,migrations,{through:18,owner,enforce:true,sessionRoles:await makeFixtureSessionRoles(sql)});
 await sql`INSERT INTO users (id,email,email_verified_at) VALUES (${b},'scheduler-b@example.test',now())`;
 const role = await createTenantAppRole(fixture,{
   jobs:["SELECT","INSERT","UPDATE"], pipeline_runs:["SELECT","INSERT","UPDATE"], pipeline_run_steps:["SELECT","INSERT","UPDATE"],
   daily_reports:["SELECT","INSERT","UPDATE"], raw_items:["SELECT","INSERT"], extractions:["SELECT","INSERT","UPDATE","DELETE"],
   notes:["SELECT"], note_loads:["INSERT"], contacts:["SELECT"], source_quality:["SELECT"], prompt_versions:["SELECT"],
-  newsletter_sender_rules:["SELECT"], ingest_drops:["SELECT","INSERT","DELETE"],
+  newsletter_sender_rules:["SELECT"], rss_feeds:["SELECT"], ingest_drops:["SELECT","INSERT","DELETE"],
   imap_mailbox_checkpoints:["SELECT","INSERT","UPDATE"],
 });
 await sql.unsafe(`GRANT SELECT (id,status,email_verified_at,deleted_at) ON public.users TO ${role.role}`);
-await sql.unsafe(`GRANT SELECT (id,user_id,account_user,is_news_account,ignore,custom_instructions,created_at) ON public.email_accounts TO ${role.role}`);
-await sql.unsafe(`GRANT UPDATE (run_date,raw_content,received_at) ON public.raw_items TO ${role.role}`);
+await sql.unsafe(`GRANT SELECT (id,user_id,account_user,kind,ignore,custom_instructions,created_at) ON public.email_accounts TO ${role.role}`);
+await sql.unsafe(`GRANT UPDATE (run_date,source_type,source_name,raw_content,received_at) ON public.raw_items TO ${role.role}`);
 
 const date = "2031-02-03";
 const inBerlin = (at: string, day = date) => `${day}T${at}:00Z`;

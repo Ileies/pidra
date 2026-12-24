@@ -1,7 +1,6 @@
 <script lang="ts">
   // `/settings/email-accounts/[id]` (online-only): one mailbox to read, not a form. Its health, how much mail it brings and who
   // from, then its settings, each changed on its own through `EditableField` and `?/update`. Actions are in `+page.server.ts`.
-  import { enhance } from "$app/forms";
   import { setPageContext } from "#lib/assistant/state.svelte.js";
   import Page from "#lib/components/Page.svelte";
   import Badge from "#lib/components/Badge.svelte";
@@ -10,13 +9,13 @@
   import DataTable from "#lib/components/DataTable.svelte";
   import EditableField from "#lib/components/EditableField.svelte";
   import StatCard from "#lib/components/StatCard.svelte";
-  import Switch from "#lib/components/Switch.svelte";
   import type { Column } from "#lib/components/table.js";
   import { fmtAgo, fmtDate, fmtDateTime, fmtNum, fmtPct, fmtRate } from "#lib/format.js";
-  import { CHART_WEEKS, PROVIDER_NAMES, STATUS } from "#lib/mailbox.js";
+  import { CHART_WEEKS, MAILBOX_KIND_INFO, PROVIDER_NAMES, STATUS } from "#lib/mailbox.js";
   import { FAILURE_TEXT } from "#lib/pipeline.js";
   import { toastFormResult, toasts } from "#lib/toast.svelte.js";
   import WeekBars from "../WeekBars.svelte";
+  import { MAILBOX_KINDS, type MailboxKind } from "$pipeline/config/mailbox-kinds";
   import type { ActionData, PageData } from "./$types";
 
   let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -59,7 +58,9 @@
   /** Host, address and folder fields: no autofill, no capitalisation, no spellcheck. */
   const CODE = { autocomplete: "off", autocapitalize: "none", spellcheck: "false" } as const;
 
-  let switching = $state(false);
+  /** The kind selected in the open editor, so its explanation follows the selection. Focus resets it when the editor opens. */
+  let pickedKind = $state<MailboxKind>("personal");
+  const pickKind = (event: Event) => (pickedKind = (event.currentTarget as HTMLSelectElement).value as MailboxKind);
 </script>
 
 {#snippet reconnect(kind: "google" | "microsoft", tone: string)}
@@ -75,6 +76,15 @@
     <span class="text-xs text-surface-400">{label}</span>
     <span class="break-all font-mono text-sm text-surface-100">{value}</span>
   </div>
+{/snippet}
+
+{#snippet kindValue()}
+  <span class="text-sm text-surface-100">{MAILBOX_KIND_INFO[account.kind].label}</span>
+  <span class="text-xs text-surface-500">{MAILBOX_KIND_INFO[account.kind].hint}</span>
+{/snippet}
+
+{#snippet kindOptions()}
+  {#each MAILBOX_KINDS as option (option)}<option value={option}>{MAILBOX_KIND_INFO[option].label}</option>{/each}
 {/snippet}
 
 {#snippet passwordValue()}
@@ -106,7 +116,7 @@
     <div class="flex flex-wrap items-center gap-2">
       <h1 class="break-words text-xl font-bold text-surface-50">{account.label}</h1>
       <Badge tone={STATUS[activity.status].tone}>{STATUS[activity.status].label}</Badge>
-      {#if account.isNewsAccount}<Badge tone="muted">Newsletter</Badge>{/if}
+      {#if MAILBOX_KIND_INFO[account.kind].badge}<Badge tone="muted">{MAILBOX_KIND_INFO[account.kind].badge}</Badge>{/if}
     </div>
     <p class="text-xs text-surface-400">
       {activity.lastOkAt ? `Last read ${fmtAgo(activity.lastOkAt)}` : "Not read yet"}
@@ -178,30 +188,10 @@
       <section class="flex flex-col gap-2">
         <h2 class={SECTION}>Mail handling</h2>
         <Card class={ROWS}>
-          <div class="flex items-center justify-between gap-3 py-3">
-            <div class="flex min-w-0 flex-col gap-0.5">
-              <span id="news-label" class="text-sm text-surface-100">Newsletter account</span>
-              <span class="text-xs text-surface-500">Newsletters in it are read story by story. Off, every mail counts as personal.</span>
-            </div>
-            <form
-              method="POST"
-              action="?/update"
-              class="shrink-0"
-              use:enhance={() => {
-                switching = true;
-                return async ({ update }) => {
-                  await update({ reset: false });
-                  switching = false;
-                };
-              }}
-            >
-              <input type="hidden" name="isNewsAccount" value={String(!account.isNewsAccount)} />
-              <button
-                type="submit" role="switch" aria-checked={account.isNewsAccount} aria-labelledby="news-label" disabled={switching}
-                class="tap inline-flex items-center justify-center disabled:opacity-50"
-              ><Switch checked={account.isNewsAccount} /></button>
-            </form>
-          </div>
+          <EditableField
+            name="kind" label="Used for" value={account.kind} display={kindValue} editHint={MAILBOX_KIND_INFO[pickedKind].hint}
+            control={{ as: "select", children: kindOptions, onfocus: pickKind, oninput: pickKind }}
+          />
           <EditableField
             name="ignore" label="Ignored senders" value={account.ignore?.join("\n") ?? ""} display={ignoredValue} mono
             editHint="One address per line. Their mail is discarded on arrival."
@@ -231,7 +221,7 @@
           caption="Senders with the most mail in this mailbox"
           emptyTitle="No mail in this time."
           columns={[
-            { key: "name", header: account.isNewsAccount ? "Newsletter or sender" : "Sender", cell: senderCell },
+            { key: "name", header: "Sender", cell: senderCell },
             { key: "received", header: "Mails", align: "right", value: (s) => fmtNum(s.received), class: "tabular-nums" },
             { key: "used", header: "Used", align: "right", value: (s) => fmtNum(s.used), class: "tabular-nums text-surface-300" },
           ] as Column<Sender>[]}

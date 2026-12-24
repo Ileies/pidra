@@ -1,3 +1,5 @@
+import { MAILBOX_PROMPT, type MailboxKind } from "../../config/mailbox-kinds";
+
 export const NEWSLETTER_EXTRACTION_PROMPT = `You are a structured data extractor. Read the newsletter email below and return ONLY valid JSON. No preamble, no markdown, no explanation.
 
 {
@@ -32,6 +34,7 @@ export const PERSONAL_EMAIL_PROMPT = `Classify this email. Return ONLY valid JSO
 {
   "type": "invoice|invitation|reply_needed|automated|spam|personal|legal|unknown",
   "email_category": "personal_important|general_news|automated|spam",
+  "is_publication": false,
   "urgency": "critical|high|normal|low",
   "deadline": "ISO date or null",
   "action_required": "one sentence describing required action, or null",
@@ -50,6 +53,11 @@ Rules:
   - general_news: informational content, newsletters, announcements, no action required
   - automated: system notifications, confirmations, receipts (only escalate if urgency is high/critical)
   - spam: unsolicited, no value
+- is_publication = true only if this mail is itself an issue of a newsletter, digest or article that a
+  journalist, author, researcher or publication sends for what it reports or argues about the world.
+  Judged on its own, whatever email_category says. Always false for what a company, app, shop,
+  school, club or community sends about itself: its products, offers, tips, events, members or
+  recommendations. When unsure, false
 - sender_known = true if the From address matches a known contact below, or the email content
   itself makes clear this is someone already described in the known contacts or recent notes
   (e.g. a new address for a person already on file, or the body names them) - not just a
@@ -88,18 +96,19 @@ function contextBlock(context: ClassificationContext | undefined): string | null
 }
 
 /**
- * `base` is the effective classification prompt for the run, which is the constant above unless
+ * `mailbox` is the kind of account the mail arrived in. `base` is the effective classification prompt for the run, which is the constant above unless
  * a `personal_classification` version is active in `prompt_versions` - see `active-prompts.ts`.
  * `context` (known contacts, recent personal/contact notes) is the same for every item in a run;
- * the per-account instructions and the context are prepended either way, so activating a version
- * never drops either.
+ * the mailbox kind, the per-account instructions and the context are prepended either way, so activating a version
+ * never drops one.
  */
 export function buildPersonalEmailPrompt(
   base: string,
+  mailbox: MailboxKind,
   customInstructions: string | null,
   context?: ClassificationContext,
 ): string {
-  const prefix = [contextBlock(context), customInstructions ? `Account context: ${customInstructions}` : null]
+  const prefix = [contextBlock(context), MAILBOX_PROMPT[mailbox], customInstructions ? `Account context: ${customInstructions}` : null]
     .filter((part): part is string => part !== null);
   return prefix.length > 0 ? `${prefix.join("\n\n")}\n\n${base}` : base;
 }

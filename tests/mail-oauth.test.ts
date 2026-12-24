@@ -144,7 +144,7 @@ const user = requireTenantId("00000000-0000-4000-8000-0000000000b1");
 
 function oauthAccount(over: Partial<NonNullable<EmailAccount["oauth"]>> = {}): EmailAccount {
   return {
-    label: "Work", host: "imap.gmail.com", user: "jane@gmail.com", password: "", folder: "INBOX", isNewsAccount: false, customInstructions: null,
+    label: "Work", host: "imap.gmail.com", user: "jane@gmail.com", password: "", folder: "INBOX", kind: "personal", customInstructions: null,
     oauth: { provider: "google", refreshToken: "rt-1", userId: user, accountId: "acc-1", failed: false, ...over },
   };
 }

@@ -89,7 +89,7 @@ describe("decideGate: shared behaviour", () => {
   test("every reason has a plain-English line", () => {
     const reasons: GateReason[] = [
       "passed", "below_threshold", "skipped_by_extraction", "teaser_only", "extraction_failed",
-      "spam", "general_news", "automated_low_urgency", "unverified_source", "outside_window",
+      "spam", "general_news", "automated_low_urgency", "low_priority_mailbox", "unverified_source", "outside_window",
       "duplicate", "already_reported", "not_gated",
     ];
     for (const r of reasons) expect(GATE_REASON_TEXT[r].length).toBeGreaterThan(0);
@@ -149,6 +149,15 @@ describe("decideGate: newsletters", () => {
 });
 
 describe("decideGate: personal mail and sms", () => {
+  test("a spam mailbox passes only urgent mail, and never spam that claims to be urgent", () => {
+    const at = (mailbox: string, urgency: string, email_category = "personal_important") => mail({ email_category, urgency, mailbox }, { relevanceScore: 3 });
+    expect(at("spam", "normal")).toMatchObject({ passed: false, reason: "low_priority_mailbox" });
+    expect(at("spam", "low", "automated").reason).toBe("low_priority_mailbox");
+    expect(at("spam", "high").passed).toBe(true);
+    expect(at("spam", "critical", "spam").reason).toBe("spam");
+    for (const mailbox of ["personal", "work", "news"]) expect(at(mailbox, "normal").passed).toBe(true);
+  });
+
   test("spam and general_news are dropped whatever the score or urgency", () => {
     expect(mail({ email_category: "spam", urgency: "critical" }, { relevanceScore: 5 })).toMatchObject({
       passed: false,

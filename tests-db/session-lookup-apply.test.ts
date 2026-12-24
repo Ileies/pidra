@@ -53,7 +53,7 @@ test("the script adds the lookup, records it in the ledger and grants only EXECU
   const env = await postCutover();
   await env.su.unsafe(env.script);
   const ledger = await env.su`SELECT version FROM schema_migrations ORDER BY version`;
-  expect(ledger.map((r) => r.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+  expect(ledger.map((r) => r.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
   expect(await env.su`SELECT version FROM schema_migration_skips`).toHaveLength(0);
 
   const app = new SQL(urlAs(superuserUrl, env.roles.owner, env.db), { max: 1 });

@@ -68,9 +68,9 @@ describe("dashboard writer", () => {
   test("editing an OAuth mailbox changes its handling but never its host, login or secret", async () => {
     const { id } = await accounts.createOAuthEmailAccount(owner, oauthInput());
     const before = (await stored())[0]!;
-    await accounts.updateEmailAccount(owner, id, { label: "Renamed", host: "imap.evil.test", user: "someone-else@evil.test", password: "sneaky", folder: "Newsletters", isNewsAccount: true, customInstructions: "x", ignore: ["a@b.test"] });
+    await accounts.updateEmailAccount(owner, id, { label: "Renamed", host: "imap.evil.test", user: "someone-else@evil.test", password: "sneaky", folder: "Newsletters", kind: "news", customInstructions: "x", ignore: ["a@b.test"] });
     const [row] = await stored();
-    expect(row).toMatchObject({ label: "Renamed", folder: "Newsletters", is_news_account: true, host: "imap.gmail.com", account_user: "jane@gmail.test", password: null, auth_kind: "google" });
+    expect(row).toMatchObject({ label: "Renamed", folder: "Newsletters", kind: "news", host: "imap.gmail.com", account_user: "jane@gmail.test", password: null, auth_kind: "google" });
     expect(row!.oauth_refresh_token).toBe(before.oauth_refresh_token);
   });
 

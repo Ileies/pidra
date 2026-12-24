@@ -45,6 +45,8 @@ export type GateReason =
   | "general_news"
   /** An automated mail that was not urgent enough to be worth the user's morning. */
   | "automated_low_urgency"
+  /** Personal mail to a throwaway address (mailbox kind `spam`) that was not urgent. */
+  | "low_priority_mailbox"
   /** News desk: none of its sources is a URL the search returned, so nothing shows it was read. */
   | "unverified_source"
   /** News desk: the development predates the window - an old story presented as today's. */
@@ -171,8 +173,10 @@ export function decideGate(input: GateInput): GateDecision {
     // reason the reader needs is the category, not the number.
     if (emailCategory === "spam") return verdict(false, "spam");
     if (emailCategory === "general_news") return verdict(false, "general_news");
+    const urgent = urgency === "critical" || urgency === "high";
+    if (json.mailbox === "spam" && !urgent) return verdict(false, "low_priority_mailbox");
     if (emailCategory === "automated") {
-      return urgency === "critical" || urgency === "high"
+      return urgent
         ? verdict(true, "passed")
         : verdict(false, "automated_low_urgency");
     }
@@ -208,8 +212,9 @@ export const GATE_REASON_TEXT: Record<GateReason, string> = {
   teaser_only: "Only a headline or teaser, no claim",
   extraction_failed: "The extraction call failed",
   spam: "Classified as spam",
-  general_news: "Classified as general news, not personal",
+  general_news: "General information, no news in it",
   automated_low_urgency: "Automated and not urgent",
+  low_priority_mailbox: "Not urgent, sent to a spam account",
   unverified_source: "No source the search actually returned",
   outside_window: "Happened before the news window",
   duplicate: "Same story as another desk's",

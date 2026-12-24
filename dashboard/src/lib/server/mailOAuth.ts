@@ -23,7 +23,7 @@ const MAX_FLOWS = 200;
 const MAX_FLOWS_PER_USER = 5;
 
 /** What the sheet filled in before leaving for the provider; host and login come from the provider's answer. */
-export type OAuthAddFields = Pick<EmailAccountInput, "label" | "folder" | "isNewsAccount" | "customInstructions" | "ignore">;
+export type OAuthAddFields = Pick<EmailAccountInput, "label" | "folder" | "kind" | "customInstructions" | "ignore">;
 
 export type OAuthIntent =
   | { kind: "add"; fields: OAuthAddFields }

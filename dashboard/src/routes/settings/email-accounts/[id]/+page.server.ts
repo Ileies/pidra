@@ -2,7 +2,7 @@ import { isUuid } from "$pipeline/util/ids";
 import type { Actions, PageServerLoad } from "./$types";
 import { error, fail, redirect } from "@sveltejs/kit";
 import { readForm } from "#lib/server/form.js";
-import { deleteEmailAccount, EmailAccountError, getEmailAccount, updateEmailAccount, type EmailAccountInput } from "#lib/server/emailAccounts.js";
+import { deleteEmailAccount, EmailAccountError, getEmailAccount, readMailboxKind, updateEmailAccount, type EmailAccountInput } from "#lib/server/emailAccounts.js";
 import { loadMailboxActivity, loadTopSenders } from "#lib/server/mailboxActivity.js";
 import { requestUser } from "#lib/server/requestUser.js";
 
@@ -31,7 +31,7 @@ function readPatch(data: FormData): Partial<EmailAccountInput> {
     user: text("user"),
     password: text("password"),
     folder: text("folder"),
-    isNewsAccount: data.has("isNewsAccount") ? data.get("isNewsAccount") === "true" : undefined,
+    kind: data.has("kind") ? readMailboxKind(data.get("kind")) : undefined,
     customInstructions: text("customInstructions"),
     ignore: text("ignore")?.split(/[,\n]/),
   };
@@ -41,12 +41,12 @@ function readPatch(data: FormData): Partial<EmailAccountInput> {
 export const actions: Actions = {
   update: async ({ params, request, locals }) => {
     if (!isUuid(params.id)) error(404, "No such email account");
-    const patch = readPatch((await readForm(request)).data);
-    if (Object.keys(patch).length === 0) return fail(400, { error: "Nothing to save." });
-    // The store reads a blank password as "keep the old one"; here it can only be a mistake.
-    if (patch.password !== undefined && !patch.password.trim()) return fail(400, { error: "Enter the new password." });
-
+    const { data } = await readForm(request);
     try {
+      const patch = readPatch(data);
+      if (Object.keys(patch).length === 0) return fail(400, { error: "Nothing to save." });
+      // The store reads a blank password as "keep the old one"; here it can only be a mistake.
+      if (patch.password !== undefined && !patch.password.trim()) return fail(400, { error: "Enter the new password." });
       await updateEmailAccount(requestUser(locals), params.id, patch);
       return { ok: true, message: "Saved." };
     } catch (err) {

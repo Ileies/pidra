@@ -1,6 +1,7 @@
 // Phase 1 (called by run.ts): pulls email headers, Tasks, Keep and GitHub into memory and fills the
 // checkpoint counters. Tasks and GitHub are always fetched in full; email and Keep skip items already
 // indexed (update/resume modes) and are not fetched at all under --from-index.
+import { describesTheReader } from "../../src/config/mailbox-kinds";
 import { isOwnerAccount } from "../../src/db/owner";
 import { updateProgress } from "../progress";
 import { getSkipSet } from "../run-tracking";
@@ -41,7 +42,7 @@ export async function fetchPhase(ctx: RunCtx, resume: ResumeSkips): Promise<Fetc
     // fetchEmailItems retries and logs its own errors, so one account failing never aborts the rest.
     const results = await Promise.all(
       (fromIndex ? [] : config.emailAccounts)
-        .filter((account) => !account.isNewsAccount)
+        .filter((account) => describesTheReader(account.kind))
         .map((account) =>
           fetchEmailItems(account, config.emailYears, skip, {
             onHeaderCount: (n) => {

@@ -1,3 +1,4 @@
+import type { MailboxKind } from "../config/mailbox-kinds";
 import type { NewsletterConfig } from "../config/newsletter-sources";
 
 export interface BulkHeaders {
@@ -33,37 +34,47 @@ export function senderAddress(from: string): string {
   return ((from.match(/<([^>]+)>/) ?? [])[1] ?? from).toLowerCase().trim();
 }
 
+/** The name a `newsletter_sender_rules` row gives this sender (exact address, then longest matching domain); undefined without a rule. */
+function ruledName(from: string, { domains, addresses }: NewsletterConfig): string | undefined {
+  const senderEmail = senderAddress(from);
+  if (addresses[senderEmail]) return addresses[senderEmail];
+
+  const senderDomain = senderEmail.split("@")[1] ?? "";
+  // Specific publication domains win over a generic parent such as substack.com.
+  const match = Object.entries(domains)
+    .sort((a, b) => b[0].length - a[0].length)
+    .find(([domain]) => senderDomain === domain || senderDomain.endsWith("." + domain));
+  return match && (match[1] || displayName(from));
+}
+
+function displayName(from: string): string {
+  return (from.match(/^([^<]+)</) ?? [])[1]?.trim() ?? "";
+}
+
+/** Whether the reader named this sender a newsletter on `/settings/newsletters`. */
+export function hasSenderRule(from: string, config: NewsletterConfig): boolean {
+  return ruledName(from, config) !== undefined;
+}
+
+/** What a newsletter from this sender is called: its rule's name, else the sender's display name, else the domain. */
+export function newsletterName(from: string, config: NewsletterConfig): string | null {
+  const ruled = ruledName(from, config);
+  if (ruled !== undefined) return ruled || null;
+  return displayName(from).replace(/^["']+|["']+$/g, "").trim() || senderAddress(from).split("@")[1] || null;
+}
+
 /**
- * Newsletter or person? Mappings come from `newsletter_sender_rules` (edited on
- * `/settings/newsletters`). Precedence: exact address, longest matching domain, `bulk` (list headers,
- * so a new newsletter works before its rule exists), else `personal_email`. Used by ingest/imap.ts.
+ * What the headers alone settle about a mail; called at ingest. A `news` mailbox trusts a sender rule or list headers
+ * (`bulk`), so a new newsletter works before its rule exists. Everywhere else it takes both: invoices and alerts carry list
+ * headers too, and a ruled publication also sends receipts. What stays `personal_email` there is read by the classifier in
+ * Phase 2, which moves a newsletter over to the news (`newsletterSourceOf`, src/pipeline/phase2-core.ts).
  */
 export function classifyEmail(
-  from: string,
-  { domains, addresses }: NewsletterConfig,
-  bulk = false,
+  from: string, config: NewsletterConfig, bulk: boolean, mailbox: MailboxKind,
 ): { sourceType: "newsletter" | "personal_email"; sourceName: string | null } {
-
-  const senderEmail = senderAddress(from);
-  const senderDomain = senderEmail.split("@")[1] ?? "";
-  const senderName = (from.match(/^([^<]+)</) ?? [])[1]?.trim() ?? "";
-
-  // Exact address wins over a domain match.
-  if (addresses[senderEmail]) {
-    return { sourceType: "newsletter", sourceName: addresses[senderEmail] };
-  }
-
-  // Specific publication domains win over a generic parent such as substack.com.
-  for (const [domain, name] of Object.entries(domains).sort((a, b) => b[0].length - a[0].length)) {
-    if (senderDomain === domain || senderDomain.endsWith("." + domain)) {
-      return { sourceType: "newsletter", sourceName: name || senderName || null };
-    }
-  }
-
-  if (bulk) {
-    const displayName = senderName.replace(/^["']+|["']+$/g, "").trim();
-    return { sourceType: "newsletter", sourceName: displayName || senderDomain || null };
-  }
-
-  return { sourceType: "personal_email", sourceName: senderEmail };
+  const ruled = hasSenderRule(from, config);
+  const newsletter = mailbox === "news" ? ruled || bulk : ruled && bulk;
+  return newsletter
+    ? { sourceType: "newsletter", sourceName: newsletterName(from, config) }
+    : { sourceType: "personal_email", sourceName: senderAddress(from) };
 }

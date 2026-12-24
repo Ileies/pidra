@@ -1,6 +1,7 @@
 // Protects the shared extraction core (phase2-core.ts): note selection, the failure cutoff and the
 // concurrency cap. Nothing here touches a database; the scoped store is covered in tests-db.
 import { expect, test } from "bun:test";
+import type { MailboxKind } from "../src/config/mailbox-kinds";
 import type { Note } from "../src/notes/store";
 import type { ExtractionInputs, ExtractionItem, ExtractionModel, ExtractionValues } from "../src/pipeline/phase2-core";
 
@@ -27,7 +28,10 @@ function note(id: string, content: string, appliesTo: Note["appliesTo"] = null):
 }
 
 const coreDefaults: Omit<ExtractionInputs, "items"> = {
-  accountInstructions: new Map([["fixtures","Only fixture instructions"], ["unrelated","Do not include me"]]),
+  mailboxes: new Map([["fixtures",{ kind:"personal",customInstructions:"Only fixture instructions" }],
+    ["unrelated",{ kind:"personal",customInstructions:"Do not include me" }]]),
+  newsletterConfig: { addresses:{ "ruled@example.test":"Ruled Letter" }, domains:{} },
+  rssSourceNames: new Set(["Feed Letter"]),
   disabledSources: new Set(["Disabled Letter"]),
   prompts: { extraction:"Extract newsletter", personalClassification:"Classify mail" },
   knownContacts: [], noteRows:[],
@@ -117,4 +121,78 @@ test("shared core runs at most four extractions at once and records repeated not
   expect(await run).toEqual({ items:6, failed:0, concurrency:4 });
   expect(seen).toHaveLength(6);
   expect(loads).toEqual([["always"]]);
+});
+
+// A classifier verdict is an opinion that changes between runs, so these pin what it may and may not do on its own.
+const claim = { headline:"A development", topic_tags:[], key_claim:"It happened", substance:"fact", entities:[], relevance_score:4 };
+const publication = { type:"automated", email_category:"general_news", is_publication:true, urgency:"low", action_required:null,
+  unknown_context:true, question_for_user:"Who is this?" };
+
+async function read(
+  verdict: Record<string, unknown>, opts: { kind?: MailboxKind; from?: string; items?: unknown[]; sourceType?: string } = {},
+) {
+  const systems: string[] = [];
+  const saved: { values: ExtractionValues[]; news?: string }[] = [];
+  const mail = { ...raw("mail", opts.sourceType ?? "personal_email"), rawContent:`Subject: Issue 4\nFrom: ${opts.from ?? '"A Letter" <hello@letter.example.test>'}\n\nBody` };
+  await runExtractionCore(item.runDate, {
+    ...coreDefaults, items:[mail], mailboxes:new Map([["fixtures",{ kind:opts.kind ?? "personal",customInstructions:null }]]),
+  }, {
+    hasSuccessful: async () => false,
+    save: async (_item, values, succeeded, news) => { saved.push({ values, news }); return succeeded; },
+    recordLoads: async () => {},
+  }, async <T>(system: string) => {
+    systems.push(system);
+    return (system === "Extract newsletter" ? { items:opts.items ?? [claim], skip_reason:null } : { ...publication, ...verdict }) as T;
+  });
+  return { ...saved[0]!, json:saved[0]!.values[0]!.extractedJson as Record<string, unknown>, systems };
+}
+
+test("a publication is read as news in a personal, work or news mailbox, under its own name", async () => {
+  for (const kind of ["personal","work","news"] as const) {
+    const result = await read({}, { kind });
+    expect(result.news).toBe("A Letter");
+    expect(result.values).toEqual([expect.objectContaining({ relevanceScore:4, extractedJson:claim })]);
+  }
+  // Judged on its own, so the wrong category does not lose it.
+  expect((await read({ email_category:"automated" })).news).toBe("A Letter");
+});
+
+test("one wrong verdict cannot take a mail away: anything addressed to the reader stays mail", async () => {
+  for (const contradiction of [
+    { email_category:"personal_important" }, { urgency:"high" }, { action_required:"Reply by Friday" },
+    { type:"invitation" }, { type:"invoice" }, { type:"personal" }, { is_publication:false }, { is_publication:undefined },
+  ]) {
+    const result = await read(contradiction);
+    expect(result.news).toBeUndefined();
+    expect(result.json).toMatchObject({ mailbox:"personal", ...JSON.parse(JSON.stringify(contradiction)) });
+    expect(result.systems).toHaveLength(1);
+  }
+  expect((await read({}, { sourceType:"sms" })).news).toBeUndefined();
+});
+
+test("a mail in which the news reading finds no claim stays the mail it was", async () => {
+  for (const items of [[], [{ ...claim, substance:"teaser" }]]) {
+    const result = await read({}, { items });
+    expect(result.news).toBeUndefined();
+    expect(result.json).toMatchObject({ email_category:"general_news", mailbox:"personal" });
+  }
+});
+
+test("a sender rule outranks the classifier except on mail that needs the reader; muted and feed sources stay out", async () => {
+  const from = "Someone <ruled@example.test>";
+  expect((await read({ email_category:"spam", is_publication:false }, { from })).news).toBe("Ruled Letter");
+  expect((await read({ email_category:"spam", is_publication:false }, { from, kind:"spam" })).news).toBe("Ruled Letter");
+  expect((await read({ email_category:"personal_important" }, { from })).news).toBeUndefined();
+  expect((await read({}, { from:"Disabled Letter <x@example.test>" })).news).toBeUndefined();
+  expect((await read({}, { from:"Feed Letter <x@example.test>" })).news).toBeUndefined();
+});
+
+test("a spam mailbox gives no news without a rule, asks nothing and is judged as one; work is judged as work", async () => {
+  const spam = await read({}, { kind:"spam" });
+  expect(spam.news).toBeUndefined();
+  expect(spam.json.mailbox).toBe("spam");
+  expect(spam.values[0]).toMatchObject({ unknownContext:false, questionForUser:null });
+  expect(spam.systems[0]).toContain("throwaway address");
+  expect((await read({ is_publication:false }, { kind:"work" })).systems[0]).toContain("work account");
+  expect((await read({ is_publication:false })).systems[0]).toBe("Classify mail");
 });

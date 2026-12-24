@@ -88,7 +88,28 @@ test("0016 leaves every existing mailbox a password mailbox and makes the creden
     const [{ attnotnull }] = await db`SELECT attnotnull FROM pg_attribute WHERE attrelid = 'public.email_accounts'::regclass AND attname = 'password'`;
     expect(attnotnull).toBe(false);
     const constraints = await db`SELECT conname FROM pg_constraint WHERE conrelid = 'public.email_accounts'::regclass AND contype = 'c' ORDER BY conname`;
-    expect(constraints.map((c: { conname: string }) => c.conname)).toEqual(["email_accounts_auth_kind_ck", "email_accounts_credential_ck", "email_accounts_oauth_error_ck"]);
+    expect(constraints.map((c: { conname: string }) => c.conname)).toEqual(["email_accounts_auth_kind_ck", "email_accounts_credential_ck", "email_accounts_kind_ck", "email_accounts_oauth_error_ck"]);
+  });
+});
+
+test("0017 turns the newsletter flag into a kind under forced RLS, and 0018 drops the flag", async () => {
+  await usingFixture(async (db) => {
+    await db`INSERT INTO email_accounts (label,host,account_user,password,is_news_account) VALUES
+      ('letters','imap.example.invalid','letters@example.invalid','x',true), ('inbox','imap.example.invalid','inbox@example.invalid','x',false)`;
+    await prepare(db);
+    const sessionRoles = await makeFixtureSessionRoles(db);
+    await runMigrations(db, schema, { ...approvedStage(17), sessionRoles });
+    const kinds = () => db`SELECT label, kind FROM email_accounts ORDER BY label`.then((rows: any[]) => rows.map((r) => [r.label, r.kind]));
+    expect(await kinds()).toEqual([["inbox", "personal"], ["letters", "news"]]);
+    // The code deployed before still reads and writes the flag at this point.
+    await db`UPDATE email_accounts SET is_news_account = false`;
+    await expect(db`UPDATE email_accounts SET kind = 'other'`.execute()).rejects.toThrow("email_accounts_kind_ck");
+
+    await runMigrations(db, schema, { ...approvedStage(18), sessionRoles });
+    expect(await kinds()).toEqual([["inbox", "personal"], ["letters", "news"]]);
+    expect(await db`SELECT 1 FROM pg_attribute WHERE attrelid = 'public.email_accounts'::regclass AND attname = 'is_news_account'`).toHaveLength(0);
+    const [{ relforcerowsecurity }] = await db`SELECT relforcerowsecurity FROM pg_class WHERE oid = 'public.email_accounts'::regclass`;
+    expect(relforcerowsecurity).toBe(true);
   });
 });
 

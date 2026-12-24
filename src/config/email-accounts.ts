@@ -4,6 +4,7 @@ import type { TenantId } from "../db/tenant-id";
 import { emailAccounts } from "../db/schema";
 import { isMailOAuthProvider, type MailOAuthProvider } from "../ingest/mail-oauth";
 import { decryptSecret } from "./crypto";
+import type { MailboxKind } from "./mailbox-kinds";
 
 /** What an OAuth mailbox signs in with: the decrypted refresh token, plus the row it is written back to when the provider rotates or revokes it. */
 export interface EmailAccountOAuth {
@@ -22,7 +23,7 @@ export interface EmailAccount {
   /** Empty for an OAuth mailbox: `openImap` signs in with `oauth` instead. */
   password: string;
   folder: string;
-  isNewsAccount: boolean;
+  kind: MailboxKind;
   customInstructions: string | null;
   ignore?: string[];
   oauth?: EmailAccountOAuth;
@@ -34,7 +35,7 @@ function toAccount(row: typeof emailAccounts.$inferSelect, user: TenantId, secre
     host: row.host,
     user: row.user,
     folder: row.folder,
-    isNewsAccount: row.isNewsAccount,
+    kind: row.kind,
     customInstructions: row.customInstructions,
     ignore: row.ignore ?? undefined,
   };

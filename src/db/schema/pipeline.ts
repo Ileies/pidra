@@ -1,5 +1,6 @@
 import { boolean, check, doublePrecision, foreignKey, index, integer, pgTable, primaryKey, real, text, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import type { MailboxKind } from "../../config/mailbox-kinds";
 import type { GateDetail } from "../../pipeline/gate";
 import type { ReportJson } from "../../pipeline/report-json";
 import type { ActionPreview } from "../../actions/propose";
@@ -39,6 +40,8 @@ export interface ExtractedJson {
   context_conflict?: boolean;
   calendar_event_suggested?: boolean;
   todo_suggested?: boolean;
+  /** Kind of the mailbox a personal mail arrived in, set by Phase 2, never by the model. */
+  mailbox?: MailboxKind;
 }
 
 export const extractions = pgTable("extractions", {

@@ -5,6 +5,7 @@ import {
   listEmailAccounts,
   createEmailAccount,
   EmailAccountError,
+  readMailboxKind,
   type EmailAccountInput,
 } from "#lib/server/emailAccounts.js";
 import { loadMailboxActivity } from "#lib/server/mailboxActivity.js";
@@ -27,7 +28,7 @@ function readInput(data: FormData): EmailAccountInput {
     user: String(data.get("user") ?? ""),
     password: String(data.get("password") ?? ""),
     folder: String(data.get("folder") ?? ""),
-    isNewsAccount: data.get("isNewsAccount") === "on",
+    kind: readMailboxKind(data.get("kind")),
     customInstructions: String(data.get("customInstructions") ?? ""),
     ignore: String(data.get("ignore") ?? "").split(","),
   };

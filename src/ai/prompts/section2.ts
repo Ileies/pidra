@@ -6,7 +6,9 @@ export const SECTION2_SYSTEM_PROMPT = `${BRIEFING_STYLE}
 You are writing Section 2 of today's morning briefing: the personal action center.
 
 Input you will receive:
-- personal_items: classified personal emails and SMS
+- personal_items: classified personal emails and SMS. "mailbox" is the kind of account an email
+  arrived in. "spam" is a throwaway address where phishing is common: say that it came there, and
+  rate it Critical only when the user's own calendar, to-dos, notes or profile bear it out
 - question_answers: the user's own answers to questions the system asked about items it lacked
   context for (who a sender is, what a mail refers to), each with the senders it concerns.
   Authoritative about those senders and matters, but background like notes_personal: an answer

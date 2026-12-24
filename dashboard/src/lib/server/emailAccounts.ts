@@ -11,6 +11,7 @@
 
 import { userQuery } from "#lib/server/postgres.js";
 import type { TenantId } from "$pipeline/db/tenant-id";
+import { DEFAULT_MAILBOX_KIND, isMailboxKind, type MailboxKind } from "$pipeline/config/mailbox-kinds";
 import type { MailOAuthProvider } from "$pipeline/ingest/mail-oauth";
 import { encryptSecret } from "./crypto";
 
@@ -38,7 +39,7 @@ export interface EmailAccountRow {
   oauthError: string | null;
   oauthErrorAt: string | null;
   folder: string;
-  isNewsAccount: boolean;
+  kind: MailboxKind;
   customInstructions: string | null;
   ignore: string[] | null;
   createdAt: string | null;
@@ -52,7 +53,7 @@ export interface EmailAccountInput {
   /** Blank on update keeps the existing password; required on create. Ignored for an OAuth mailbox. */
   password: string;
   folder: string;
-  isNewsAccount: boolean;
+  kind: MailboxKind;
   customInstructions: string | null;
   ignore: string[];
 }
@@ -61,6 +62,12 @@ export interface EmailAccountInput {
 export interface OAuthAccountInput extends Omit<EmailAccountInput, "password"> {
   provider: MailOAuthProvider;
   refreshToken: string;
+}
+
+/** The form's mailbox kind; the select offers nothing else, so an unknown one is a crafted request. */
+export function readMailboxKind(value: FormDataEntryValue | null): MailboxKind {
+  if (!isMailboxKind(value)) throw new EmailAccountError("Choose what this account is used for.");
+  return value;
 }
 
 /** Cleans the fields that are there and leaves the others out; a label, host or user that is there but blank is an error. */
@@ -75,7 +82,7 @@ function clean(patch: Partial<EmailAccountInput>): Partial<Omit<EmailAccountInpu
     host: required(patch.host, "host"),
     user: required(patch.user, "user"),
     folder: patch.folder === undefined ? undefined : patch.folder.trim() || "INBOX",
-    isNewsAccount: patch.isNewsAccount,
+    kind: patch.kind,
     customInstructions: patch.customInstructions === undefined ? undefined : (patch.customInstructions ?? "").trim() || null,
     ignore: patch.ignore?.map((a) => a.trim()).filter(Boolean),
   };
@@ -89,7 +96,7 @@ function normalise(input: Partial<EmailAccountInput>): Omit<EmailAccountInput, "
     host: n.host!,
     user: n.user!,
     folder: n.folder ?? "INBOX",
-    isNewsAccount: !!n.isNewsAccount,
+    kind: n.kind ?? DEFAULT_MAILBOX_KIND,
     customInstructions: n.customInstructions ?? null,
     ignore: n.ignore ?? [],
   };
@@ -99,7 +106,7 @@ function selectAccounts(user: TenantId, id?: string): Promise<EmailAccountRow[]>
   return userQuery(user)<EmailAccountRow>`
     SELECT id, label, host, account_user AS "user", folder,
            auth_kind AS "authKind", oauth_error AS "oauthError", oauth_error_at AS "oauthErrorAt",
-           is_news_account AS "isNewsAccount", custom_instructions AS "customInstructions",
+           kind, custom_instructions AS "customInstructions",
            ignore, created_at AS "createdAt", updated_at AS "updatedAt"
     FROM public.email_accounts
     WHERE user_id = ${user} AND (${id ?? null}::uuid IS NULL OR id = ${id ?? null}::uuid)
@@ -122,10 +129,10 @@ export async function createEmailAccount(user: TenantId, input: EmailAccountInpu
 
   const [row] = await userQuery(user)<{ id: string }>`
     INSERT INTO public.email_accounts
-      (user_id, label, host, account_user, password, folder, is_news_account, custom_instructions,
+      (user_id, label, host, account_user, password, folder, kind, custom_instructions,
        ignore)
     VALUES
-      (${user}, ${n.label}, ${n.host}, ${n.user}, ${encryptSecret(password)}, ${n.folder}, ${n.isNewsAccount},
+      (${user}, ${n.label}, ${n.host}, ${n.user}, ${encryptSecret(password)}, ${n.folder}, ${n.kind},
        ${n.customInstructions}, ${n.ignore}::jsonb)
     RETURNING id`.catch(duplicateMailbox);
   return { id: row.id };
@@ -138,11 +145,11 @@ export async function createOAuthEmailAccount(user: TenantId, input: OAuthAccoun
 
   const [row] = await userQuery(user)<{ id: string }>`
     INSERT INTO public.email_accounts
-      (user_id, label, host, account_user, password, auth_kind, oauth_refresh_token, folder, is_news_account,
+      (user_id, label, host, account_user, password, auth_kind, oauth_refresh_token, folder, kind,
        custom_instructions, ignore)
     VALUES
       (${user}, ${n.label}, ${n.host}, ${n.user}, NULL, ${input.provider}, ${encryptSecret(input.refreshToken)}, ${n.folder},
-       ${n.isNewsAccount}, ${n.customInstructions}, ${n.ignore}::jsonb)
+       ${n.kind}, ${n.customInstructions}, ${n.ignore}::jsonb)
     RETURNING id`.catch(duplicateMailbox);
   return { id: row.id };
 }
@@ -179,7 +186,7 @@ export async function updateEmailAccount(user: TenantId, id: string, patch: Part
       host = CASE WHEN auth_kind = 'password' THEN coalesce(${n.host ?? null}::text, host) ELSE host END,
       account_user = CASE WHEN auth_kind = 'password' THEN coalesce(${n.user ?? null}::text, account_user) ELSE account_user END,
       folder = coalesce(${n.folder ?? null}::text, folder),
-      is_news_account = coalesce(${n.isNewsAccount ?? null}::boolean, is_news_account),
+      kind = coalesce(${n.kind ?? null}::text, kind),
       custom_instructions = CASE WHEN ${n.customInstructions !== undefined}::boolean THEN ${n.customInstructions ?? null}::text ELSE custom_instructions END,
       ignore = coalesce(${n.ignore ?? null}::jsonb, ignore),
       updated_at = now(),

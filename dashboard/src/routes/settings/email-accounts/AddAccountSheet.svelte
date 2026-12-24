@@ -11,8 +11,9 @@
   import Badge from "#lib/components/Badge.svelte";
   import Field from "#lib/components/Field.svelte";
   import Sheet from "#lib/components/Sheet.svelte";
-  import { PROVIDER_NAMES } from "#lib/mailbox.js";
+  import { MAILBOX_KIND_INFO, PROVIDER_NAMES } from "#lib/mailbox.js";
   import { parseMailAddress } from "#lib/mailAddress.js";
+  import { DEFAULT_MAILBOX_KIND, MAILBOX_KINDS, type MailboxKind } from "$pipeline/config/mailbox-kinds";
   import type { MailProviderMatch } from "#lib/server/mailProviders/index.js";
 
   let { onclose }: { onclose: () => void } = $props();
@@ -29,6 +30,7 @@
   let address = $state("");
   let provider = $state<MailProviderMatch | null>(null);
   let lookingUp = $state(false);
+  let kind = $state<MailboxKind>(DEFAULT_MAILBOX_KIND);
 
   function changeAddress() {
     formError = null;
@@ -55,17 +57,16 @@
   <div class="flex flex-col gap-6">
     <fieldset class="flex flex-col gap-3 border-0 p-0 m-0 min-w-0">
       <legend class="mb-3 p-0 text-xs font-semibold uppercase tracking-wide text-surface-400">Account</legend>
-      <Field name="label" label="Label" required value={preset.address} placeholder="Newsletter Inbox" autocomplete="off" />
+      <Field name="label" label="Label" required value={preset.address} placeholder="Private mail" autocomplete="off" />
       {#if !oauth}
         <Field name="host" label="IMAP host" mono required value={preset.host} placeholder="imap.example.com" hint={preset.host ? fromConfig : undefined} {...CODE} />
         <Field name="user" label="User" mono required value={preset.user} placeholder="you@example.com" hint={preset.user ? fromConfig : undefined} {...CODE} />
         <Field name="password" label="Password" mono type="password" autocomplete="new-password" required />
       {/if}
       <Field name="folder" label="Folder" mono value="INBOX" placeholder="INBOX" {...CODE} />
-      <label class="tap-check text-sm text-surface-200">
-        <input type="checkbox" name="isNewsAccount" class="h-5 w-5 shrink-0 accent-primary-500" />
-        <span>Newsletter account <span class={HINT}>(skips personal classification)</span></span>
-      </label>
+      <Field name="kind" label="Used for" as="select" bind:value={kind} hint={MAILBOX_KIND_INFO[kind].hint}>
+        {#each MAILBOX_KINDS as option (option)}<option value={option}>{MAILBOX_KIND_INFO[option].label}</option>{/each}
+      </Field>
     </fieldset>
 
     <fieldset class="flex flex-col gap-3 border-0 p-0 m-0 min-w-0">

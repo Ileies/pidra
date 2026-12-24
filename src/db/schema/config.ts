@@ -2,6 +2,7 @@ import { boolean, check, foreignKey, index, integer, pgTable, primaryKey, text, 
 import { sql } from "drizzle-orm";
 import { createdAt, dateStr, jsonb, pk, timestamptz, updatedAt } from "./columns";
 import { ownerId, scopedOwnerId } from "./tenancy";
+import type { MailboxKind } from "../../config/mailbox-kinds";
 
 /** Legacy overrides are owner-private. New accounts' neutral defaults do not come from these rows. */
 export const promptVersions = pgTable("prompt_versions", {
@@ -78,7 +79,7 @@ export const emailAccounts = pgTable("email_accounts", {
   oauthError: text("oauth_error"),
   oauthErrorAt: timestamptz("oauth_error_at"),
   folder: text("folder").notNull().default("INBOX"),
-  isNewsAccount: boolean("is_news_account").notNull().default(false),
+  kind: text("kind").$type<MailboxKind>().notNull().default("personal"),
   customInstructions: text("custom_instructions"),
   ignore: jsonb("ignore").$type<string[]>(),
   createdAt: createdAt(),
@@ -87,6 +88,7 @@ export const emailAccounts = pgTable("email_accounts", {
   index("email_accounts_user_id_idx").on(t.userId),
   unique("email_accounts_owner_id_uq").on(t.userId, t.id),
   unique("email_accounts_owner_key").on(t.userId, t.host, t.user),
+  check("email_accounts_kind_ck", sql`${t.kind} IN ('personal', 'work', 'news', 'spam')`),
   check("email_accounts_auth_kind_ck", sql`${t.authKind} IN ('password', 'google', 'microsoft')`),
   check("email_accounts_credential_ck", sql`(${t.authKind} = 'password' AND ${t.password} IS NOT NULL AND ${t.oauthRefreshToken} IS NULL)
     OR (${t.authKind} <> 'password' AND ${t.password} IS NULL AND ${t.oauthRefreshToken} IS NOT NULL)`),

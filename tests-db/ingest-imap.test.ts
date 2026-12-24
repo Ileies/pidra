@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import { BRIDGE_OWNER_ID, superuserSql, useTestDatabase } from "./fixtures/database";
+import type { EmailAccount } from "../src/config/email-accounts";
 import { requireTenantId } from "../src/db/tenant-id";
 
 const connection = {
@@ -64,7 +65,7 @@ const su = superuserSql(database);
 await su`insert into users (id, email) values (${other}, 'other@example.test')`;
 
 const DAY = "2026-10-06";
-const account = { label: "news", host: "imap.example.com", user: "news@example.com", password: "x", folder: "INBOX", isNewsAccount: true, customInstructions: null };
+const account: EmailAccount = { label: "news", host: "imap.example.com", user: "news@example.com", password: "x", folder: "INBOX", kind: "news", customInstructions: null };
 const config = { domains: { "weekly.example.org": "Weekly Review" }, addresses: { "editor@paper.example.com": "The Paper" } };
 
 let counter = 0;
@@ -84,7 +85,7 @@ function mail(o: { from?: string; subject?: string; id?: string | null; body?: s
   return lines.join("\r\n");
 }
 
-const ingest = (opts: { account?: Partial<typeof account> & { ignore?: string[] }; rss?: string[]; checked?: Set<string>; date?: string } = {}) =>
+const ingest = (opts: { account?: Partial<EmailAccount>; rss?: string[]; checked?: Set<string>; date?: string } = {}) =>
   ingestImapAccount(owner, { ...account, ...opts.account }, opts.date ?? DAY, config, new Set(opts.rss ?? []), opts.checked ?? new Set());
 const items = () => db.select().from(rawItems).orderBy(rawItems.messageId);
 const drops = () => db.select().from(ingestDrops).orderBy(ingestDrops.messageId);
@@ -99,7 +100,7 @@ beforeEach(async () => {
 describe("what is stored", () => {
   test("a personal mail keeps its subject and sender in the content and its account on the row", async () => {
     connection.mails = [mail({ id: "p1", from: "Alice <Alice@Example.com>", subject: "Lunch?", body: "Are you free on Friday?" })];
-    expect(await ingest({ account: { isNewsAccount: false, user: "private@example.com" } })).toBe(1);
+    expect(await ingest({ account: { kind: "personal", user: "private@example.com" } })).toBe(1);
 
     const [row] = await items();
     expect(row).toMatchObject({ runDate: DAY, sourceType: "personal_email", sourceName: "alice@example.com", accountId: "private@example.com", messageId: "<p1@mail.example.com>" });
@@ -119,15 +120,25 @@ describe("what is stored", () => {
     expect(byId).toEqual({ a: ["newsletter", "The Paper"], b: ["newsletter", "Weekly Review"], c: ["newsletter", "Brand New"], d: ["personal_email", "bob@example.com"] });
   });
 
-  test("a mail on a non-news account is personal even from a newsletter address", async () => {
-    connection.mails = [mail({ id: "a", from: "Ed <editor@paper.example.com>" })];
-    await ingest({ account: { isNewsAccount: false } });
-    expect((await items())[0]).toMatchObject({ sourceType: "personal_email", sourceName: "editor@paper.example.com" });
+  test("in every other mailbox it takes a rule and list headers; the rest is left to the classifier", async () => {
+    const list = { headers: ["List-Unsubscribe: <mailto:u@example.net>"] };
+    connection.mails = [
+      mail({ id: "a", from: "Ed <editor@paper.example.com>", ...list }),
+      mail({ id: "b", from: "Ed <editor@paper.example.com>" }),
+      mail({ id: "c", from: "Shop <invoice@shop.example.net>", ...list }),
+    ];
+    for (const kind of ["personal", "work", "spam"] as const) {
+      await database.sql`truncate raw_items, ingest_drops, source_quality cascade`;
+      await ingest({ account: { kind } });
+      expect((await items()).map((r) => [r.sourceType, r.sourceName])).toEqual([
+        ["newsletter", "The Paper"], ["personal_email", "editor@paper.example.com"], ["personal_email", "invoice@shop.example.net"],
+      ]);
+    }
   });
 
   test("html mail is reduced to its text", async () => {
     connection.mails = [mail({ id: "h", html: "<html><body><style>p{color:red}</style><p>First <b>point</b></p><img src='x.gif'><p>Second point</p></body></html>" })];
-    await ingest({ account: { isNewsAccount: false } });
+    await ingest({ account: { kind: "personal" } });
     const text = (await items())[0]!.rawContent!;
     expect(text).toContain("First point");
     expect(text).toContain("Second point");

@@ -3,6 +3,9 @@ import { and, asc, eq, exists, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { resolveTenantPrompt } from "../ai/tenant-prompt-store";
 import { contacts, emailAccounts, extractions, rawItems, sourceQuality } from "../db/schema";
+import { MAILBOX_KINDS } from "../config/mailbox-kinds";
+import { loadNewsletterConfig } from "../config/newsletter-sources";
+import { loadRssFeeds } from "../config/rss-feeds";
 import { requireTenantId, type TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
 import { recordLoads } from "../notes/loads";
@@ -28,12 +31,12 @@ export async function loadTenantExtractionInputs(
     throw new Error("Both extraction defaults must be explicitly supplied");
   }
 
-  const [items, disabled, accounts, extraction, personalClassification, knownContacts, noteRows] = await Promise.all([
+  const [items, disabled, accounts, extraction, personalClassification, knownContacts, noteRows, newsletterConfig, feeds] = await Promise.all([
     withPipelineUser(user, (tx) => tx.select().from(rawItems)
       .where(and(eq(rawItems.userId, user), eq(rawItems.runDate, day)))),
     withPipelineUser(user, (tx) => tx.select({ sourceName: sourceQuality.sourceName }).from(sourceQuality)
       .where(and(eq(sourceQuality.userId, user), eq(sourceQuality.isActive, false)))),
-    withPipelineUser(user, (tx) => tx.select({ login: emailAccounts.user, instructions: emailAccounts.customInstructions })
+    withPipelineUser(user, (tx) => tx.select({ login: emailAccounts.user, kind: emailAccounts.kind, customInstructions: emailAccounts.customInstructions })
       .from(emailAccounts).where(eq(emailAccounts.userId, user))
       .orderBy(asc(emailAccounts.createdAt))),
     resolveTenantPrompt(user, "extraction", neutralPrompts.extraction),
@@ -42,12 +45,16 @@ export async function loadTenantExtractionInputs(
       identifier: contacts.identifier, name: contacts.name, relationship: contacts.relationship, contextNotes: contacts.contextNotes,
     }).from(contacts).where(and(eq(contacts.userId, user), isNull(contacts.removedAt)))),
     selectStepNotes(user, "classify", day),
+    loadNewsletterConfig(user),
+    loadRssFeeds(user),
   ]);
 
   return {
     items,
     disabledSources: new Set(disabled.map((row) => row.sourceName)),
-    accountInstructions: new Map(accounts.map((row) => [row.login, row.instructions])),
+    mailboxes: new Map(accounts.map(({ login, ...mailbox }) => [login, mailbox])),
+    newsletterConfig,
+    rssSourceNames: new Set(feeds.map((feed) => feed.sourceName)),
     prompts: { extraction: extraction.text, personalClassification: personalClassification.text },
     knownContacts,
     noteRows,
@@ -64,10 +71,11 @@ const skipped = z.strictObject({ skip_reason: text.nullable() });
 const classification = z.strictObject({
   type: text,
   email_category: z.enum(["personal_important", "general_news", "automated", "spam"]).optional(),
-  urgency: text.optional(), deadline: text.nullable().optional(), action_required: text.nullable().optional(),
+  is_publication: z.boolean().optional(), urgency: text.optional(), deadline: text.nullable().optional(), action_required: text.nullable().optional(),
   unknown_context: z.boolean().optional(), question_for_user: text.nullable().optional(), sender_known: z.boolean().optional(),
   context_conflict: z.boolean().optional(), context_conflict_detail: text.nullable().optional(),
   calendar_event_suggested: z.boolean().optional(), todo_suggested: z.boolean().optional(),
+  mailbox: z.enum(MAILBOX_KINDS).optional(),
 });
 const relevance = z.number().min(0).max(5).nullable();
 const writeData = z.strictObject({
@@ -153,10 +161,10 @@ export function tenantExtractionPersistence(account: TenantId, runDate: string):
       });
     },
 
-    async save(item, values, succeeded) {
+    async save(item, values, succeeded, newsletterSource) {
       assertOwnedItem(user, day, item);
       // Parsing model data is independent of the write transaction.
-      const pending = valuesFor(user, day, item.id, item.sourceType, values, succeeded);
+      const pending = valuesFor(user, day, item.id, newsletterSource ? "newsletter" : item.sourceType, values, succeeded);
       return withPipelineUser(user, async (tx) => {
         const [locked] = await tx.select({
           id: rawItems.id, runDate: rawItems.runDate, sourceType: rawItems.sourceType, sourceName: rawItems.sourceName,
@@ -176,6 +184,10 @@ export function tenantExtractionPersistence(account: TenantId, runDate: string):
           await tx.delete(extractions).where(and(scope, eq(extractions.runDate, locked.runDate), eq(extractions.aiFailed, true)));
         }
         await tx.insert(extractions).values(pending.rows);
+        // With the claims, so the item can never be a newsletter with a mail's classification or the other way round.
+        if (newsletterSource && pending.succeeded) {
+          await tx.update(rawItems).set({ sourceType: "newsletter", sourceName: newsletterSource }).where(ownsItem(locked.id));
+        }
         return pending.succeeded;
       });
     },

@@ -107,7 +107,7 @@ browserTest("real beta invitation, source-free first briefing, and passkey recov
     const migrations=await readMigrations(), sessionRoles=await makeFixtureSessionRoles(db.sql);
     await runMigrations(db.sql,migrations,{through:1});
     await db.sql`INSERT INTO public.users (id,email,email_verified_at,role) VALUES (${a},${owner.email},now(),'admin')`;
-    await runMigrations(db.sql,migrations,{through:13,owner,enforce:true,sessionRoles});
+    await runMigrations(db.sql,migrations,{through:18,owner,enforce:true,sessionRoles});
     await db.sql`INSERT INTO public.users (id,email,email_verified_at) VALUES (${b},'invited-b@example.test',now())`;
     const pinA="263740", pinB="537219";
     await db.sql`INSERT INTO public.auth_pin (user_id,pin_hash) VALUES
@@ -130,10 +130,10 @@ browserTest("real beta invitation, source-free first briefing, and passkey recov
       jobs:["SELECT","INSERT","UPDATE"],pipeline_runs:["SELECT","INSERT","UPDATE"],pipeline_run_steps:["SELECT","INSERT","UPDATE"],
       daily_reports:["SELECT","INSERT","UPDATE"],raw_items:["SELECT"],extractions:["SELECT","INSERT","UPDATE","DELETE"],
       notes:["SELECT"],note_loads:["INSERT"],contacts:["SELECT"],source_quality:["SELECT"],prompt_versions:["SELECT"],
-      newsletter_sender_rules:["SELECT"],
+      newsletter_sender_rules:["SELECT"],rss_feeds:["SELECT"],
     });
     await db.sql.unsafe(`GRANT SELECT (id,status,email_verified_at,deleted_at) ON public.users TO ${scheduler.role}`);
-    await db.sql.unsafe(`GRANT SELECT (user_id,account_user,custom_instructions,created_at) ON public.email_accounts TO ${scheduler.role}`);
+    await db.sql.unsafe(`GRANT SELECT (user_id,account_user,kind,custom_instructions,created_at) ON public.email_accounts TO ${scheduler.role}`);
     const expires = () => new Date(Date.now()+180_000);
     const inviteA = await issueLocalBetaAccess(a,"invite",expires());
     const inviteB = await issueLocalBetaAccess(b,"invite",expires());

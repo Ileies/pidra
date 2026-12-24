@@ -40,11 +40,11 @@ export async function preparePrivateBriefingJobs(database: {sql:SQL;url:string},
     pipeline_runs:["SELECT","INSERT","UPDATE"],pipeline_run_steps:["SELECT","INSERT","UPDATE"],
     daily_reports:["SELECT","INSERT","UPDATE"],raw_items:["SELECT","INSERT"],extractions:["SELECT","INSERT","UPDATE","DELETE"],
     notes:["SELECT"],note_loads:["INSERT"],contacts:["SELECT"],source_quality:["SELECT"],prompt_versions:["SELECT"],
-    jobs:["SELECT","INSERT","UPDATE"],newsletter_sender_rules:["SELECT"],ingest_drops:["SELECT","INSERT","DELETE"],
+    jobs:["SELECT","INSERT","UPDATE"],newsletter_sender_rules:["SELECT"],rss_feeds:["SELECT"],ingest_drops:["SELECT","INSERT","DELETE"],
     imap_mailbox_checkpoints:["SELECT","INSERT","UPDATE"],
   });
-  await sql.unsafe(`GRANT UPDATE (run_date,raw_content,received_at) ON TABLE public.raw_items TO ${role.role}`);
-  await sql.unsafe(`GRANT SELECT (id,user_id,account_user,is_news_account,"ignore",custom_instructions,created_at) ON TABLE public.email_accounts TO ${role.role}`);
+  await sql.unsafe(`GRANT UPDATE (run_date,source_type,source_name,raw_content,received_at) ON TABLE public.raw_items TO ${role.role}`);
+  await sql.unsafe(`GRANT SELECT (id,user_id,account_user,kind,"ignore",custom_instructions,created_at) ON TABLE public.email_accounts TO ${role.role}`);
   await sql.unsafe(`GRANT SELECT (id,status,email_verified_at,deleted_at) ON TABLE public.users TO ${role.role}`);
   const allowedSameDay = (user: string) => sql`
     SELECT e.id,r.source_type
@@ -57,10 +57,10 @@ export async function preparePrivateBriefingJobs(database: {sql:SQL;url:string},
   const mailboxes = new Map<string, NonNullable<FixturePrivateBriefingOptions["fixtureMail"]>["mailboxes"]>();
   const successfulMailboxes: {user_id:string;mailbox_id:string;advanced:true}[] = [];
 
-  async function mailbox(user: string, login: string, news: boolean, readSince: (since: Date) => Promise<readonly Buffer[]>) {
+  async function mailbox(user: string, login: string, kind: "personal" | "news", readSince: (since: Date) => Promise<readonly Buffer[]>) {
     const id = crypto.randomUUID();
-    await sql`INSERT INTO email_accounts (id,user_id,label,host,account_user,password,is_news_account,"ignore") VALUES
-      (${id},${user},${login},'imap.mail-fixture.test',${login},'synthetic-not-a-credential',${news},'[]'::jsonb)`;
+    await sql`INSERT INTO email_accounts (id,user_id,label,host,account_user,password,kind,"ignore") VALUES
+      (${id},${user},${login},'imap.mail-fixture.test',${login},'synthetic-not-a-credential',${kind},'[]'::jsonb)`;
     return { id,readSince };
   }
 
@@ -75,15 +75,15 @@ export async function preparePrivateBriefingJobs(database: {sql:SQL;url:string},
       expect(since.getTime()).toBeLessThan(sent.getTime());
       if (account === second) { mailReady.resolve(); await mailRelease.promise; }
     };
-    const news = await mailbox(id,"news@example.test",true,async (since) => {
+    const news = await mailbox(id,"news@example.test","news",async (since) => {
       await waitForRead(since);
       return [rawMessage(account,"letter",sent)];
     });
-    const personal = await mailbox(id,"reader@example.test",false,async (since) => {
+    const personal = await mailbox(id,"reader@example.test","personal",async (since) => {
       await waitForRead(since);
       return [rawMessage(account,"mail",sent),rawMessage(account,"spam",sent)];
     });
-    const failures = account === first ? [await mailbox(id, unavailable, false, async () => { throw new Error(failureDetail); })] : [];
+    const failures = account === first ? [await mailbox(id, unavailable, "personal", async () => { throw new Error(failureDetail); })] : [];
     mailboxes.set(id, [news,personal,...failures]);
     successfulMailboxes.push(...[news,personal].map((box) => ({user_id:id,mailbox_id:box.id,advanced:true as const})));
   }

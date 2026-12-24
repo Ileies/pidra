@@ -17,6 +17,7 @@ export type GateReason =
   | "spam"
   | "general_news"
   | "automated_low_urgency"
+  | "low_priority_mailbox"
   | "unverified_source"
   | "outside_window"
   | "duplicate"

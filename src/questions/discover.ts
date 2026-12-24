@@ -148,7 +148,8 @@ async function recentMail(user: TenantId) {
     .leftJoin(extractions, and(eq(extractions.userId, user), eq(extractions.rawItemId, rawItems.id)))
     .where(and(eq(rawItems.userId, user), inArray(rawItems.sourceType, MAIL_TYPES), gte(rawItems.runDate, daysAgo(MAIL_DAYS))))
     .orderBy(rawItems.runDate));
-  return rows.map((r) => {
+  // What reaches a throwaway address says nothing about the reader.
+  return rows.filter((r) => r.extracted?.mailbox !== "spam").map((r) => {
     const text = r.raw ?? "";
     const json = (r.extracted ?? {}) as Record<string, unknown>;
     const cut = text.indexOf("\n\n");

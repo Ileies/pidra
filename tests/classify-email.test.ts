@@ -25,29 +25,39 @@ describe("isBulkMail", () => {
 
 describe("classifyEmail", () => {
   test("an unmatched sender without list headers stays personal", () => {
-    expect(classifyEmail("Alex <alex@example.com>", config)).toEqual({
+    expect(classifyEmail("Alex <alex@example.com>", config, false, "news")).toEqual({
       sourceType: "personal_email",
       sourceName: "alex@example.com",
     });
   });
 
   test("an unmatched sender with list headers becomes a newsletter named after the display name", () => {
-    expect(classifyEmail('"Example Letter" <hello@mail.example.com>', config, true)).toEqual({
+    expect(classifyEmail('"Example Letter" <hello@mail.example.com>', config, true, "news")).toEqual({
       sourceType: "newsletter",
       sourceName: "Example Letter",
     });
   });
 
   test("without a display name the sender domain names the newsletter", () => {
-    expect(classifyEmail("hello@mail.example.com", config, true)).toEqual({
+    expect(classifyEmail("hello@mail.example.com", config, true, "news")).toEqual({
       sourceType: "newsletter",
       sourceName: "mail.example.com",
     });
   });
 
   test("an explicit rule wins over the bulk fallback", () => {
-    expect(classifyEmail("Someone <digest@example.org>", config, true).sourceName).toBe("Example Digest");
-    expect(classifyEmail("Other <news@known-letter.com>", config, true).sourceName).toBe("Known Letter");
+    expect(classifyEmail("Someone <digest@example.org>", config, true, "news").sourceName).toBe("Example Digest");
+    expect(classifyEmail("Other <news@known-letter.com>", config, true, "news").sourceName).toBe("Known Letter");
+  });
+});
+
+describe("classifyEmail outside a news mailbox", () => {
+  test("neither a rule nor list headers alone make a newsletter, both together do, whatever the mailbox is for", () => {
+    for (const kind of ["personal", "work", "spam"] as const) {
+      expect(classifyEmail("Digest <digest@example.org>", config, true, kind)).toEqual({ sourceType: "newsletter", sourceName: "Example Digest" });
+      expect(classifyEmail("Digest <digest@example.org>", config, false, kind)).toEqual({ sourceType: "personal_email", sourceName: "digest@example.org" });
+      expect(classifyEmail("Shop <invoice@shop.example.com>", config, true, kind).sourceType).toBe("personal_email");
+    }
   });
 });
 

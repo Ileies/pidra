@@ -13,8 +13,8 @@ const [accountA, accountB, newAccount] = Array.from({ length: 3 }, () => require
 await sql`INSERT INTO users (id, email) VALUES
   (${accountA}, 'first@example.test'), (${accountB}, 'second@example.test'), (${newAccount}, 'new@example.test')`;
 const [mailA] = await sql<{ id: string }[]>`INSERT INTO email_accounts
-    (user_id, label, host, account_user, password, is_news_account)
-  VALUES (${accountA}, 'mine', 'imap.mine.example.test', 'mine@example.test', 'Synthetic A', true)
+    (user_id, label, host, account_user, password, kind)
+  VALUES (${accountA}, 'mine', 'imap.mine.example.test', 'mine@example.test', 'Synthetic A', 'news')
   RETURNING id`;
 await sql`INSERT INTO email_accounts (user_id, label, host, account_user, password) VALUES
   (${accountB}, 'foreign', 'imap.other.example.test', 'other@example.test', 'Synthetic B'),
@@ -66,7 +66,7 @@ test("injected email reader runs after commit and knows only the requested accou
   });
   expect(accounts).toHaveLength(1);
   expect(accounts[0]).toMatchObject({
-    password: "synthetic callback result", isNewsAccount: true, folder: "INBOX",
+    password: "synthetic callback result", kind: "news", folder: "INBOX",
   });
 });
 

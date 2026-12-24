@@ -2,11 +2,32 @@
  * What `/settings/email-accounts` and its detail page say about a mailbox: the averaging periods, the activity shape
  * `#lib/server/mailboxActivity.ts` fills, and the one place that decides whether a mailbox is healthy.
  */
+import type { MailboxKind } from "$pipeline/config/mailbox-kinds";
 import type { Tone } from "#lib/components/Badge.svelte";
 import type { IngestFailureKind } from "#lib/pipeline.js";
 
 /** Same names as `MAIL_OAUTH` in `src/ingest/mail-oauth.ts`, which cannot be imported here (it needs `node:crypto`). */
 export const PROVIDER_NAMES = { google: "Google", microsoft: "Microsoft" } as const;
+
+/** What the reader picks per mailbox; `badge` is the short form beside its name (none for the ordinary case). */
+export const MAILBOX_KIND_INFO: Record<MailboxKind, { label: string; badge: string | null; hint: string }> = {
+  personal: {
+    label: "Personal account", badge: null,
+    hint: "Mail that needs you appears in the briefing. Newsletters are read as news.",
+  },
+  work: {
+    label: "Work account", badge: "Work",
+    hint: "Like a personal account, but judged as work: colleagues and clients count, cold sales and recruiting mail is spam.",
+  },
+  news: {
+    label: "Mostly newsletters", badge: "Newsletters",
+    hint: "Every mailing list is read as news straight away. Other mail is still checked for what needs you.",
+  },
+  spam: {
+    label: "Spam account", badge: "Spam",
+    hint: "For sign-ups you do not trust. Only urgent mail and newsletters you named under Newsletters appear, and PIDRA never asks about it.",
+  },
+};
 
 /** Spans the per-week average can be taken over, in whole weeks counted back from now. */
 export const PERIODS = [

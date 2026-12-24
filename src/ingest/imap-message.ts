@@ -1,6 +1,7 @@
 // Reused by both the original IMAP adapter and the disposable private-ingest fixture. No
 // database, sockets, installed account settings, clock, logging or provider imports.
 import { simpleParser, type ParsedMail } from "mailparser";
+import type { MailboxKind } from "../config/mailbox-kinds";
 import type { NewsletterConfig } from "../config/newsletter-sources";
 import { cleanEmailContent } from "./html";
 import { classifyEmail, isBulkMail, listHeaders, senderAddress } from "./sources";
@@ -10,7 +11,7 @@ export type ParsedImapMessage = ParsedMail;
 export interface ImapMessagePolicy {
   /** Existing raw-mail account reference: the configured IMAP login, not a tenant identifier. */
   accountId: string;
-  isNewsAccount: boolean;
+  mailboxKind: MailboxKind;
   ignore?: readonly string[];
   newsletterConfig: NewsletterConfig;
   rssSourceNames: ReadonlySet<string>;
@@ -57,7 +58,7 @@ export function parseImapMessage(raw: Buffer): Promise<ParsedImapMessage> {
 export function prepareImapMessage(
   parsed: ParsedImapMessage, policy: ImapMessagePolicy, isDuplicate?: (messageId: string) => boolean,
 ): PreparedImapMessage {
-  const { accountId, ignore, isNewsAccount, newsletterConfig, rssSourceNames } = policy;
+  const { accountId, ignore, mailboxKind, newsletterConfig, rssSourceNames } = policy;
   const messageId = parsed.messageId ?? null;
   const from = parsed.from?.text ?? "";
   const subject = parsed.subject ?? "";
@@ -77,9 +78,8 @@ export function prepareImapMessage(
   if (ignore?.some((address) => address.toLowerCase() === senderEmail)) return drop("ignored_sender");
   if (messageId && isDuplicate?.(messageId)) return { kind: "duplicate" };
 
-  const { sourceType, sourceName } = isNewsAccount
-    ? classifyEmail(from, newsletterConfig, isBulkMail({ ...listHeaders(parsed.headers), precedence: parsed.headers.get("precedence") }))
-    : { sourceType: "personal_email" as const, sourceName: senderEmail };
+  const bulk = isBulkMail({ ...listHeaders(parsed.headers), precedence: parsed.headers.get("precedence") });
+  const { sourceType, sourceName } = classifyEmail(from, newsletterConfig, bulk, mailboxKind);
 
   if (sourceType === "newsletter" && sourceName && rssSourceNames.has(sourceName)) {
     return drop("covered_by_rss", sourceType, sourceName);

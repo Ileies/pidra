@@ -28,7 +28,7 @@ const zero = {stored:0,dropped:0,successful:0,failures:[]} as const;
 
 function loadOwnedMailboxes(user: TenantId, ids: string[]) {
   return withPipelineUser(user,(tx) => tx.select({
-    id:emailAccounts.id,login:emailAccounts.user,news:emailAccounts.isNewsAccount,ignore:emailAccounts.ignore,
+    id:emailAccounts.id,login:emailAccounts.user,kind:emailAccounts.kind,ignore:emailAccounts.ignore,
     lastSucceededAt:imapMailboxCheckpoints.lastSucceededAt,
   }).from(emailAccounts)
     .leftJoin(imapMailboxCheckpoints,and(eq(imapMailboxCheckpoints.userId,emailAccounts.userId),
@@ -98,7 +98,7 @@ async function ingestMailbox(
     const known = await existingMessageIds(user,parsed.flatMap((mail) => mail.messageId ? [mail.messageId] : []));
     const items: IdentifiedMail[] = [], drops: ImapMessageDrop[] = [];
     const policy = {
-      accountId:mailbox.login,isNewsAccount:mailbox.news,ignore:mailbox.ignore ?? undefined,newsletterConfig,
+      accountId:mailbox.login,mailboxKind:mailbox.kind,ignore:mailbox.ignore ?? undefined,newsletterConfig,
       // No RSS stage runs here: a configured but unfetched feed cannot stand in for a private mail.
       rssSourceNames:noRss,
     };

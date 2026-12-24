@@ -32,16 +32,16 @@ const oldId = "<old-message@example.invalid>";
 await runMigrations(sql, manifest);
 await sql`INSERT INTO users (id,email,email_verified_at,role) VALUES (${a},${owner.email},now(),'admin')`;
 await runMigrations(sql, manifest, {
-  through: 11, owner, enforce: true, sessionRoles: await makeFixtureSessionRoles(sql),
+  through: 18, owner, enforce: true, sessionRoles: await makeFixtureSessionRoles(sql),
 });
 await sql`INSERT INTO users (id,email) VALUES (${b},'other@example.invalid')`;
-await sql`INSERT INTO email_accounts(id,user_id,label,host,account_user,password,is_news_account,ignore)
-  VALUES (${mailboxA},${a},'synthetic A','imap.example.invalid',${login},'not-a-real-key',false,
+await sql`INSERT INTO email_accounts(id,user_id,label,host,account_user,password,kind,ignore)
+  VALUES (${mailboxA},${a},'synthetic A','imap.example.invalid',${login},'not-a-real-key','personal',
           ${JSON.stringify([alphaIgnore.toUpperCase()])}::text::jsonb),
-         (${mailboxB},${b},'synthetic B','imap.example.invalid',${login},'not-a-real-key',false,
+         (${mailboxB},${b},'synthetic B','imap.example.invalid',${login},'not-a-real-key','personal',
           ${JSON.stringify([betaIgnore])}::text::jsonb),
-         (${siblingMailbox},${a},'same login, separate mailbox','sibling.example.invalid',${login},'not-a-real-key',false,null),
-         (${rollbackMailbox},${a},'transaction fixture','rollback.example.invalid',${login},'not-a-real-key',false,
+         (${siblingMailbox},${a},'same login, separate mailbox','sibling.example.invalid',${login},'not-a-real-key','personal',null),
+         (${rollbackMailbox},${a},'transaction fixture','rollback.example.invalid',${login},'not-a-real-key','personal',
           ${JSON.stringify([alphaIgnore])}::text::jsonb)`;
 await sql`INSERT INTO raw_items(user_id,run_date,source_type,account_id,message_id,raw_content)
   VALUES (${a},${previous},'personal_email',${login},${oldId},'A archived original text')`;
@@ -49,7 +49,7 @@ const role = await createTenantAppRole(database, {
   newsletter_sender_rules: ["SELECT"], raw_items: ["SELECT", "INSERT"],
   ingest_drops: ["SELECT", "INSERT", "DELETE"], imap_mailbox_checkpoints: ["SELECT", "INSERT", "UPDATE"],
 });
-await sql.unsafe(`GRANT SELECT (id,user_id,account_user,is_news_account,ignore) ON TABLE public.email_accounts TO ${role.role}`);
+await sql.unsafe(`GRANT SELECT (id,user_id,account_user,kind,ignore) ON TABLE public.email_accounts TO ${role.role}`);
 const restricted = new SQL(role.url, { max: 1 });
 afterAll(async () => { await restricted.close(); });
 process.env.DATABASE_URL = role.url;

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { parseImapMessage, prepareImapMessage, type ImapMessagePolicy } from "../src/ingest/imap-message";
 
 const policy: ImapMessagePolicy = {
-  accountId: "fixture@example.invalid", isNewsAccount: true, ignore: ["Mute@EXAMPLE.INVALID"],
+  accountId: "fixture@example.invalid", mailboxKind: "news", ignore: ["Mute@EXAMPLE.INVALID"],
   newsletterConfig: {
     addresses: { "editor@weekly.example.invalid": "Editor Brief" },
     domains: { "weekly.example.invalid": "Example Weekly" },
@@ -36,7 +36,7 @@ test("emits only a mail projection, with real HTML cleanup, sender and own routi
       rawContent: 'Subject: Synthetic message\nFrom: "Editor" <Editor@WEEKLY.EXAMPLE.INVALID>\n\nExample & content',
     },
   });
-  expect(prepareImapMessage(parsed, { ...policy, isNewsAccount: false })).toMatchObject({
+  expect(prepareImapMessage(parsed, { ...policy, mailboxKind: "personal" })).toMatchObject({
     kind: "item", newsletterSourceToCheck: null,
     item: { sourceType: "personal_email", sourceName: "editor@weekly.example.invalid" },
   });

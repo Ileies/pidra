@@ -125,7 +125,7 @@ function summarise(
 }
 
 export interface MailboxSender {
-  /** The sender's address, or the newsletter's name on a newsletter account. */
+  /** The sender's address, or the newsletter's name once its mail was read as news. */
   name: string;
   received: number;
   used: number;

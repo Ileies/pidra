@@ -148,7 +148,8 @@ browserTest("real beta invitation, source-free first briefing, and passkey recov
         const first=await newBrowser(browser), second=await newBrowser(browser), replacement=await newBrowser(browser);
         const post=(path:string,body:object,origin=server.origin)=>fetch(server.origin+path,{method:"POST",
           headers:{"content-type":"application/json",origin},body:JSON.stringify(body)});
-        expect((await post(paths.open,{kind:"invite",code:inviteA},"http://outside.test")).status).toBe(503);
+        // The dashboard's cross-site guard answers before the fixture mode is even looked at.
+        expect((await post(paths.open,{kind:"invite",code:inviteA},"http://outside.test")).status).toBe(403);
         expect((await post("/api/auth/register/challenge",{})).status).toBe(404);
 
         await register(first.page,server.origin,"invite",inviteA);

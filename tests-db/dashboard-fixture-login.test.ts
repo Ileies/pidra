@@ -150,9 +150,10 @@ browserTest("two normal localhost passkey-and-PIN sign-ins mint scoped opaque se
       try {
         const post = (path: string, origin: string|undefined, body = {}) => fetch(server.origin+path,{method:"POST",
           headers:{"content-type":"application/json",...(origin?{origin}:{})},body:JSON.stringify(body)});
+        // The dashboard's cross-site guard answers before the fixture mode is even looked at.
         for (const path of [challengeRoute,keyRoute,pinRoute]) {
-          expect((await post(path,undefined)).status).toBe(503);
-          expect((await post(path,"http://outside.test")).status).toBe(503);
+          expect((await post(path,undefined)).status).toBe(403);
+          expect((await post(path,"http://outside.test")).status).toBe(403);
         }
         expect((await fetch(server.origin+"/setup",{redirect:"manual"})).status).toBe(404);
         for (const path of ["/api/auth/register/challenge","/api/auth/register/verify","/api/auth/pin/set","/api/auth/logout"]) {

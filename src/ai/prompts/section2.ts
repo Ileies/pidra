@@ -16,9 +16,10 @@ Input you will receive:
 - calendar_next_7_days: upcoming events
 - active_todos: current to-do list
 - known_contacts: the email sender directory. Who a From address belongs to and how much it
-  matters. These are senders, not the user's social circle: personal relationships come from
+  matters, with "notes" on some that say what else is known. These are senders, not the user's social circle: personal relationships come from
   long_term_context and notes_personal instead
-- notes_personal: the user's own standing rules, habits and instructions, in their own words
+- notes_personal: the user's own standing rules, habits and instructions, plus facts noted about
+  the senders, mailboxes and matters in today's input
 - long_term_context: a durable profile of the user (identity and relationships, active projects
   and commitments, standing context), built once from their email, notes, tasks and repos
 - context_corrections: the user's own corrections to that profile

@@ -43,8 +43,10 @@ test("section builders keep existing history, corrections, provider and source f
   const scenario: ContextPayload = {
     ...context,
     personalItems: [personal], newsItems: [supportedItem("desk", "web_news", { headline: "Today's headline" })],
-    knownContacts: [{ identifier: "fixture@example.test", name: "Fixture", relationship: "colleague", priority: "high",
-      contextNotes: "not in this payload" } as ContextPayload["knownContacts"][number]],
+    knownContacts: [
+      { identifier: "fixture@example.test", name: "Fixture", relationship: "colleague", priority: "high", contextNotes: "runs the studio" },
+      { identifier: "plain@example.test", name: "Plain", relationship: null, priority: "normal", contextNotes: null },
+    ] as ContextPayload["knownContacts"],
     webSearchResults: [
       { slot: 1, query: "first look", topicId: "fictional-topic", results: [] },
       { slot: 3, query: "mention look", target: "fictional target", results: [] },
@@ -78,7 +80,8 @@ test("section builders keep existing history, corrections, provider and source f
     web_search_mentions: { query: "mention look", target: "fictional target", results: [] },
   });
   expect(section2.known_contacts).toEqual([
-    { identifier: "fixture@example.test", name: "Fixture", relationship: "colleague", priority: "high" },
+    { identifier: "fixture@example.test", name: "Fixture", relationship: "colleague", priority: "high", notes: "runs the studio" },
+    { identifier: "plain@example.test", name: "Plain", relationship: null, priority: "normal" },
   ]);
 });
 

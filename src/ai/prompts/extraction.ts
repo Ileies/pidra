@@ -64,6 +64,11 @@ Rules:
   plausible-sounding signature
 - unknown_context = true only if sender_known is false AND the content suggests a real
   relationship worth remembering (not spam, not a one-off automated notice)
+- a recent note that says which organisation or group stands behind this mailbox, this domain or
+  these senders already places a new sender there: they are one of its people. unknown_context is
+  then false and question_for_user null, even though sender_known stays false. The exception is a
+  mail that cannot be handled without knowing who this one person is (they ask for money, for
+  access or for something private); then ask about that, not who they are in general
 - context_conflict = true only if sender_known is true AND this email states something about the
   sender that contradicts, or does not cleanly fit, what the known contacts entry's relationship
   or notes already say about them (a different role, employer, relationship, or situation) - never
@@ -74,7 +79,8 @@ Rules:
 - critical = response or action needed within 24h
 - invoice from a sender that is not sender_known always = unknown_context true
 - question_for_user is yours to word: what you would genuinely want to know about this sender, from
-  what this mail says, in your own words and not a stock sentence
+  what this mail says, in your own words and not a stock sentence. Address the reader as "you":
+  the mail was sent to them, so the person it greets or talks to is them, never a third person
 - if known contacts or recent notes already answer what question_for_user would ask, set
   question_for_user to null and unknown_context to false instead of asking again`;
 

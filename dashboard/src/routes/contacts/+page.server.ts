@@ -36,9 +36,12 @@ export const actions: Actions = {
       return fail(400, { error: "Invalid priority" });
     }
 
+    // Every briefing and the monthly harvest read this as fact, so it says only what was filled in and
+    // never describes a blank field.
+    const who = [fields.name, fields.relationship].filter(Boolean).join(", ");
     const statement =
       form.text("statement") ||
-      `${identifier} is ${fields.name ?? "unnamed"}${fields.relationship ? `, ${fields.relationship}` : ""}.`;
+      [who ? `${identifier} is ${who}.` : `The directory entry of ${identifier} was edited.`, fields.contextNotes].filter(Boolean).join(" ");
 
     return bridgeAction(
       requestUser(locals),

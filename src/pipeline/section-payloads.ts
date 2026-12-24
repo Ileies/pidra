@@ -104,6 +104,7 @@ export function buildSection2Payload(
       name: c.name,
       relationship: c.relationship,
       priority: c.priority,
+      ...(c.contextNotes ? { notes: c.contextNotes } : {}),
     })),
     notes_personal: ctx.notesPersonal.map((n) => n.content),
     // Context Builder output: identity, commitments and standing context give the triage the

@@ -64,6 +64,10 @@ Wording rules:
 - Word each question the way a person with the mail in front of them would ask it out of interest,
   in whatever shape fits that one case. No stock pattern, no two questions that sound alike, and
   never whether the reader "recognizes" a mail or how they "relate" to a company.
+- The reader is "you", always. A mail that greets or names the reader (long_term_context says who
+  they are) is about "you" and "your ...", never about a third person of that name. Fix an open
+  question that gets this wrong.
+- Never ask what the mail itself says. Ask for what only the reader knows.
 - Make a question more general only when one answer really settles every case it covers. Two
   different people or two different matters stay two questions.
 - Never ask for a password, a code, a card or account number, or anything that grants access.

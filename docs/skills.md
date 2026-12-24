@@ -15,7 +15,7 @@ No `critical` skill exists yet.
 
 ## Registry
 
-The skills themselves are the files in `skills/`, registered in `src/skills/loader.ts`; each declares its own risk level. Only `propose_prompt_version` is `high`. Every skill is on at least one assistant surface. `INTERACTIVE_SKILLS` in `src/ai/surfaces.ts` (`create_file`) are on every surface except `questions`, whose turns run unattended on untrusted mail text. `EVERYWHERE_SKILLS` (context, report and web reads, notes list and write, all calendar, to-do and question skills) is on all of them; a page adds its own skills on top. `update_calendar_event` is therefore available to the chat, which finds the event id with `list_calendar_events` first.
+The skills themselves are the files in `skills/`, registered in `src/skills/loader.ts`; each declares its own risk level. Only `propose_prompt_version` is `high`. Every skill is on at least one assistant surface. `INTERACTIVE_SKILLS` in `src/ai/surfaces.ts` (`create_file`) are on every surface except `questions`, whose turns run unattended on untrusted mail text. `EVERYWHERE_SKILLS` (context, report and web reads, notes list and write, all calendar, to-do and question skills) is on all of them; a page adds its own skills on top. `read_mail` (low risk: searches or reads the stored mail and SMS) is on the `questions` surface only, so outsiders' mail text never sits next to `create_file`. `update_calendar_event` is therefore available to the chat, which finds the event id with `list_calendar_events` first.
 
 ## Default state
 

@@ -124,7 +124,7 @@ Legend: P = add `user_id` NOT NULL, S = shared-capable (nullable `user_id`), G =
 | `entity_mentions` | P | Unique (entity_id, source_kind, source_ref) is fine once entity is per user, add user_id for RLS. |
 | `entity_appearances` | P | Unique (entity_id, report_date) fine, add user_id. |
 | `source_quality`, `source_daily_scores` | R | Global facts to `sources`. Per-reader trust, activity and daily scores to `user_sources` plus `source_daily_scores (user_id, source_name, run_date)`. The weekly scoring job becomes per user. |
-| `contacts` | P | Unique (user_id, identifier). Four writers key on identifier alone (`teach-contact.ts`, `context/corrections.ts`, `phase6/contacts.ts`, `db-writer.ts`). |
+| `contacts` | P | Unique (user_id, identifier). Three writers key on identifier alone (`context/corrections.ts`, `phase6/contacts.ts`, `db-writer.ts`). |
 | `context_builder_runs` | P | user_id. Latest completed run per user is that user's document. |
 | `context_builder_indexed_items` | P, R | Unique (user_id, source, item_id). Message-ids collide across users. |
 | `context_corrections` | P | user_id. |

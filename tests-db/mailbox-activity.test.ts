@@ -66,7 +66,8 @@ describe("mail volume", () => {
 
   test("a mailbox is averaged over the time it was connected, and not at all in its first week", async () => {
     for (const days of [1, 5, 9]) await mail({ received: ago(days), read: ago(days) });
-    const young = await activity({ createdAt: ago(14) });
+    // Just inside two weeks: exactly 14 days sits on a week boundary, where a millisecond decides.
+    const young = await activity({ createdAt: ago(13.999) });
     expect(young.periods["1y"].perWeek).toBeCloseTo(1.5, 3);
     expect(young.weeks).toEqual([...Array(10).fill(null), 1, 2]);
 

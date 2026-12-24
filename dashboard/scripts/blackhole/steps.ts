@@ -58,6 +58,10 @@ export const CONTROLS: Record<string, Control[]> = {
     {
       name: "search the offline copy",
       async run(page, deadline) {
+        // From another day, so the text below appears only once the navigation is done: SvelteKit resets
+        // the focus at its end, and keys typed across that moment never reach the search box.
+        await clickLink(page, `/${F.YESTERDAY}`);
+        await visible(page.getByText(F.TEXT.yesterday), deadline);
         await clickLink(page, `/${F.TODAY}`);
         await visible(page.getByText(F.TEXT.personal), deadline);
         await page.keyboard.press("/");

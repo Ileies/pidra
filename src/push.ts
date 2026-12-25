@@ -1,6 +1,7 @@
 import webpush from "web-push";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { pushSubscriptions, questions, reportActions } from "./db/schema";
+import { ownerUserId } from "./db/owner";
 import { withPipelineUser } from "./db/tenant";
 import type { TenantId } from "./db/tenant-id";
 
@@ -152,6 +153,18 @@ export async function sendNewQuestionsNotification(user: TenantId, date: string,
           : `The morning's mail raised ${count} things worth asking about.`,
       url: "/questions",
       date,
+    }),
+  );
+}
+
+/** To the owner, who pays for every account's briefing: one run cost more than `COST_ALARM_USD` (src/usage/report-cost.ts). `account` names whose. */
+export async function sendCostAlarm(date: string, usd: number, account: string): Promise<void> {
+  await deliver(
+    ownerUserId(),
+    JSON.stringify({
+      title: `PIDRA - a briefing cost $${usd.toFixed(2)}`,
+      body: `The run of ${date} for ${account}. It was finished and delivered as usual.`,
+      url: "/admin",
     }),
   );
 }

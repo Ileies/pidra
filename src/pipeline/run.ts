@@ -25,8 +25,8 @@ import { span, traceRun } from "../util/trace";
 import { recordRunCandidates } from "../evaluation/run-candidates";
 import type { ContextPayload } from "./phase3-context";
 import { shareLongTermContext, type LongTermContext } from "./long-term-context";
-import { withAccountBudget } from "../usage/account-budget";
 import { loadPackage } from "../usage/entitlements";
+import { watchRunCost } from "../usage/report-cost";
 
 const NO_ACTIONS: Awaited<ReturnType<typeof proposeQuickActions>> = { proposals: [], tokensIn: 0, tokensOut: 0, aiCalls: 0 };
 
@@ -71,17 +71,17 @@ function topStory(news: string): string | null {
   return match ? match[1].replace(/^(UPDATE|Unconfirmed):\s*/i, "").trim() : null;
 }
 
-/**
- * The daily briefing run of one account. `user` comes from the job entry, never from a request.
- * Another account than the owner runs under its package's daily allowance (`src/usage/account-budget.ts`): with
- * nothing left it throws `BudgetExceeded` before a run row exists, and a run that spends the rest
- * mid-way fails at the step that hit it.
- */
-export function runPipeline(user: TenantId, runDate?: string): Promise<string> {
-  return withAccountBudget(user, "run", () => runPipelineUnbudgeted(user, runDate));
+export interface RunOptions {
+  /** The caller starts a second run if this one fails, so its failure is not announced as "no briefing today". */
+  willRetry?: boolean;
 }
 
-async function runPipelineUnbudgeted(user: TenantId, runDate?: string): Promise<string> {
+/**
+ * The daily briefing run of one account. `user` comes from the job entry, never from a request.
+ * It runs under no allowance on purpose (`src/usage/account-budget.ts`): what it costs is bounded by the work
+ * (`mail-reading.ts`, the desks' search budget) and watched afterwards, never cut off.
+ */
+export async function runPipeline(user: TenantId, runDate?: string, { willRetry = false }: RunOptions = {}): Promise<string> {
   const date = runDate ?? utcDay();
   console.log(`\n=== PIDRA Pipeline - ${date} ===\n`);
 
@@ -97,10 +97,14 @@ async function runPipelineUnbudgeted(user: TenantId, runDate?: string): Promise<
 
   // The root span of `pipeline_run_steps`: every step below nests under it, which is what
   // `/runs/[id]` draws.
-  return traceRun(user, run.id, () => executePipeline(user, date, run, start));
+  try {
+    return await traceRun(user, run.id, () => executePipeline(user, date, run, start, willRetry));
+  } finally {
+    await watchRunCost(user, run.id, date);
+  }
 }
 
-async function executePipeline(user: TenantId, date: string, run: { id: string }, start: number): Promise<string> {
+async function executePipeline(user: TenantId, date: string, run: { id: string }, start: number, willRetry: boolean): Promise<string> {
   const markFailed = async (step: string, stepErrors: StepAttemptError[]) => {
     await finishTenantRun(user, run.id, "failed", { failedStep: step, stepErrors, durationMs: Date.now() - start });
   };
@@ -224,7 +228,7 @@ async function executePipeline(user: TenantId, date: string, run: { id: string }
     await markFailed(step, stepErrors);
     // Awaited, unlike the success notification: nothing runs after this but the rethrow, and a
     // fire-and-forget send would race the process exiting under systemd.
-    await sendFailureNotification(user, date, step).catch(console.error);
+    if (!willRetry) await sendFailureNotification(user, date, step).catch(console.error);
     console.error(`\n=== Pipeline FAILED at ${step} in ${Math.round((Date.now() - start) / 1000)}s ===\n`);
     throw err;
   }

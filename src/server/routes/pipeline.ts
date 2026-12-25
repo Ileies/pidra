@@ -13,5 +13,5 @@ pipeline.post("/api/deepen", async (c) => {
   const valid = (ids ?? []).filter(isUuid).slice(0, 10);
   if (valid.length === 0) return c.json({ error: "No valid IDs" }, 400);
   const user = bridgeUser(c);
-  return c.json({ text: await withAccountBudget(user, "request", () => deepen(user, valid)) });
+  return c.json({ text: await withAccountBudget(user, () => deepen(user, valid)) });
 });

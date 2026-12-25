@@ -32,7 +32,7 @@ afterAll(() => {
 beforeEach(() => { resetStubs(); budget.resetRequestSpend(); });
 
 /** Spends USD of the reader's day the way a request does: in the process's own tally. */
-const spend = (usd: number) => budget.withAccountBudget(READER, "request", async () => budget.chargeModelUsage(usd * 1_000_000, 0));
+const spend = (usd: number) => budget.withAccountBudget(READER, async () => budget.chargeModelUsage(usd * 1_000_000, 0));
 const post = (path: string, json: unknown, as?: string) => call(path, { method: "POST", json, ...(as ? { as } : {}) });
 const SPENT = { error: "Not run: the daily model budget is used up. It resets at midnight UTC." };
 

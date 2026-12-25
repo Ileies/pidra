@@ -137,7 +137,7 @@ export function createAudioStore(provider: SpeechProvider) {
     const current = inFlight.get(id);
     if (current) return current;
     // Only new speech is refused on a spent allowance; its cost reaches the ledger as a provider attempt.
-    const pending = withAccountBudget(user, "request", () => generate(user, date, read.chapter)).finally(() => inFlight.delete(id));
+    const pending = withAccountBudget(user, () => generate(user, date, read.chapter)).finally(() => inFlight.delete(id));
     inFlight.set(id, pending);
     return pending;
   }

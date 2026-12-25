@@ -1,7 +1,6 @@
 import type { StepAttemptError } from "../db/schema";
 import { retry } from "../util/retry";
 import { span } from "../util/trace";
-import { BudgetExceeded } from "../usage/account-budget";
 import { ModelTimeout } from "../ai/model-timeout";
 
 export type { StepAttemptError };
@@ -23,7 +22,7 @@ const RETRY_DELAYS_MS = [2000, 5000];
 /**
  * Runs a pipeline step as a trace span, up to `maxAttempts` times (2s then 5s apart). Every failed
  * attempt is recorded; when all fail it throws `StepError`, whose `attempts` end up in
- * `pipeline_runs.step_errors` (see run.ts). `BudgetExceeded` and `ModelTimeout` end it at once. The step
+ * `pipeline_runs.step_errors` (see run.ts). `ModelTimeout` ends it at once. The step
  * must be idempotent.
  */
 export async function withRetry<T>(
@@ -46,12 +45,11 @@ export async function withRetry<T>(
           throw err;
         }
       },
-      // A spent budget stays spent: trying again would only fail again, two and five seconds later.
       // A model timeout was already retried at full length, so another round could only add half an hour.
       {
         attempts: maxAttempts,
         delay: (failed) => RETRY_DELAYS_MS[failed - 1] ?? 5000,
-        shouldRetry: (err) => !(err instanceof BudgetExceeded || err instanceof ModelTimeout),
+        shouldRetry: (err) => !(err instanceof ModelTimeout),
       },
     );
   } catch {

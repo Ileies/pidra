@@ -6,7 +6,7 @@
 export interface Package {
   id: PackageId | "owner";
   label: string;
-  /** Model and speech spend per UTC day, briefing run and requests together. null = no cap. */
+  /** Model and speech spend per UTC day on what the reader starts; the briefing is never part of it. null = no cap. */
   dailyUsd: number | null;
   /** Assistant messages per UTC day, acting on an answered question included. 0 = no assistant, null = no limit. */
   agentMessages: number | null;
@@ -24,7 +24,7 @@ export type PackageId = "mail" | "news" | "pro";
 
 export const PACKAGES: Record<PackageId, Package> = {
   mail: { id: "mail", label: "Mail", dailyUsd: 0.05, agentMessages: 0, news: false, webSearch: false, audio: false, rss: false },
-  news: { id: "news", label: "News", dailyUsd: 0.15, agentMessages: 10, news: true, webSearch: false, audio: false, rss: true },
+  news: { id: "news", label: "News", dailyUsd: 0.1, agentMessages: 10, news: true, webSearch: false, audio: false, rss: true },
   pro: { id: "pro", label: "Pro", dailyUsd: 1, agentMessages: null, news: true, webSearch: true, audio: true, rss: true },
 };
 
@@ -44,6 +44,6 @@ export function describePackage(p: Package): string {
   return [
     p.rss ? "mail and newsletters" : "mail, with the newsletters in it", p.news ? "news" : "no news", assistant,
     ...(p.webSearch ? ["web search"] : []), ...(p.audio ? ["audio"] : []),
-    p.dailyUsd === null ? "no AI limit" : `up to $${p.dailyUsd.toFixed(2)} of AI a day`,
+    p.dailyUsd === null ? "no AI limit" : `up to $${p.dailyUsd.toFixed(2)} of AI a day besides the briefing`,
   ].join(", ");
 }

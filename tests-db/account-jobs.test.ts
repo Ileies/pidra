@@ -1,6 +1,6 @@
 // The scheduled jobs' account loop and the per-account daily allowance against real SQL: which
-// accounts a job covers, one failing account not stopping the rest, and the step ledger deciding
-// when a non-owner account has nothing left today (the owner never is capped).
+// accounts a job covers, one failing account not stopping the rest and getting a second try, and that the
+// allowance covers what a reader starts but never a briefing (the owner never is capped).
 import { afterEach, describe, expect, test } from "bun:test";
 import { setPrivateEnv } from "./fixtures/dashboard";
 import { BRIDGE_OWNER_ID, superuserSql, useTestDatabase } from "./fixtures/database";
@@ -68,16 +68,27 @@ describe("which accounts a job covers", () => {
 });
 
 describe("forEachAccount", () => {
-  test("one account failing does not stop the others, a spent allowance is a skip, and the counts say so", async () => {
-    const [a, b, c, d] = [await newUser("a@example.test"), await newUser("b@example.test"), await newUser("c@example.test"), await newUser("d@example.test")];
+  const [a, b, c] = Array.from({ length: 3 }, () => requireTenantId(crypto.randomUUID())) as [typeof owner, typeof owner, typeof owner];
+
+  test("one account failing does not stop the others, and it is named", async () => {
     const seen: string[] = [];
-    const result = await loop.forEachAccount("test", [a, b, c, d], async (user) => {
+    const result = await loop.forEachAccount("test", [a, b, c], async (user) => {
       seen.push(user);
       if (user === a) throw new Error("boom with private text");
-      if (user === b) throw new BudgetExceeded("the daily model budget is used up");
     });
-    expect(seen).toEqual([a, b, c, d]);
-    expect(result).toEqual({ ran: 2, skipped: 1, failed: 1 });
+    expect(seen).toEqual([a, b, c]);
+    expect(result).toEqual({ ran: 2, failed: [a] });
+  });
+
+  test("a failed briefing is tried once more after everyone else, and only the second failure counts", async () => {
+    const tries: [string, boolean][] = [];
+    const failed = await loop.forEachAccountTwice("test", [a, b, c], async (user, lastTry) => {
+      tries.push([user, lastTry]);
+      if (user === a || (user === b && !lastTry)) throw new Error("timeout");
+    });
+    expect(tries).toEqual([[a, false], [b, false], [c, false], [a, true], [b, true]]);
+    expect(failed).toEqual([a]);
+    expect(await loop.forEachAccountTwice("test", [c], async () => {})).toEqual([]);
   });
 });
 
@@ -87,50 +98,27 @@ describe("the daily allowance", () => {
   const limits = { AI_COST_PER_MTOK_IN: "1", AI_COST_PER_MTOK_OUT: "2" };
 
   test("the owner is never capped, whatever the ledger says", async () => {
-    const run = await runFor(owner);
-    await stepToday(owner, run, 100_000_000, 100_000_000, 500);
-    await budget.assertAccountBudget(owner, limits);
-    expect(await budget.withAccountBudget(owner, "run", async () => { budget.assertModelBudget(); return "ran"; }, limits)).toBe("ran");
+    for (let i = 0; i < 2; i++) {
+      expect(await budget.withAccountBudget(owner, async () => { budget.chargeModelUsage(1e9, 1e9); budget.assertModelBudget(); return "ran"; }, limits)).toBe("ran");
+    }
   });
 
-  test("today's steps count against another account, yesterday's do not", async () => {
-    const reader = await proUser("capped@example.test");
-    const run = await runFor(reader);
-    await stepToday(reader, run, 2_000_000_000, 0, 99, 2);
+  test("what a briefing cost never touches it, however much that was", async () => {
+    const reader = await proUser("briefed@example.test");
+    await stepToday(reader, await runFor(reader), 100_000_000, 100_000_000, 500);
     await budget.assertAccountBudget(reader, limits);
-
-    await stepToday(reader, run, 1_000_000, 0, 0);
-    await expect(budget.assertAccountBudget(reader, limits)).rejects.toThrow(BudgetExceeded);
+    expect(await budget.withAccountBudget(reader, async () => "ran", limits)).toBe("ran");
   });
 
-  test("model spend is priced from the per-million rates and stops the next call", async () => {
+  test("model spend is priced from the per-million rates, stops the next call and is remembered for the day", async () => {
     const reader = await proUser("spender@example.test");
-    const run = await runFor(reader);
-    // 600k in at $1 plus 200k out at $2 = $1.00 of a $1 budget.
-    await stepToday(reader, run, 600_000, 200_000, 0);
-    await expect(budget.assertAccountBudget(reader, limits)).rejects.toThrow(/model budget/);
-
-    const other = await proUser("modest@example.test");
-    const otherRun = await runFor(other);
-    await stepToday(other, otherRun, 300_000, 100_000, 0);
-    await budget.withAccountBudget(other, "run", async () => {
+    await budget.withAccountBudget(reader, async () => {
+      budget.chargeModelUsage(300_000, 100_000); // $0.50
       budget.assertModelBudget();
-      budget.chargeModelUsage(400_000, 100_000); // $0.60 more: over the $0.50 left
+      budget.chargeModelUsage(400_000, 100_000); // $0.60 more
       expect(() => budget.assertModelBudget()).toThrow(BudgetExceeded);
     }, limits);
-  });
-
-  test("searches never use up the allowance: they are paid for with the account's own key", async () => {
-    const reader = await proUser("searcher@example.test");
-    const run = await runFor(reader);
-    await stepToday(reader, run, 0, 0, 500);
-    expect(await budget.withAccountBudget(reader, "run", async () => "ran", limits)).toBe("ran");
-  });
-
-  test("request-time work leaves no step rows, so the process remembers what it spent", async () => {
-    const reader = await proUser("clicker@example.test");
-    for (let i = 0; i < 5; i++) await budget.withAccountBudget(reader, "request", async () => budget.chargeModelUsage(200_000, 0), limits);
-    await expect(budget.withAccountBudget(reader, "request", async () => "never", limits)).rejects.toThrow(BudgetExceeded);
+    await expect(budget.withAccountBudget(reader, async () => "never", limits)).rejects.toThrow(/model budget/);
   });
 
   test("spoken chapters count from the speech ledger: a new one is refused once the day is spent, a cached one still plays", async () => {
@@ -227,7 +215,7 @@ describe("the job entry", () => {
     expect({ code, err }).toEqual({ code: 0, err: expect.not.stringContaining("Error") });
     const covered = (await loop.listJobAccounts()).length;
     expect(covered).toBeGreaterThanOrEqual(2);
-    expect(out).toContain(`[job] prune: ${covered} ran, 0 skipped, 0 failed of ${covered} accounts`);
+    expect(out).toContain(`[job] prune: ${covered} ran, 0 failed of ${covered} accounts`);
     expect(out).not.toContain("@example.test");
   });
 

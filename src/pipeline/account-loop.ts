@@ -1,12 +1,11 @@
 // The scheduled jobs' account loop: which accounts a job covers and how one account failing is
-// kept from stopping the rest. Used by `src/job.ts`; nothing here reads a request.
+// kept from stopping the rest, with a second try for a briefing. Used by `src/job.ts`; nothing here reads a request.
 import { and, count, eq, isNull } from "drizzle-orm";
 import { listAccounts } from "../auth/accounts";
 import { emailAccounts } from "../db/schema";
 import { isOwnerAccount } from "../db/owner";
 import { withPipelineUser } from "../db/tenant";
 import type { TenantId } from "../db/tenant-id";
-import { BudgetExceeded } from "../usage/account-budget";
 
 /**
  * The accounts a job runs for: active, and either the owner or someone who has finished joining
@@ -31,8 +30,8 @@ export async function hasEmailAccount(user: TenantId): Promise<boolean> {
 
 export interface LoopResult {
   ran: number;
-  skipped: number;
-  failed: number;
+  /** The accounts `work` threw for, in the order they were tried. */
+  failed: TenantId[];
 }
 
 /** A log label that names the account without printing an address: the first block of its id. */
@@ -41,28 +40,34 @@ export const accountLabel = (user: TenantId) => `account ${user.slice(0, 8)}`;
 /**
  * Runs `work` for each account in turn (one after another: the Brave pacing queue
  * and the memory watchdog are per process). One account throwing is logged and counted,
- * and the next one still runs; the caller decides whether `failed > 0` fails the job. The error is
+ * and the next one still runs; the caller decides whether that fails the job. The error is
  * printed by message only, since a provider error can echo private content.
  */
 export async function forEachAccount(
   job: string, accounts: readonly TenantId[], work: (user: TenantId) => Promise<unknown>,
 ): Promise<LoopResult> {
-  const result: LoopResult = { ran: 0, skipped: 0, failed: 0 };
+  const result: LoopResult = { ran: 0, failed: [] };
   for (const user of accounts) {
     try {
       await work(user);
       result.ran++;
     } catch (err) {
-      // A spent daily allowance is a skip on purpose, not a failure of the job.
-      if (err instanceof BudgetExceeded) {
-        result.skipped++;
-        console.warn(`[job] ${job} skipped ${accountLabel(user)}: ${err.message}`);
-      } else {
-        result.failed++;
-        console.error(`[job] ${job} failed for ${accountLabel(user)}:`, err instanceof Error ? err.message : "unknown error");
-      }
+      result.failed.push(user);
+      console.error(`[job] ${job} failed for ${accountLabel(user)}:`, err instanceof Error ? err.message : "unknown error");
     }
   }
-  console.log(`[job] ${job}: ${result.ran} ran, ${result.skipped} skipped, ${result.failed} failed of ${accounts.length} accounts`);
+  console.log(`[job] ${job}: ${result.ran} ran, ${result.failed.length} failed of ${accounts.length} accounts`);
   return result;
+}
+
+/**
+ * `forEachAccount`, then once more for the accounts that failed, after everyone else has had their turn. Resolves
+ * to the accounts that failed both times. `work` must reuse what its first try stored; `lastTry` tells it that nobody tries again.
+ */
+export async function forEachAccountTwice(
+  job: string, accounts: readonly TenantId[], work: (user: TenantId, lastTry: boolean) => Promise<unknown>,
+): Promise<TenantId[]> {
+  const first = await forEachAccount(job, accounts, (user) => work(user, false));
+  if (first.failed.length === 0) return [];
+  return (await forEachAccount(`${job} (second try)`, first.failed, (user) => work(user, true))).failed;
 }

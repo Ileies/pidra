@@ -95,7 +95,7 @@ describe("News", () => {
   });
 
   test("a message refused for money does not use up a message", async () => {
-    await budget.withAccountBudget(READER, "request", async () => budget.chargeModelUsage(3_000_000, 0), {});
+    await budget.withAccountBudget(READER, async () => budget.chargeModelUsage(3_000_000, 0), {});
     expect(await say(READER)).toBe(429);
     expect((await su`select coalesce(max(agent_messages), 0)::int as n from user_settings`)[0]!.n).toBe(0);
   });

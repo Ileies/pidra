@@ -16,7 +16,7 @@ await su`update users set role = 'user' where id = ${reader}`;
 const { setPackage, loadPackage } = await import("../src/usage/entitlements");
 const { PACKAGES } = await import("../src/usage/packages");
 const { canSearchWeb, canUseNews } = await import("../src/search/account-key");
-const { assertAccountBudget } = await import("../src/usage/account-budget");
+const { assertAccountBudget, chargeModelUsage, resetRequestSpend, withAccountBudget } = await import("../src/usage/account-budget");
 const { executeSkill } = await import("../src/skills/execute");
 const { skillTools } = await import("../src/ai/chat/tools");
 const { runPhase1 } = await import("../src/pipeline/phase1-ingest");
@@ -64,20 +64,22 @@ test("a package without RSS polls no feed and keeps the stored ones", async () =
 });
 
 test("each package's cap is counted at the flex price of the model", async () => {
-  const [{ id: run }] = await su`insert into pipeline_runs (user_id, run_date, status) values (${reader}, '2026-10-05', 'completed') returning id` as unknown as [{ id: string }];
-  const spend = (tokensIn: number, tokensOut: number) => su`insert into pipeline_run_steps (user_id, id, run_id, step, started_at, tokens_in, tokens_out)
-    values (${reader}, gen_random_uuid(), ${run}, 'x', now(), ${tokensIn}, ${tokensOut})`;
-  const allowed = async (id: "mail" | "news" | "pro") => { await setPackage(reader, id); return assertAccountBudget(reader, {}).then(() => true, () => false); };
-  // A briefing with news as large as the largest measured one (551k in, 74k out) is 4.6 cents.
-  await spend(551_000, 74_000);
-  expect([await allowed("mail"), await allowed("news"), await allowed("pro")]).toEqual([true, true, true]);
-  await spend(100_000, 0); // 5.1 cents
-  expect([await allowed("mail"), await allowed("news"), await allowed("pro")]).toEqual([false, true, true]);
-  await spend(2_000_000, 0); // 15.1 cents
-  expect([await allowed("mail"), await allowed("news"), await allowed("pro")]).toEqual([false, false, true]);
-  await spend(17_000_000, 0); // past a dollar
-  expect(await allowed("pro")).toBe(false);
-  await setPackage(reader, "news");
+  resetRequestSpend();
+  const spend = (tokensIn: number, tokensOut: number) => withAccountBudget(reader, async () => chargeModelUsage(tokensIn, tokensOut), {});
+  const allowed = async () => {
+    const able: string[] = [];
+    for (const id of ["mail", "news", "pro"] as const) { await setPackage(reader, id); if (await assertAccountBudget(reader, {}).then(() => true, () => false)) able.push(id); }
+    return able;
+  };
+  await spend(500_000, 80_000); // 4.5 cents
+  expect(await allowed()).toEqual(["mail", "news", "pro"]);
+  await spend(200_000, 0); // 5.5 cents
+  expect(await allowed()).toEqual(["news", "pro"]);
+  await spend(1_000_000, 0); // 10.5 cents
+  expect(await allowed()).toEqual(["pro"]);
+  await spend(18_000_000, 0); // past a dollar
+  expect(await allowed()).toEqual([]);
+  resetRequestSpend();
   await expect(assertAccountBudget(reader, { OPENAI_MODEL_SYNTHESIS: "some-other-model" })).rejects.toThrow(/no price is known/);
 });
 

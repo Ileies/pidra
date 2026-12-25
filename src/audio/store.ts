@@ -14,6 +14,7 @@ import { and, desc, eq, lt, ne, sql } from "drizzle-orm";
 import { audioGenerationJobs, dailyReports, pipelineRuns, reportAudio } from "../db/schema";
 import { requireTenantId, type TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
+import { withAccountBudget } from "../usage/account-budget";
 import { buildChapters, type Chapter } from "./chapters";
 import { speechCostUsd } from "./cost";
 import { AudioError } from "./errors";
@@ -135,7 +136,8 @@ export function createAudioStore(provider: SpeechProvider) {
     const id = JSON.stringify([user, date, key, variant]);
     const current = inFlight.get(id);
     if (current) return current;
-    const pending = generate(user, date, read.chapter).finally(() => inFlight.delete(id));
+    // Only new speech is refused on a spent allowance; its cost reaches the ledger as a provider attempt.
+    const pending = withAccountBudget(user, "request", () => generate(user, date, read.chapter)).finally(() => inFlight.delete(id));
     inFlight.set(id, pending);
     return pending;
   }

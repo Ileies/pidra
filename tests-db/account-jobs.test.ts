@@ -81,13 +81,13 @@ describe("forEachAccount", () => {
 });
 
 describe("the daily allowance", () => {
-  const limits = { ACCOUNT_DAILY_BRAVE_CALLS: "5", ACCOUNT_DAILY_AI_BUDGET_USD: "1", AI_COST_PER_MTOK_IN: "1", AI_COST_PER_MTOK_OUT: "2" };
+  const limits = { ACCOUNT_DAILY_AI_BUDGET_USD: "1", AI_COST_PER_MTOK_IN: "1", AI_COST_PER_MTOK_OUT: "2" };
 
   test("the owner is never capped, whatever the ledger says", async () => {
     const run = await runFor(owner);
     await stepToday(owner, run, 100_000_000, 100_000_000, 500);
     await budget.assertAccountBudget(owner, limits);
-    expect(await budget.withAccountBudget(owner, "run", async () => { budget.reserveBraveCall(); return "ran"; }, limits)).toBe("ran");
+    expect(await budget.withAccountBudget(owner, "run", async () => { budget.assertModelBudget(); return "ran"; }, limits)).toBe("ran");
   });
 
   test("today's steps count against another account, yesterday's do not", async () => {
@@ -96,7 +96,7 @@ describe("the daily allowance", () => {
     await stepToday(reader, run, 2_000_000_000, 0, 99, 2);
     await budget.assertAccountBudget(reader, limits);
 
-    await stepToday(reader, run, 0, 0, 5);
+    await stepToday(reader, run, 1_000_000, 0, 0);
     await expect(budget.assertAccountBudget(reader, limits)).rejects.toThrow(BudgetExceeded);
   });
 
@@ -117,25 +117,50 @@ describe("the daily allowance", () => {
     }, limits);
   });
 
-  test("Brave calls inside the allowance are reserved one by one, and the one past it throws", async () => {
+  test("searches never use up the allowance: they are paid for with the account's own key", async () => {
     const reader = await newUser("searcher@example.test");
     const run = await runFor(reader);
-    await stepToday(reader, run, 0, 0, 3);
-    await budget.withAccountBudget(reader, "run", async () => {
-      budget.reserveBraveCall();
-      budget.reserveBraveCall();
-      expect(() => budget.reserveBraveCall()).toThrow(BudgetExceeded);
-    }, limits);
+    await stepToday(reader, run, 0, 0, 500);
+    expect(await budget.withAccountBudget(reader, "run", async () => "ran", limits)).toBe("ran");
   });
 
-  test("request-time searches leave no step rows, so the process remembers them", async () => {
+  test("request-time work leaves no step rows, so the process remembers what it spent", async () => {
     const reader = await newUser("clicker@example.test");
-    for (let i = 0; i < 5; i++) await budget.withAccountBudget(reader, "request", async () => budget.reserveBraveCall(), limits);
+    for (let i = 0; i < 5; i++) await budget.withAccountBudget(reader, "request", async () => budget.chargeModelUsage(200_000, 0), limits);
     await expect(budget.withAccountBudget(reader, "request", async () => "never", limits)).rejects.toThrow(BudgetExceeded);
   });
 
+  test("spoken chapters count from the speech ledger: a new one is refused once the day is spent, a cached one still plays", async () => {
+    const reader = await newUser("listener@example.test");
+    const day = "2026-10-06";
+    const report = { version: 2, date: day, personal: [{ urgency: "high", entries: [{ md: "First chapter.", refIds: [] }] }], news: [{ group: "News", entries: [{ md: "Second chapter.", refIds: [] }] }], intel: [], alsoNoted: [] };
+    await su`insert into daily_reports (user_id, report_date, report_json) values (${reader}, ${day}, ${JSON.stringify(report)}::text::jsonb)`;
+    let spoken = 0;
+    const { createAudioStore } = await import("../src/audio/store");
+    const audio = createAudioStore({ model: "fictional", voice: "fictional", speak: async () => { spoken++; return Buffer.alloc(16_000); } });
+    const chapters = (await audio.audioManifest(reader, day)).chapters;
+    expect(chapters.length).toBeGreaterThanOrEqual(2);
+
+    const saved = Object.fromEntries(Object.keys(limits).map((key) => [key, process.env[key]]));
+    Object.assign(process.env, limits);
+    try {
+      await audio.chapterAudio(reader, day, chapters[0]!.key);
+      expect(spoken).toBe(1);
+      await su`update audio_provider_attempts set estimated_cost_usd = 1 where user_id = ${reader}`;
+      await expect(audio.chapterAudio(reader, day, chapters[1]!.key)).rejects.toThrow(BudgetExceeded);
+      await audio.chapterAudio(reader, day, chapters[0]!.key);
+      expect(spoken).toBe(1);
+      await expect(budget.assertAccountBudget(reader)).rejects.toThrow(/model budget/);
+    } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
   test("outside withAccountBudget nothing is charged or refused", () => {
-    expect(() => { budget.assertModelBudget(); budget.chargeModelUsage(1e9, 1e9); budget.reserveBraveCall(); }).not.toThrow();
+    expect(() => { budget.assertModelBudget(); budget.chargeModelUsage(1e9, 1e9); }).not.toThrow();
   });
 
   test("a model budget without per-million prices fails closed instead of running uncapped", async () => {
@@ -143,13 +168,11 @@ describe("the daily allowance", () => {
     await expect(budget.assertAccountBudget(reader, { ACCOUNT_DAILY_AI_BUDGET_USD: "1" })).rejects.toThrow(/AI_COST_PER_MTOK/);
   });
 
-  test("with no model budget set, only searches are capped (one full run's worth by default)", async () => {
+  test("with no model budget set, nothing is capped", async () => {
     const reader = await newUser("default@example.test");
     const run = await runFor(reader);
-    await stepToday(reader, run, 2_000_000_000, 2_000_000_000, 29);
+    await stepToday(reader, run, 2_000_000_000, 2_000_000_000, 500);
     await budget.assertAccountBudget(reader, {});
-    await stepToday(reader, run, 0, 0, 1);
-    await expect(budget.assertAccountBudget(reader, {})).rejects.toThrow(/Brave/);
   });
 });
 

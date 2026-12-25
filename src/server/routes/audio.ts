@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { isDateKey } from "../../util/ids";
 import { audioManifest, AudioError, chapterAudio } from "../../audio/store";
+import { BudgetExceeded } from "../../usage/account-budget";
 import { bridgeUser } from "../account";
 
 // Listening to a report. The chapters and their text come from the stored report; a request names
@@ -30,7 +31,7 @@ audio.post("/api/report-audio/:date/:key", async (c) => {
       },
     });
   } catch (err) {
-    if (err instanceof AudioError) throw err;
+    if (err instanceof AudioError || err instanceof BudgetExceeded) throw err;
     console.error("report audio failed:", err);
     return c.json({ error: "The voice could not be generated. Try again." }, 502);
   }

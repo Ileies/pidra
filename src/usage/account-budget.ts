@@ -1,7 +1,6 @@
-// Per-account daily caps on the shared spend: model cost and Brave searches. The owner is never
-// capped (it is their own bill); every other account is. A cap is read from the environment, so a
-// deployment without one behaves as before. The platform quota in `brave_daily_usage` stays the hard,
-// database-enforced backstop; this layer keeps one account from spending the others' share of it.
+// Per-account daily cap on the shared model bill. The owner is never capped (it is their own bill);
+// every other account is, once `ACCOUNT_DAILY_AI_BUDGET_USD` is set. Web searches are not shared: each
+// account pays for them with its own key (`src/search/account-key.ts`).
 import { AsyncLocalStorage } from "node:async_hooks";
 import { sql } from "drizzle-orm";
 import { isOwnerAccount } from "../db/owner";
@@ -12,23 +11,9 @@ import { utcDay } from "../util/time";
 /** An account has used its share for the UTC day. A `BudgetExceeded` is a skip, not a fault: nothing is retried. */
 export class BudgetExceeded extends Error {}
 
-/** Brave calls one account may make per UTC day; the default is one full run's worth (`SEARCH_BUDGET` in `src/news/config.ts`). */
-export const DEFAULT_ACCOUNT_BRAVE_CALLS = 30;
-
-export interface AccountLimits {
-  /** USD of model spend per UTC day; null = no cap. */
-  aiUsd: number | null;
-  braveCalls: number;
-}
-
 function positive(raw: string | undefined): number | null {
   const n = Number(raw);
   return raw && Number.isFinite(n) && n > 0 ? n : null;
-}
-
-/** `ACCOUNT_DAILY_AI_BUDGET_USD` (unset = no cap) and `ACCOUNT_DAILY_BRAVE_CALLS` (default 30). */
-export function accountLimits(env: Record<string, string | undefined> = process.env): AccountLimits {
-  return { aiUsd: positive(env.ACCOUNT_DAILY_AI_BUDGET_USD), braveCalls: positive(env.ACCOUNT_DAILY_BRAVE_CALLS) ?? DEFAULT_ACCOUNT_BRAVE_CALLS };
 }
 
 /** The same per-million prices the Context Builder's readout uses; a USD cap without them cannot be enforced, so it fails closed. */
@@ -45,91 +30,79 @@ export const costUsd = (tokensIn: number, tokensOut: number, prices: { inUsd: nu
   tokensIn / 1_000_000 * prices.inUsd + tokensOut / 1_000_000 * prices.outUsd;
 
 interface Allowance {
-  /** USD left, or null for no cap. */
-  aiUsd: number | null;
-  braveCalls: number;
-  prices: { inUsd: number; outUsd: number } | null;
+  /** USD left. */
+  aiUsd: number;
+  prices: { inUsd: number; outUsd: number };
   /** Work outside a run writes no step rows, so what it spends is tallied in memory instead. */
   tally: { user: TenantId; day: string } | null;
 }
 
 const store = new AsyncLocalStorage<Allowance>();
-// One process's own record of request-time spend (a deepen click, a chat search), per account and UTC day.
-const requestSpend = new Map<string, { aiUsd: number; braveCalls: number }>();
+// One process's own record of request-time spend in USD (a deepen click, a chat turn), per account and UTC day.
+const requestSpend = new Map<string, number>();
 const spendKey = (user: TenantId, day: string) => `${user}:${day}`;
 
-/** What `user`'s runs today already spent, from the step ledger: model tokens and Brave calls. */
-async function spentFromRuns(user: TenantId): Promise<{ tokensIn: number; tokensOut: number; braveCalls: number }> {
-  const [row] = await withPipelineUser(user, (tx) => tx.execute<{ tin: string; tout: string; calls: string }>(sql`
-    select coalesce(sum(tokens_in), 0) as tin, coalesce(sum(tokens_out), 0) as tout, coalesce(sum(search_calls), 0) as calls
+/** What `user` already spent today according to the database: the runs' step ledger (tokens) and the speech attempts (USD). */
+async function spentFromLedger(user: TenantId): Promise<{ tokensIn: number; tokensOut: number; speechUsd: number }> {
+  const [row] = await withPipelineUser(user, (tx) => tx.execute<{ tin: string; tout: string; speech: string }>(sql`
+    with today as (select date_trunc('day', now() at time zone 'utc') at time zone 'utc' as start)
+    select coalesce(sum(tokens_in), 0) as tin, coalesce(sum(tokens_out), 0) as tout,
+      (select coalesce(sum(estimated_cost_usd), 0) from public.audio_provider_attempts
+        where user_id = ${user}::uuid and started_at >= (select start from today)) as speech
     from public.pipeline_run_steps
-    where user_id = ${user}::uuid and started_at >= (date_trunc('day', now() at time zone 'utc') at time zone 'utc')`));
-  return { tokensIn: Number(row?.tin ?? 0), tokensOut: Number(row?.tout ?? 0), braveCalls: Number(row?.calls ?? 0) };
+    where user_id = ${user}::uuid and started_at >= (select start from today)`));
+  return { tokensIn: Number(row?.tin ?? 0), tokensOut: Number(row?.tout ?? 0), speechUsd: Number(row?.speech ?? 0) };
 }
 
-/** Throws `BudgetExceeded` when `user` has nothing left today; resolves to what is left otherwise (null for the owner). */
-async function allowanceFor(user: TenantId, env: Record<string, string | undefined>): Promise<Allowance | null> {
+/** What the work is: a `run` is measured by its step rows, a `request` leaves none, so its spend is tallied in memory. */
+export type SpendKind = "run" | "request";
+
+/** Throws `BudgetExceeded` when `user` has nothing left today; resolves to what is left otherwise (null = not capped). */
+async function allowanceFor(user: TenantId, kind: SpendKind, env: Record<string, string | undefined>): Promise<Allowance | null> {
   if (isOwnerAccount(user)) return null;
-  const limits = accountLimits(env);
-  const prices = limits.aiUsd === null ? null : aiPrices(env);
+  const limit = positive(env.ACCOUNT_DAILY_AI_BUDGET_USD);
+  if (limit === null) return null;
+  const prices = aiPrices(env);
   const day = utcDay();
-  const runs = await spentFromRuns(user);
-  const requests = requestSpend.get(spendKey(user, day)) ?? { aiUsd: 0, braveCalls: 0 };
-  const braveCalls = limits.braveCalls - runs.braveCalls - requests.braveCalls;
-  const aiUsd = limits.aiUsd === null ? null : limits.aiUsd - costUsd(runs.tokensIn, runs.tokensOut, prices!) - requests.aiUsd;
-  if (braveCalls <= 0) throw new BudgetExceeded("the daily Brave search allowance is used up");
-  if (aiUsd !== null && aiUsd <= 0) throw new BudgetExceeded("the daily model budget is used up");
-  return { aiUsd, braveCalls, prices, tally: { user, day } };
+  const ledger = await spentFromLedger(user);
+  const requests = requestSpend.get(spendKey(user, day)) ?? 0;
+  const aiUsd = limit - costUsd(ledger.tokensIn, ledger.tokensOut, prices) - ledger.speechUsd - requests;
+  if (aiUsd <= 0) throw new BudgetExceeded("the daily model budget is used up");
+  return { aiUsd, prices, tally: kind === "run" ? null : { user, day } };
 }
 
 /** Whether `user` may start work today. Cheap enough for a route to ask before it answers "started". */
 export async function assertAccountBudget(user: TenantId, env: Record<string, string | undefined> = process.env): Promise<void> {
-  await allowanceFor(user, env);
+  await allowanceFor(user, "request", env);
 }
 
 /**
- * Runs `work` under `user`'s allowance for the rest of the UTC day. Inside it, every model call and
- * Brave search is charged (`chargeModelUsage`, `reserveBraveCall`) and the first one past the
- * allowance throws `BudgetExceeded`. `kind: "request"` also tallies the spend in memory, for work
- * that leaves no step rows; a run is measured by its steps, so it must not be counted twice.
+ * Runs `work` under `user`'s allowance for the rest of the UTC day. Inside it, every model call is
+ * charged (`chargeModelUsage`) and the first one past the allowance throws `BudgetExceeded`. The refusal comes before `work` starts, so a route can wrap a
+ * whole stream in it and still answer 429. `kind`: see `SpendKind`.
  */
 export async function withAccountBudget<T>(
-  user: TenantId, kind: "run" | "request", work: () => Promise<T>, env: Record<string, string | undefined> = process.env,
+  user: TenantId, kind: SpendKind, work: () => Promise<T>, env: Record<string, string | undefined> = process.env,
 ): Promise<T> {
-  const allowance = await allowanceFor(user, env);
-  if (!allowance) return work();
-  return store.run(kind === "request" ? allowance : { ...allowance, tally: null }, work);
+  const allowance = await allowanceFor(user, kind, env);
+  return allowance ? store.run(allowance, work) : work();
 }
 
 /** Before a model call: throws once the allowance in force is spent. A no-op outside `withAccountBudget`. */
 export function assertModelBudget(): void {
   const a = store.getStore();
-  if (a && a.aiUsd !== null && a.aiUsd <= 0) throw new BudgetExceeded("the daily model budget is used up");
+  if (a && a.aiUsd <= 0) throw new BudgetExceeded("the daily model budget is used up");
 }
 
 /** After a model call: takes its cost off the allowance. */
 export function chargeModelUsage(tokensIn: number, tokensOut: number): void {
   const a = store.getStore();
-  if (!a || a.aiUsd === null || !a.prices) return;
+  if (!a) return;
   const cost = costUsd(tokensIn, tokensOut, a.prices);
   a.aiUsd -= cost;
-  addRequestSpend(a, { aiUsd: cost, braveCalls: 0 });
-}
-
-function addRequestSpend(a: Allowance, add: { aiUsd: number; braveCalls: number }): void {
   if (!a.tally) return;
   const key = spendKey(a.tally.user, a.tally.day);
-  const so_far = requestSpend.get(key) ?? { aiUsd: 0, braveCalls: 0 };
-  requestSpend.set(key, { aiUsd: so_far.aiUsd + add.aiUsd, braveCalls: so_far.braveCalls + add.braveCalls });
-}
-
-/** Before every Brave request, retries included: takes one call off the allowance or throws. A no-op outside `withAccountBudget`. */
-export function reserveBraveCall(): void {
-  const a = store.getStore();
-  if (!a) return;
-  if (a.braveCalls <= 0) throw new BudgetExceeded("the daily Brave search allowance is used up");
-  a.braveCalls -= 1;
-  addRequestSpend(a, { aiUsd: 0, braveCalls: 1 });
+  requestSpend.set(key, (requestSpend.get(key) ?? 0) + cost);
 }
 
 /** Test seam: forget the in-memory request tally. */

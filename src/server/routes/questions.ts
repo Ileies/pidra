@@ -1,13 +1,29 @@
 import { Hono } from "hono";
 import { HttpError } from "../../util/errors";
-import { answerQuestion, dismissQuestion, getAnsweredQuestion, reopenQuestion } from "../../questions/store";
+import type { TenantId } from "../../db/tenant-id";
+import { answerQuestion, dismissQuestion, getAnsweredQuestion, reopenQuestion, setAnswerOutcome, type Question } from "../../questions/store";
 import { processAnswer } from "../../questions/process-answer";
+import { assertAccountBudget, withAccountBudget } from "../../usage/account-budget";
+import { errMessage } from "../../util/text";
 import { bridgeUser } from "../account";
 import { bodyOf, uuidParam } from "../http";
 
 export const questions = new Hono();
 
 const RUNNING_FRESH_MS = 15 * 60_000;
+
+/**
+ * Acts on a stored answer under the account's allowance; never throws. A spent allowance keeps the answer
+ * and marks it `failed`, which is what offers "Run again" on /questions/closed. `review` answers start no turn.
+ */
+async function actOnAnswer(user: TenantId, question: Question): Promise<void> {
+  try {
+    await withAccountBudget(user, "request", () => processAnswer(user, question.id));
+  } catch (err) {
+    console.error(`[questions] Not acting on the answer to ${question.id}:`, errMessage(err));
+    if (question.kind !== "review") await setAnswerOutcome(user, question.id, "failed", `Not run: ${errMessage(err)}`).catch(() => {});
+  }
+}
 
 // One question at a time from /questions: answer, dismiss, reopen. `src/questions/store.ts` is the
 // only writer of the queue; the dashboard only proxies.
@@ -21,7 +37,7 @@ questions.post("/api/questions/:id/:op", uuidParam(), async (c) => {
     const question = await answerQuestion(user, id, typeof answer === "string" ? answer : "");
     // Not awaited: acting on the answer is a tool-calling turn that can take a minute. Its result
     // is recorded on the question (`answer_status`) and shown on /questions/closed.
-    void processAnswer(user, question.id);
+    void actOnAnswer(user, question);
     return c.json({ id: question.id, status: question.status });
   }
   if (op === "reprocess") {
@@ -31,7 +47,8 @@ questions.post("/api/questions/:id/:op", uuidParam(), async (c) => {
     // so only a recent start blocks the rerun (`updated_at` is stamped when the status is set).
     const startedMs = question.answerStatus === "running" ? Date.parse(String(question.updatedAt)) : NaN;
     if (Date.now() - startedMs < RUNNING_FRESH_MS) throw new HttpError("The answer is still being acted on", 409);
-    void processAnswer(user, id);
+    await assertAccountBudget(user);
+    void actOnAnswer(user, question);
     return c.json({ id, status: question.status });
   }
   if (op === "dismiss" || op === "reopen") {

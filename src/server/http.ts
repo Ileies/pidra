@@ -18,7 +18,7 @@ export const uuidParam = (name = "id"): MiddlewareHandler => async (c, next) => 
 export const onError: ErrorHandler = (err, c) => {
   if (err instanceof HttpError) return c.json({ error: err.message }, err.status);
   // The account has spent its daily share: a 429 the page can show, not a fault in the bridge.
-  if (err instanceof BudgetExceeded) return c.json({ error: `Not run today: ${err.message}.` }, 429);
+  if (err instanceof BudgetExceeded) return c.json({ error: `Not run: ${err.message}. It resets at midnight UTC.` }, 429);
   console.error(err);
   return c.text("Internal Server Error", 500);
 };

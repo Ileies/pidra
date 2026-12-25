@@ -83,6 +83,17 @@ describe("email accounts", () => {
     expect(await stored()).toEqual([]);
   });
 
+  test("a host that names this server or its LAN is refused on create and on update, a public one is kept", async () => {
+    const { id } = await accounts.createEmailAccount(owner, account());
+    for (const host of ["localhost", "localhost.", "mail", "nas.local", "db.internal", "127.0.0.1", "192.168.1.10", "10.0.0.5.", "169.254.169.254", "::1", "::ffff:127.0.0.1"]) {
+      expect(await rejects(() => accounts.createEmailAccount(owner, account({ host, user: "b@example.test" }))), host).toBeInstanceOf(accounts.EmailAccountError);
+      expect(await rejects(() => accounts.updateEmailAccount(owner, id, { host })), host).toBeInstanceOf(accounts.EmailAccountError);
+    }
+    expect((await stored()).map((row) => row.host)).toEqual(["imap.example.test"]);
+    await accounts.updateEmailAccount(owner, id, { host: "9.9.9.9" });
+    expect((await stored())[0]!.host).toBe("9.9.9.9");
+  });
+
   test("an update with a blank password keeps the old one, a new password replaces it, an unknown id is an error", async () => {
     const { id } = await accounts.createEmailAccount(owner, account());
     const before = (await stored())[0]!.password;

@@ -13,6 +13,7 @@ import { userQuery } from "#lib/server/postgres.js";
 import type { TenantId } from "$pipeline/db/tenant-id";
 import { DEFAULT_MAILBOX_KIND, isMailboxKind, type MailboxKind } from "$pipeline/config/mailbox-kinds";
 import type { MailOAuthProvider } from "$pipeline/ingest/mail-oauth";
+import { mayBePublicHost } from "$pipeline/util/public-host";
 import { encryptSecret } from "./crypto";
 
 export class EmailAccountError extends Error {}
@@ -79,9 +80,12 @@ function clean(patch: Partial<EmailAccountInput>): Partial<Omit<EmailAccountInpu
     if (!value.trim()) throw new EmailAccountError(`A ${name} is required.`);
     return value.trim();
   };
+  const host = required(patch.host, "host");
+  // Only the early, readable refusal: where a name really points is checked on every connection (`openImap`).
+  if (host !== undefined && !mayBePublicHost(host)) throw new EmailAccountError("Enter the public address of your mail server, like imap.example.com.");
   return {
     label: required(patch.label, "label"),
-    host: required(patch.host, "host"),
+    host,
     user: required(patch.user, "user"),
     folder: patch.folder === undefined ? undefined : patch.folder.trim() || "INBOX",
     kind: patch.kind,

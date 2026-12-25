@@ -1,6 +1,6 @@
-import { isIP } from "node:net";
 import { userQuery } from "#lib/server/postgres.js";
 import type { TenantId } from "$pipeline/db/tenant-id";
+import { isPublicName } from "$pipeline/util/public-host";
 
 // Writer for `rss_feeds` and `newsletter_sender_rules` (`/settings/newsletters[/rules]`, online-only);
 // the pipeline reads both on its next run.
@@ -31,11 +31,7 @@ function feedUrl(value: string): string {
   let parsed: URL;
   try { parsed = new URL(value.trim()); }
   catch { throw new NewsletterSettingsError("Enter a valid HTTPS feed URL."); }
-  // `localhost.` is the same host as `localhost`, and the URL parser keeps the trailing dot.
-  const host = parsed.hostname.replace(/\.+$/, "");
-  if (parsed.protocol !== "https:" || parsed.username || parsed.password ||
-      !host.includes(".") || isIP(host) ||
-      /(^|\.)(localhost|local|internal)$/.test(host)) {
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || !isPublicName(parsed.hostname)) {
     throw new NewsletterSettingsError("Use a public HTTPS feed URL without credentials.");
   }
   return parsed.href;

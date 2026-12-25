@@ -19,7 +19,7 @@ Open security work, ordered by impact; every entry was re-checked against the co
 
 ## Multi-user groundwork (staged, see `docs/plans/MULTI_USER_PLAN.md`)
 
-- **[SECURITY] Mailbox host guard:** Any signed-in account can store an arbitrary IMAP host (`dashboard/src/lib/server/emailAccounts.ts` only checks that it is not empty) and the pipeline connects to it from pronix, so an invited account can point the server at loopback or LAN services. Refuse loopback, link-local, private and metadata addresses, resolve first and connect to the resolved address. The feed URL check in `dashboard/src/lib/server/newsletters.ts` looks at the hostname only and can be shared and extended.
+- **[SECURITY] Feed fetch guard:** The RSS fetch (`src/ingest/rss.ts`, rss-parser `parseURL`) has no equivalent of the mailbox host guard. Only the feed URL's name is checked when it is saved; the name is never resolved, and rss-parser follows up to 5 redirects, including to plain http, so a signed-in account's feed can still make pronix send GET requests to loopback or LAN addresses. Check every hop with `publicAddress` (`src/util/public-host.ts`) and connect to the checked address.
 - **[SECURITY] Revoke all sessions:** `/setup` revokes one session at a time and only a recovery ends them all. Add a revoke-all for the signed-in account.
 - **[SECURITY] Setup token comparison:** `AUTH_SETUP_TOKEN` is compared with `!==` in `dashboard/src/routes/setup/+page.server.ts`, not in constant time. Compare SHA-256 digests with `timingSafeEqual`, as the SMS webhook does.
 - **[SECURITY] Recovery codes:** using one recovery code leaves the account's other unused codes valid. Decide whether a recovery login should invalidate or regenerate the rest.

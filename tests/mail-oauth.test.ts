@@ -243,17 +243,19 @@ describe("access token per mailbox", () => {
 
 describe("node-imap options", () => {
   test("an OAuth mailbox signs in with xoauth2, no password, and checks the server certificate", () => {
-    const options = imapOptions(oauthAccount(), "ya29.token");
+    const options = imapOptions(oauthAccount(), "66.102.1.108", "ya29.token");
     expect(options.xoauth2).toBe(xoauth2String("jane@gmail.com", "ya29.token"));
     expect(options.password).toBe("");
     expect(options.user).toBe("jane@gmail.com");
-    expect(options.host).toBe("imap.gmail.com");
+    // The socket goes to the checked address; the certificate is still checked against the name.
+    expect(options.host).toBe("66.102.1.108");
+    expect(options.tlsOptions?.servername).toBe("imap.gmail.com");
     expect(options.port).toBe(993);
     expect(options.tlsOptions?.rejectUnauthorized).toBe(true);
   });
 
   test("a password mailbox is unchanged", () => {
-    const options = imapOptions({ ...oauthAccount(), host: "imap.example.test", password: "pw", oauth: undefined });
+    const options = imapOptions({ ...oauthAccount(), host: "imap.example.test", password: "pw", oauth: undefined }, "9.9.9.9");
     expect(options.password).toBe("pw");
     expect(options.xoauth2).toBeUndefined();
     expect(options.tlsOptions?.rejectUnauthorized).toBe(false);

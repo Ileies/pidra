@@ -8,7 +8,7 @@ import { requireTenantId, type TenantId } from "../src/db/tenant-id";
 import { loadConfig } from "./config";
 import { saveCheckpoint, makeInitialCheckpoint } from "./checkpoint";
 import { loadErrors, getErrors } from "./errors";
-import { useWorkDir } from "./workdir";
+import { bindRun } from "./run-state";
 import { startProgress, pauseProgress, resumeProgress, getTokens } from "./progress";
 import { startMemoryWatchdog, setWatchdogRunId, setWatchdogState } from "./watchdog";
 import { printInventory } from "./inventory";
@@ -44,7 +44,7 @@ export interface ContextBuilderOptions {
    */
   seedOnly?: boolean;
   /**
-   * Redo everything downstream of extraction - synthesis, output files and DB seeding - reusing
+   * Redo everything downstream of extraction - synthesis, the document and DB seeding - reusing
    * the stored extractions. Skips the mail/Keep fetch and every extraction call, so it costs a
    * few synthesis calls rather than a full rebuild. Tasks and GitHub are re-fetched (they are
    * never indexed) but need no model calls.
@@ -57,19 +57,18 @@ async function seedOnlyRun(user: TenantId): Promise<void> {
   const { emails, notes } = await loadStoredExtractions(user);
   console.log(`\n=== Context Builder - seed-only ===\n`);
   console.log(`Re-seeding from ${emails.length} stored email and ${notes.length} stored note extractions.\n`);
-  // errors.json persists across runs, so count only what this invocation added.
-  const errorsBefore = getErrors().length;
   await runDbSeeding(user, batchContacts(emails), notes);
-  const added = getErrors().length - errorsBefore;
-  console.log(added > 0 ? `Seeding finished with ${added} new error(s) - see errors.json` : "Seeding complete.");
+  // No run row here, so the errors were only printed.
+  const added = getErrors().length;
+  console.log(added > 0 ? `Seeding finished with ${added} error(s), printed above` : "Seeding complete.");
 }
 
 /** Harvests `user`'s own mail, Keep and Tasks into that account's context; the job entry passes the owner. */
 export async function runContextBuilder(user: TenantId, options: ContextBuilderOptions = {}): Promise<void> {
   const { forceFull = false, forceUpdate = false, dryRun = false, seedOnly = false, fromIndex = false } = options;
 
-  useWorkDir(user);
-  await loadErrors();
+  bindRun(null);
+  await loadErrors(null);
   if (seedOnly) return seedOnlyRun(user);
 
   const memoryWatchdog = startMemoryWatchdog();
@@ -94,6 +93,9 @@ export async function runContextBuilder(user: TenantId, options: ContextBuilderO
 
   let dbRunId: string | undefined = resumable?.id;
   if (!dryRun && !dbRunId) dbRunId = await createRun(user, mode);
+  const run = dbRunId ? { user, runId: dbRunId } : null;
+  bindRun(run);
+  await loadErrors(run);
   setWatchdogRunId(user, dbRunId);
 
   let priorEmails: EmailExtraction[] = [];
@@ -121,8 +123,8 @@ export async function runContextBuilder(user: TenantId, options: ContextBuilderO
   if (!dryRun) await saveCheckpoint(state);
   startProgress(state);
 
-  // Snapshot to .checkpoint.json every 2s for external progress readers. Write-only: resume
-  // state comes from the DB row, never from this file.
+  // Snapshot to the run row every 2s for the dashboard. Resume never reads it: that works from the
+  // row's status and the stored extractions.
   const checkpointFlush = dryRun ? null : setInterval(() => {
     const tokens = getTokens();
     state.openaiTokensIn = tokens.tokensIn;
@@ -159,7 +161,7 @@ export async function runContextBuilder(user: TenantId, options: ContextBuilderO
   }
 
   if (dryRun) {
-    // Deliberately no DB write and no clearCheckpoint() here: a dry run reports the inventory
+    // Deliberately no DB write here: a dry run reports the inventory
     // and exits without disturbing the run history or an interrupted run's resume state.
     clearInterval(memoryWatchdog);
     if (checkpointFlush) clearInterval(checkpointFlush);
@@ -170,7 +172,7 @@ export async function runContextBuilder(user: TenantId, options: ContextBuilderO
 
   const extracted = await extractPhase(ctx, fetched, { emails: priorEmails, notes: priorNotes });
   const synthesis = await synthesizePhase(ctx, fetched, extracted);
-  const { totalIndexed, mdPath } = await finalizePhase(ctx, fetched, extracted, synthesis);
+  const { totalIndexed } = await finalizePhase(ctx, fetched, extracted, synthesis);
 
   clearInterval(memoryWatchdog);
   if (checkpointFlush) clearInterval(checkpointFlush);
@@ -178,8 +180,7 @@ export async function runContextBuilder(user: TenantId, options: ContextBuilderO
   const errors = getErrors();
   console.log(`\nContext Builder complete!`);
   console.log(`  Items indexed : ${totalIndexed}`);
-  if (mdPath) console.log(`  Output        : ${mdPath}`);
-  if (errors.length > 0) console.log(`  Errors logged : ${errors.length} (see context-builder/errors.json)`);
+  if (errors.length > 0) console.log(`  Errors logged : ${errors.length} (stored with the run)`);
 }
 
 // Guarded, because src/job.ts imports runContextBuilder to run the monthly update under systemd.

@@ -73,9 +73,9 @@ export const contextBuilderRuns = pgTable("context_builder_runs", {
   itemsSkipped: integer("items_skipped").default(0),
   sonnetTokensIn: integer("sonnet_tokens_in").default(0),
   sonnetTokensOut: integer("sonnet_tokens_out").default(0),
-  // Pointer at the archival JSON file `writeOutputFiles` writes. Recorded for reference only: no reader opens it, the harvest is `document`.
+  // Unread and no longer written: old rows point at an archival file from when the harvest was also kept on disk.
   outputPath: text("output_path"),
-  // The harvest itself, stored where every reader can reach it. Same shape as the JSON file `writeOutputFiles` writes.
+  // The harvest itself and its only copy (`ContextDocument` in context-builder/output/builder.ts).
   document: jsonb("document").$type<{
     generatedAt: string;
     date: string;
@@ -85,7 +85,10 @@ export const contextBuilderRuns = pgTable("context_builder_runs", {
     github: string;
     fullContext: string;
   }>(),
-  errorLog: jsonb("error_log").$type<{ source: string; error: string; ts: string }[]>(),
+  /** The run's failed items and phases, written by context-builder/errors.ts. */
+  errorLog: jsonb("error_log").$type<{ source: string; itemId?: string; error: string; ts: string }[]>(),
+  /** Live progress while `running` (`CheckpointState` in context-builder/checkpoint.ts); null once completed. */
+  progress: jsonb("progress"),
 }, (t) => [index("context_builder_runs_user_id_idx").on(t.userId), unique("context_builder_runs_owner_id_uq").on(t.userId, t.id)]);
 
 export const contextBuilderIndexedItems = pgTable("context_builder_indexed_items", {

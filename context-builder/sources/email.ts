@@ -1,6 +1,6 @@
 // IMAP source: reads headers for the lookback window, then fetches bodies only for new, non-automated
 // senders (read-only INBOX, via src/ingest/imap-client.ts). Called per account by phases/fetch.ts.
-// `skipIds` are Message-IDs already indexed. Never throws: failures go to errors.json.
+// `skipIds` are Message-IDs already indexed. Never throws: failures go to logError (../errors.ts).
 import type Imap from "imap";
 import { simpleParser } from "mailparser";
 import libmime from "libmime";

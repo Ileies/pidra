@@ -1,8 +1,7 @@
-// Progress snapshot written to context-builder/.checkpoint.json by run.ts (every 2s) and the
-// watchdog. Write-only: nothing reads it back, resume state lives in context_builder_runs.
-import { mkdir, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
-import { workDir } from "./workdir";
+// Progress snapshot written to context_builder_runs.progress by run.ts (every 2s) and the watchdog, for
+// the dashboard. The builder never reads it back: a resume works from the run row and the item index.
+import { latestWriter } from "./run-state";
+import { saveRunProgress } from "./run-tracking";
 
 export interface CheckpointState {
   runId: string;
@@ -16,23 +15,15 @@ export interface CheckpointState {
     synthesis: { done: boolean };
     dbSeed: { done: boolean };
   };
-  processedIds: Record<string, string[]>; // source → item IDs processed this run
   openaiTokensIn: number;
   openaiTokensOut: number;
 }
 
-const checkpointPath = () => resolve(workDir(), ".checkpoint.json");
+const store = latestWriter<CheckpointState>("progress", ({ user, runId }, state) => saveRunProgress(user, runId, state));
 
-export async function saveCheckpoint(state: CheckpointState): Promise<void> {
-  await mkdir(workDir(), { recursive: true });
-  await writeFile(checkpointPath(), JSON.stringify(state, null, 2), "utf-8");
-}
-
-export async function clearCheckpoint(): Promise<void> {
-  try {
-    await mkdir(workDir(), { recursive: true });
-    await writeFile(checkpointPath(), "{}", "utf-8");
-  } catch {}
+/** Best effort and a no-op without a bound run. Finishing the run clears the snapshot (`finalizeRun`). */
+export function saveCheckpoint(state: CheckpointState): Promise<void> {
+  return store(state);
 }
 
 export function makeInitialCheckpoint(runId: string, mode: "full" | "update"): CheckpointState {
@@ -48,7 +39,6 @@ export function makeInitialCheckpoint(runId: string, mode: "full" | "update"): C
       synthesis: { done: false },
       dbSeed: { done: false },
     },
-    processedIds: {},
     openaiTokensIn: 0,
     openaiTokensOut: 0,
   };

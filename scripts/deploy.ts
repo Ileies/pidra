@@ -45,9 +45,8 @@ const SERVICES = ["pidra-bridge", "pidra-dashboard"];
 /**
  * No gitignored file is synced. `.env` must never be: the two files carry the same keys with
  * different values (the server talks to Postgres locally, the workstation through a forward), so
- * copying either direction breaks the other machine. Same reasoning for the Context Builder's state
- * files (`.checkpoint.json`, `errors.json`): they are live run state of the server's own monthly
- * run, not a newer version of the workstation's. The harvest itself lives in Postgres.
+ * copying either direction breaks the other machine. The Context Builder's run state and its harvest
+ * live in Postgres, so it has no files to sync either.
  */
 
 /** The unit's DATA_DIR on pronix (pidra.nix). Everything the services write lives under it. */
@@ -219,17 +218,15 @@ else {
 }
 
 // The services write under REMOTE_DATA as the `pidra` user, and keep-auth.js writes as root. So the
-// directories are created and owned by pidra first. Missing state files are created empty:
-// errors.ts tolerates an empty file and the checkpoint is write-only.
-step("Handing the Context Builder's state to pidra");
+// directories are created and owned by pidra first, with an empty log for the dashboard's runs.
+step("Handing the Context Builder's directory to pidra");
 // One command per call, no loops: the server's login shell is fish, whose syntax differs from sh.
 const CB = `${REMOTE_DATA}/context-builder`;
 await remote(`install -d -m 0750 -o pidra -g pidra ${REMOTE_DATA}`);
 await remote(`install -d -m 0750 -o pidra -g pidra ${CB}`);
-for (const name of [".checkpoint.json", "errors.json", ".dashboard-run.log"]) {
-  await remote(`test -e ${CB}/${name} || install -m 0640 -o pidra -g pidra /dev/null ${CB}/${name}`);
-  await remote(`chown pidra:pidra ${CB}/${name}`);
-}
+const CB_LOG = `${CB}/.dashboard-run.log`;
+await remote(`test -e ${CB_LOG} || install -m 0640 -o pidra -g pidra /dev/null ${CB_LOG}`);
+await remote(`chown pidra:pidra ${CB_LOG}`);
 if ((await remote(`test -e ${CB}/.keep-token.json && echo yes || echo no`)) === "yes") {
   await remote(`chown pidra:pidra ${CB}/.keep-token.json && chmod 0600 ${CB}/.keep-token.json`);
 }

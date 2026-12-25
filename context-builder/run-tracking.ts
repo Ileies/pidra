@@ -8,6 +8,8 @@ import { contextBuilderRuns, contextBuilderIndexedItems } from "../src/db/schema
 import { eq, and, count, desc } from "drizzle-orm";
 import { pickSections } from "../src/pipeline/long-term-context";
 import type { ContextDocument } from "./output/builder";
+import type { CheckpointState } from "./checkpoint";
+import type { ErrorEntry } from "./errors";
 import type { EmailExtraction } from "./pipeline/extract-email";
 import type { NoteExtraction } from "./pipeline/extract-note";
 
@@ -90,15 +92,35 @@ export async function createRun(user: TenantId, mode: "full" | "update"): Promis
   return runRow.id;
 }
 
+/** Only a `running` row takes a snapshot, so a flush that lands after the run ended cannot bring one back. */
+export async function saveRunProgress(user: TenantId, id: string, progress: CheckpointState): Promise<void> {
+  await withPipelineUser(user, (tx) => tx.update(contextBuilderRuns)
+    .set({ progress })
+    .where(and(eq(contextBuilderRuns.userId, user), eq(contextBuilderRuns.id, id), eq(contextBuilderRuns.status, "running"))));
+}
+
+/** Replaces the run's whole error log; `errors.ts` holds the full list. */
+export async function saveRunErrors(user: TenantId, id: string, errorLog: ErrorEntry[]): Promise<void> {
+  await withPipelineUser(user, (tx) => tx.update(contextBuilderRuns)
+    .set({ errorLog })
+    .where(and(eq(contextBuilderRuns.userId, user), eq(contextBuilderRuns.id, id))));
+}
+
+export async function loadRunErrors(user: TenantId, id: string): Promise<ErrorEntry[]> {
+  const [row] = await withPipelineUser(user, (tx) => tx.select({ errorLog: contextBuilderRuns.errorLog }).from(contextBuilderRuns)
+    .where(and(eq(contextBuilderRuns.userId, user), eq(contextBuilderRuns.id, id))));
+  return row?.errorLog ?? [];
+}
+
 /**
- * Marks the run completed; false when it is not `running` for `user` (foreign, missing or already
+ * Marks the run completed and clears its progress snapshot; false when it is not `running` for `user` (foreign, missing or already
  * finished), so a completed record is never rewritten. `document` null means synthesis produced
  * nothing usable, so loaders skip this row; a document that breaks the heading contract throws.
  */
 export async function finalizeRun(
   user: TenantId,
   id: string,
-  fields: { itemsIndexed: number; outputPath: string | null; document: ContextDocument | null },
+  fields: { itemsIndexed: number; document: ContextDocument | null },
 ): Promise<boolean> {
   if (fields.document && missingSections(fields.document.fullContext).length > 0) {
     throw new Error("Context document is missing required headings");
@@ -109,8 +131,8 @@ export async function finalizeRun(
       status: "completed",
       completedAt: new Date().toISOString(),
       itemsIndexed: fields.itemsIndexed,
-      outputPath: fields.outputPath,
       document: fields.document,
+      progress: null,
     })
     .where(and(eq(contextBuilderRuns.userId, user), eq(contextBuilderRuns.id, id), eq(contextBuilderRuns.status, "running")))
     .returning({ id: contextBuilderRuns.id }));

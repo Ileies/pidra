@@ -1,6 +1,6 @@
 // Keep source: pulls notes through keep-api.ts (credentials from env or the token file written by
 // scripts/keep-auth.ts). fetchKeepNotes is the ONLY exit for Keep content, so the label exclusion below
-// holds for every consumer. Any failure is logged to errors.json and yields no notes.
+// holds for every consumer. Any failure is logged (../errors.ts) and yields no notes.
 import { resolve } from "node:path";
 import { CONTEXT_BUILDER_DIR } from "../../src/config/data-dir";
 import { logError } from "../errors";

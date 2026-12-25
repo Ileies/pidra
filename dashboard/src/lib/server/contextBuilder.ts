@@ -9,8 +9,8 @@ import { isOwnerAccount } from "$pipeline/db/owner";
 // The repo root. `vite dev` runs with cwd = dashboard/ (the tool lives one level up), but a build
 // started from the root has cwd = the root, so only step up when the cwd really is dashboard/.
 const PROJECT_ROOT = basename(process.cwd()) === "dashboard" ? resolve(process.cwd(), "..") : process.cwd();
-// Same directory the root's Context Builder writes (src/config/data-dir.ts): the owner's files sit
-// in it, every other account's in `accounts/<id>` beneath it.
+// Holds only the log of runs started here; progress and errors are on the run's row. Same layout as
+// src/config/data-dir.ts: the owner's log sits in it, every other account's in `accounts/<id>` beneath it.
 const CONTEXT_BUILDER_DIR = resolve(PROJECT_ROOT, DATA_DIR, "context-builder");
 const dirFor = (user: TenantId) => isOwnerAccount(user) ? CONTEXT_BUILDER_DIR : resolve(CONTEXT_BUILDER_DIR, "accounts", user);
 
@@ -65,16 +65,6 @@ export interface ContextBuilderStatus {
 /** One child per account: a run is tracked, stopped and refused for the account that started it, never for another. */
 const children = new Map<TenantId, ReturnType<typeof Bun.spawn>>();
 
-async function readJsonFile<T>(path: string): Promise<T | null> {
-  try {
-    const raw = await readFile(path, "utf-8");
-    if (!raw.trim() || raw.trim() === "{}") return null;
-    return JSON.parse(raw) as T;
-  } catch {
-    return null;
-  }
-}
-
 async function getRssMb(pid: number): Promise<number | null> {
   try {
     const status = await readFile(`/proc/${pid}/status`, "utf-8");
@@ -94,19 +84,14 @@ function isAlive(pid: number): boolean {
   }
 }
 
-/** The run row, process handle and progress files shown are all the account's own. */
+/** The newest run's row (with its progress and errors) and the process handle shown are all the account's own. */
 export async function getStatus(user: TenantId): Promise<ContextBuilderStatus> {
-  const dir = dirFor(user);
-  const [dbRunRows, checkpoint, errors] = await Promise.all([
-    userQuery(user)<DbRun>`
-      SELECT id, mode, status, started_at, completed_at, items_indexed
-      FROM public.context_builder_runs WHERE user_id = ${user}
-      ORDER BY started_at DESC, id DESC LIMIT 1`,
-    readJsonFile<CheckpointState>(resolve(dir, ".checkpoint.json")),
-    readJsonFile<CbError[]>(resolve(dir, "errors.json")),
-  ]);
-
-  const dbRun = dbRunRows[0] as DbRun | undefined ?? null;
+  const [row] = await userQuery(user)<DbRun & { progress: CheckpointState | null; error_log: CbError[] | null }>`
+    SELECT id, mode, status, started_at, completed_at, items_indexed, progress, error_log
+    FROM public.context_builder_runs WHERE user_id = ${user}
+    ORDER BY started_at DESC, id DESC LIMIT 1`;
+  const { progress = null, error_log = null, ...run } = row ?? {};
+  const dbRun = row ? run as DbRun : null;
   const trackedPid = children.get(user)?.pid ?? null;
   const alive = trackedPid != null && isAlive(trackedPid);
   const rssMb = alive && trackedPid != null ? await getRssMb(trackedPid) : null;
@@ -117,8 +102,8 @@ export async function getStatus(user: TenantId): Promise<ContextBuilderStatus> {
     pid: alive ? trackedPid : null,
     rssMb,
     dbRun,
-    checkpoint,
-    errors: errors ?? [],
+    checkpoint: progress,
+    errors: error_log ?? [],
   };
 }
 

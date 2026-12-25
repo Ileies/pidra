@@ -1,6 +1,5 @@
-// Phase 4 (called by run.ts): writes the archival output files, seeds contacts/rule notes,
-// marks the run completed and clears the checkpoint. runDbSeeding is also the whole of --seed-only.
-import { clearCheckpoint } from "../checkpoint";
+// Phase 4 (called by run.ts): seeds contacts/rule notes, stores the document and marks the run
+// completed. runDbSeeding is also the whole of --seed-only.
 import { logError } from "../errors";
 import { stopProgress, updateProgress } from "../progress";
 import { finalizeRun } from "../run-tracking";
@@ -10,7 +9,7 @@ import type { NoteExtraction } from "../pipeline/extract-note";
 import type { SynthesisResult } from "../pipeline/synthesize";
 import { seedContacts, seedRuleNotes } from "../output/db-writer";
 import type { TenantId } from "../../src/db/tenant-id";
-import { writeOutputFiles, type ContextDocument } from "../output/builder";
+import { buildDocument } from "../output/builder";
 import type { RunCtx } from "./context";
 import type { Fetched } from "./fetch";
 
@@ -34,27 +33,15 @@ export async function runDbSeeding(
   }
 }
 
-/** Writes the output files, seeds the target tables, records the run and clears the checkpoint. Returns the item count and the markdown path. */
+/** Seeds the target tables and records the run with its document. Returns the item count. */
 export async function finalizePhase(
   ctx: RunCtx,
   fetched: Pick<Fetched, "taskItems" | "githubRepos">,
   extracted: { emailExtractions: EmailExtraction[]; noteExtractions: NoteExtraction[] },
   synthesis: { parts: Omit<SynthesisResult, "fullContext">; fullContext: string },
-): Promise<{ totalIndexed: number; mdPath: string }> {
-  const { user, state, config, dbRunId, today } = ctx;
+): Promise<{ totalIndexed: number }> {
+  const { user, state, dbRunId, today } = ctx;
   const { emailExtractions, noteExtractions } = extracted;
-
-  let jsonPath = "";
-  let mdPath = "";
-  let document: ContextDocument | null = null;
-  try {
-    const paths = await writeOutputFiles({ ...synthesis.parts, fullContext: synthesis.fullContext }, config.outputDir, today);
-    jsonPath = paths.jsonPath;
-    mdPath = paths.mdPath;
-    document = paths.document;
-  } catch (err) {
-    await logError("phase:output", err);
-  }
 
   await runDbSeeding(user, batchContacts(emailExtractions), noteExtractions);
   state.phases.dbSeed.done = true;
@@ -65,15 +52,13 @@ export async function finalizePhase(
   if (dbRunId) {
     // The document column is how every downstream reader finds the harvest, so a failed synthesis
     // (empty fullContext) records null rather than an unreadable document.
-    const usable = synthesis.fullContext ? document : null;
+    const document = synthesis.fullContext ? buildDocument({ ...synthesis.parts, fullContext: synthesis.fullContext }, today) : null;
     await finalizeRun(user, dbRunId, {
       itemsIndexed: totalIndexed,
-      outputPath: usable && jsonPath ? jsonPath : null,
-      document: usable,
+      document,
     });
   }
 
-  await clearCheckpoint();
   stopProgress();
-  return { totalIndexed, mdPath };
+  return { totalIndexed };
 }

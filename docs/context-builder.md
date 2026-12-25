@@ -23,17 +23,17 @@ The files hold the summaries and the document, not raw bodies or the full corpus
 | From index | `--from-index` | Rebuilds synthesis, output and seeds from stored extractions with a full synthesis; Tasks and GitHub are refetched. |
 | Seed only | `--seed-only` | Reapplies the two DB seeds (contacts, rule notes) from stored extractions; no fetch, no model calls. |
 
-State lives in three places: `context_builder_runs` (status, the document, item counts), `context_builder_indexed_items` (the persistent skip set and stored extraction JSON) and, on the machine that ran it, `.checkpoint.json` (a progress snapshot that is written but never read back: resume runs from the DB row) and `errors.json` (error records persisted across runs), both under `DATA_DIR/context-builder` (the owner's) or the account's own directory (below). An update whose delta exceeds 30% of the index prints a full-rebuild recommendation and proceeds. `hasCompletedRun(user)` (`run-tracking.ts`) is what separates a first build from the monthly delta.
+State lives in the database: `context_builder_runs` (status, the document, item counts, `progress`, `error_log`) and `context_builder_indexed_items` (the persistent skip set and stored extraction JSON). `progress` is a snapshot written every 2 s for the dashboard and cleared on completion; the builder never reads it (resume works from the run row and the stored extractions). `error_log` is per run: a resumed run keeps its records, any other starts empty, and a dry run or `--seed-only` only prints errors. An update whose delta exceeds 30% of the index prints a full-rebuild recommendation and proceeds. `hasCompletedRun(user)` (`run-tracking.ts`) is what separates a first build from the monthly delta.
 
 ## Accounts
 
 The Context Builder runs per account: `runContextBuilder(user, ...)` takes the account first. The CLI entry reads it from `PIDRA_CONTEXT_BUILDER_USER` and falls back to `ownerUserId()`; the dashboard sets that variable on its child and leaves `PIDRA_OWNER_USER_ID` as deployed, because that variable decides whose credentials are the owner's (`isOwnerAccount`) and handing it to a non-owner child would expose the owner's Keep, Tasks and GitHub.
 
-- **Files.** `contextBuilderDirFor(user)` and `contextBuilderOutputDirFor(user)` (`src/config/data-dir.ts`): the owner keeps the original `DATA_DIR/context-builder/` (and `CONTEXT_BUILDER_OUTPUT_DIR`), every other account gets `DATA_DIR/context-builder/accounts/<id>/` with its own `.checkpoint.json`, `errors.json`, `.dashboard-run.log` and `output/`. `context-builder/workdir.ts` holds the current directory (`runContextBuilder` sets it through `useWorkDir(user)`; `checkpoint.ts` and `errors.ts` read it); a process runs one build at a time. The Keep token file stays shared: it is the owner's.
+- **Files.** The only file a run leaves is `.dashboard-run.log`, for runs started from the dashboard; it can contain mailbox addresses. The owner's sits in `DATA_DIR/context-builder/`, another account's in `DATA_DIR/context-builder/accounts/<id>/` (`contextBuilderDirFor`, `src/config/data-dir.ts`). The Keep token file stays shared: it is the owner's. A process runs one build at a time.
 - **Sources.** Keep, Google Tasks and GitHub use credentials from the environment, so they are fetched for the owner only. Another account harvests its stored mailboxes only.
 - **Starting from the dashboard.** The dashboard tracks one child per account. A non-owner start is refused with 429 while its newest run (of any outcome) is younger than `CONTEXT_BUILDER_MIN_INTERVAL_HOURS` (default 24, 0 disables), because a harvest reads a whole mailbox and costs model spend that no allowance covers. The owner is exempt.
 
-A failed source does not abort the run; synthesis uses what arrived. Check `errors.json` timestamps and source counts before treating a completed run as full coverage.
+A failed source does not abort the run; synthesis uses what arrived. Check the run's `error_log` and source counts before treating a completed run as full coverage.
 
 ## Document contract and daily use
 
@@ -49,7 +49,7 @@ A failed source does not abort the run; synthesis uses what arrived. Check `erro
 
 Both Context Builder synthesis prompts share one `DOCUMENT_STRUCTURE` constant. `phases/synthesize.ts` checks the result: a patch missing a section is rebuilt in full, and a document that still fails is not recorded, so the last good harvest stays the newest one. Update mode patches the newest run whose document parses, and the daily pipeline likewise scans the last five completed runs for a usable document.
 
-`context_builder_runs.document` is the only place the harvest is read from, which makes it independent of which machine ran it: the daily loader, update mode's `loadPreviousDocument` and the dashboard read nothing from disk. A completed run with only `output_path` set counts as "recorded no document" and is skipped. The `output_path` column and the archival `context-YYYY-MM-DD.json`/`.md` files stay, but nothing reads them, and the deploy no longer sends them to pronix.
+`context_builder_runs.document` is the only place the harvest is read from, which makes it independent of which machine ran it: the daily loader, update mode's `loadPreviousDocument` and the dashboard read nothing from disk. A completed run with only `output_path` set counts as "recorded no document" and is skipped. It is also the only copy: no archival files are written, and the `output_path` column is no longer written or read.
 
 The harvested document, entities and contacts are read-only inputs to the daily pipeline; corrections go through `src/context/corrections.ts`. Standing rules are the exception: they are ordinary notes, a separate mutable layer (`docs/architecture-rules.md`). Seeding rules:
 

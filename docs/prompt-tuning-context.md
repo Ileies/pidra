@@ -57,9 +57,9 @@ Functional, not stylistic:
 
 ## Output language and prompt tags
 
-Prompt text may contain `{{tag}}` placeholders, filled in one pass by `renderPrompt` (`src/ai/prompt-vars.ts`) from values the code chose. The only tag is `{{language}}`, the English name of the owner's content language. `activePrompt()` returns the rendered text; `resolveActivePrompts()` stays raw, so the weekly meta-run (which proposes prompt diffs) sees the template as written. An unknown tag is left in place and logged.
+Prompt text may contain `{{tag}}` placeholders, filled in one pass by `renderPrompt` (`src/ai/prompt-vars.ts`) from values the code chose. The only tag is `{{language}}`, the English name of the account's content language. `activePrompt()` returns the rendered text; `resolveActivePrompts()` stays raw, so the weekly meta-run (which proposes prompt diffs) sees the template as written. An unknown tag is left in place and logged.
 
-The reader-facing sections (`LANGUAGE_SECTIONS` in `src/ai/prompt-catalog.ts`: `section1`, `section2`, `news`, `quick_actions`, `questions`, `question_discovery`) carry the shared `OUTPUT_LANGUAGE` rule from `src/ai/prompts/language.ts`. It keeps what code parses in English: `##` and fixed `###` headings, refs comments, and SYSTEM block keys and fixed values. Never translate those in a prompt edit. A DB prompt version written without `{{language}}` ignores the setting and logs a warning, so keep the tag when approving a rewrite. Extraction and the news desks stay English on purpose.
+The reader-facing sections (`LANGUAGE_SECTIONS` in `src/ai/prompt-catalog.ts`: `section1`, `section2`, `news`, `quick_actions`, `questions`, `question_discovery`) carry the shared `OUTPUT_LANGUAGE` rule from `src/ai/prompts/language.ts`. It keeps what code parses in English: `##` and fixed `###` headings, refs comments, and SYSTEM block keys and fixed values. Never translate those in a prompt edit. A DB prompt version written without `{{language}}` ignores the setting and logs a warning, so keep the tag when approving a rewrite. Extraction and the news desks stay English on purpose: for the desks, `news/validate` compares headlines by English content words and matches `region` against English country names, and the editor writes in the account's language.
 
 ## Ongoing stories
 

@@ -92,4 +92,4 @@ A **partial** ingest failure is not a failed run. Phase 1 settles all sources in
 
 Token use and web-search counts are tracked per run and per step and shown on `/runs`; cost renders only when `PUBLIC_MODEL_PRICE_IN_PER_MTOK` and `PUBLIC_MODEL_PRICE_OUT_PER_MTOK` are set. Prices are list prices, and every call except speech runs on the `flex` service tier, so real spend is lower than the figure shown.
 
-The news desks are the largest daily cost: most of their input tokens are search results. Brave calls are billed per call on top of tokens, are capped at 30 per day across all callers, and appear in the report's "web searches" figure rather than its cost.
+The news desks are the largest daily cost: most of their input tokens are search results. Brave calls are billed per call on top of tokens, are paid with each account's own Brave key (entered under Settings; without one the briefing has no news), are capped at 30 per account and UTC day, and appear in the report's "web searches" figure rather than its cost.

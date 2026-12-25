@@ -3,7 +3,7 @@
 See `docs/todo/README.md` for the conventions this list follows.
 
 - **[FEATURE]** Questions queue: a "topic/desk drift" candidate source. Ask only when a news desk's items are measurably and consistently rated low over time, never on a fixed interval. Needs enough real ratings (`feedback_events`) and quick-action outcomes (`report_actions`) to measure first, which depends on the week of use in `docs/todo/user.md`. It then joins the queue like the existing candidate sources (`src/pipeline/stale-context-questions.ts`)
-- **[TUNING]** Crowded-mailbox skim (`src/ai/prompts/mail-skim.ts`): the title step can lose a mail that matters. With 893 stored mails taken as one day, 9 of 152 that had passed the gate were lost there (among them an invoice, a security alert and a contact-form message). Tune it, and run a real mailbox with about 1000 new mails in one day end to end, which has not been done
+- **[TUNING]** Crowded-mailbox skim (`src/ai/prompts/mail-skim.ts`): the title step can lose a mail that matters. With 893 stored mails taken as one day, 9 of 152 that had passed the gate were lost there (among them an invoice, a security alert and a contact-form message). Replayed day by day over the owner's 54 days with more than 20 new mails (120 days up to 2026-12-25), it lost 1 of 91. Reading a mail in full when its sender had one that passed the gate on an earlier day would have saved that one for 20 more full reads in all. In the 893 test another 47 fell under `FULL_READS`; the busiest real day so far had 36 mails. Not done yet: a real mailbox with about 1000 new mails in one day end to end
 
 ## Phase 7: passive context sources
 

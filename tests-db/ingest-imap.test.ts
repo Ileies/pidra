@@ -11,8 +11,12 @@ const connection = {
   mails: [] as string[],
   searches: [] as unknown[],
   opened: [] as string[],
+  /** Mails asked for per fetch, and how many fetches are answered before the connection is gone. */
+  fetches: [] as number[],
+  answers: Infinity,
   ended: 0,
   searchError: null as Error | null,
+  diesSearching: false,
   connectError: null as Error | null,
 };
 const unsubscribeLookups: string[] = [];
@@ -20,7 +24,8 @@ const unsubscribeLookups: string[] = [];
 mock.module("../src/ingest/imap-client", () => ({
   openImap: async () => {
     if (connection.connectError) throw connection.connectError;
-    return {
+    const imap: EventEmitter = Object.assign(new EventEmitter(), {
+      state: "authenticated",
       end: () => connection.ended++,
       openBox: (folder: string, _readOnly: boolean, cb: (err: Error | null) => void) => {
         connection.opened.push(folder);
@@ -29,12 +34,23 @@ mock.module("../src/ingest/imap-client", () => ({
       search: (criteria: unknown, cb: (err: Error | null, uids: number[]) => void) => {
         connection.searches.push(criteria);
         if (connection.searchError) return cb(connection.searchError, []);
+        if (connection.diesSearching) {
+          // What node-imap does on a reset socket: an error, the close, and no answer to the search.
+          queueMicrotask(() => { imap.emit("error", new Error("read ECONNRESET")); imap.emit("close", true); });
+          return;
+        }
         cb(null, connection.mails.map((_, i) => i + 1));
       },
-      fetch: () => {
+      fetch: (uids: number[]) => {
+        connection.fetches.push(uids.length);
         const fetch = new EventEmitter();
+        if (connection.fetches.length > connection.answers) {
+          // A dead connection: the socket closes and the fetch itself never says anything.
+          queueMicrotask(() => imap.emit("close", false));
+          return fetch;
+        }
         queueMicrotask(() => {
-          for (const mail of connection.mails) {
+          for (const mail of uids.map((uid) => connection.mails[uid - 1]!)) {
             const msg = new EventEmitter();
             const body = new EventEmitter();
             fetch.emit("message", msg);
@@ -46,7 +62,8 @@ mock.module("../src/ingest/imap-client", () => ({
         });
         return fetch;
       },
-    };
+    });
+    return imap;
   },
 }));
 mock.module("../src/ingest/unsubscribe", () => ({
@@ -91,7 +108,7 @@ const items = () => db.select().from(rawItems).orderBy(rawItems.messageId);
 const drops = () => db.select().from(ingestDrops).orderBy(ingestDrops.messageId);
 
 beforeEach(async () => {
-  Object.assign(connection, { mails: [], searches: [], opened: [], ended: 0, searchError: null, connectError: null });
+  Object.assign(connection, { mails: [], searches: [], opened: [], fetches: [], answers: Infinity, diesSearching: false, ended: 0, searchError: null, connectError: null });
   unsubscribeLookups.length = 0;
   delete process.env.IMAP_LOOKBACK_DAYS;
   await database.sql`truncate raw_items, ingest_drops, source_quality cascade`;
@@ -145,10 +162,11 @@ describe("what is stored", () => {
     expect(text).not.toMatch(/<(p|b|img|style)|color:red/);
   });
 
-  test("more mails than one parse batch are all stored", async () => {
+  test("many mails are downloaded and stored a few at a time, never all at once", async () => {
     connection.mails = Array.from({ length: 19 }, () => mail({ from: "Bob <bob@example.com>" }));
     expect(await ingest()).toBe(19);
     expect(await items()).toHaveLength(19);
+    expect(connection.fetches).toEqual([8, 8, 3]);
   });
 });
 
@@ -280,6 +298,23 @@ describe("the connection", () => {
     expect(await su`select user_id from raw_items order by user_id`).toHaveLength(2);
     expect(await su`select user_id from ingest_drops where user_id = ${other}`).toHaveLength(1);
     expect((await su`select raw_content from raw_items where user_id = ${other}`)[0].raw_content).toBe("theirs");
+  });
+
+  test("a connection lost between two batches fails instead of waiting forever, and what was stored stays", async () => {
+    connection.mails = Array.from({ length: 19 }, () => mail({ from: "Bob <bob@example.com>" }));
+    connection.answers = 1;
+    await expect(ingest()).rejects.toThrow("The mail server closed the connection");
+    expect(await items()).toHaveLength(8);
+    expect(connection.ended).toBe(1);
+    connection.answers = Infinity;
+    expect(await ingest()).toBe(11);
+  });
+
+  test("a connection lost during the search fails instead of waiting forever", async () => {
+    connection.mails = [mail()];
+    connection.diesSearching = true;
+    await expect(ingest()).rejects.toThrow("The mail server closed the connection");
+    expect(connection.ended).toBe(1);
   });
 
   test("a connection error propagates", async () => {

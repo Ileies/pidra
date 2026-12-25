@@ -11,34 +11,43 @@ import { findUnsubscribeLink } from "./unsubscribe";
 import type { NewsletterConfig } from "../config/newsletter-sources";
 import type { EmailAccount } from "../config/email-accounts";
 
-const PARSE_BATCH = 8;
+/**
+ * Mails downloaded, parsed and stored together. They come whole, attachments included, so this is what keeps a
+ * mailbox with thousands of new mails from filling the server's memory.
+ */
+const BATCH = 8;
 
-function fetchMessagesSince(imap: Imap, folder: string, since: Date): Promise<Buffer[]> {
-  return new Promise((resolve, reject) => {
-    imap.openBox(folder, true, (err) => {
-      if (err) return reject(err);
+/** Settles with `work`, or rejects when the connection closes first: node-imap never answers a request on a lost connection. */
+function whileConnected<T>(imap: Imap, work: (resolve: (value: T) => void, reject: (err: Error) => void) => void): Promise<T> {
+  let lost: () => void;
+  return new Promise<T>((resolve, reject) => {
+    lost = () => reject(new Error("The mail server closed the connection"));
+    if (imap.state === "disconnected") return lost();
+    imap.once("close", lost);
+    work(resolve, reject);
+  }).finally(() => imap.removeListener("close", lost));
+}
 
-      imap.search([["SINCE", since]], (err, uids) => {
-        if (err) return reject(err);
-        if (uids.length === 0) return resolve([]);
+const searchSince = (imap: Imap, folder: string, since: Date) => whileConnected<number[]>(imap, (resolve, reject) => {
+  imap.openBox(folder, true, (err) => {
+    if (err) return reject(err);
+    imap.search([["SINCE", since]], (err, uids) => (err ? reject(err) : resolve(uids)));
+  });
+});
 
-        const buffers: Buffer[] = [];
-        const fetch = imap.fetch(uids, { bodies: "" });
-
-        fetch.on("message", (msg) => {
-          const chunks: Buffer[] = [];
-          msg.on("body", (stream) => {
-            stream.on("data", (chunk) => chunks.push(chunk));
-            stream.on("end", () => buffers.push(Buffer.concat(chunks)));
-          });
-        });
-
-        fetch.once("error", reject);
-        fetch.once("end", () => resolve(buffers));
-      });
+const fetchMessages = (imap: Imap, uids: number[]) => whileConnected<Buffer[]>(imap, (resolve, reject) => {
+  const buffers: Buffer[] = [];
+  const fetch = imap.fetch(uids, { bodies: "" });
+  fetch.on("message", (msg) => {
+    const chunks: Buffer[] = [];
+    msg.on("body", (stream) => {
+      stream.on("data", (chunk) => chunks.push(chunk));
+      stream.on("end", () => buffers.push(Buffer.concat(chunks)));
     });
   });
-}
+  fetch.once("error", reject);
+  fetch.once("end", () => resolve(buffers));
+});
 
 /**
  * Phase 1 IMAP ingest for one account: fetches mail since `since` into `raw_items` (`message_id`
@@ -46,8 +55,9 @@ function fetchMessagesSince(imap: Imap, folder: string, since: Date): Promise<Bu
  * run, 1 to 3 days back); omitted, it is `IMAP_LOOKBACK_DAYS` (default 1) before now. ./sources.ts decides
  * newsletter vs personal; the first mail of each newsletter source also
  * fills `source_quality.unsubscribe_url`. `checkedUnsubscribeSources` is shared across accounts and
- * mutated. Returns how many items were stored. Connection errors throw. Every write is its own short
- * scoped unit for `user`; the mailbox fetch and the unsubscribe fallback run with no DB connection held.
+ * mutated. Returns how many items were stored. Connection errors throw, and keep the batches stored before them.
+ * Every write is its own short scoped unit for `user`; the mailbox fetch and the unsubscribe fallback run with no DB
+ * connection held.
  */
 export async function ingestImapAccount(user: TenantId, account: EmailAccount, runDate: string, newsletterConfig: NewsletterConfig, rssSourceNames: Set<string>, checkedUnsubscribeSources: Set<string>, sinceOverride?: Date): Promise<number> {
   console.log(`[Ingest/IMAP] [${account.user}] Connecting to ${account.host}...`);
@@ -55,15 +65,27 @@ export async function ingestImapAccount(user: TenantId, account: EmailAccount, r
   const imap = await openImap(account);
   const since = sinceOverride ?? imapSince(new Date(), null, parseInt(process.env.IMAP_LOOKBACK_DAYS ?? "1"));
 
-  let raw: Buffer[];
+  // The socket closes right after an error, which is what `whileConnected` reports; unheard, the event would end the process.
+  imap.on("error", (err: Error) => console.error(`[Ingest/IMAP] [${account.user}] Connection error: ${err.message}`));
   try {
-    raw = await fetchMessagesSince(imap, account.folder ?? "INBOX", since);
+    const uids = await searchSince(imap, account.folder ?? "INBOX", since);
+    console.log(`[Ingest/IMAP] [${account.user}] Found ${uids.length} messages`);
+    return await storeMessages(user, account, imap, uids, runDate, { newsletterConfig, rssSourceNames, checkedUnsubscribeSources });
   } finally {
     imap.end();
   }
+}
 
-  console.log(`[Ingest/IMAP] [${account.user}] Fetched ${raw.length} messages`);
+interface IngestPolicy {
+  newsletterConfig: NewsletterConfig;
+  rssSourceNames: Set<string>;
+  checkedUnsubscribeSources: Set<string>;
+}
 
+async function storeMessages(
+  user: TenantId, account: EmailAccount, imap: Imap, uids: number[], runDate: string,
+  { newsletterConfig, rssSourceNames, checkedUnsubscribeSources }: IngestPolicy,
+): Promise<number> {
   // This account's drops for this date are rewritten, not appended to: Phase 1 is wrapped in
   // `withRetry`, and three attempts must not read as three times the mail.
   await withPipelineUser(user, (tx) => tx.delete(ingestDrops)
@@ -74,8 +96,8 @@ export async function ingestImapAccount(user: TenantId, account: EmailAccount, r
   const seen = new Set<string>();
   const policy = { accountId: account.user, ignore: account.ignore, mailboxKind: account.kind, newsletterConfig, rssSourceNames };
 
-  for (let start = 0; start < raw.length; start += PARSE_BATCH) {
-    const batch = await Promise.all(raw.slice(start, start + PARSE_BATCH).map(parseImapMessage));
+  for (let start = 0; start < uids.length; start += BATCH) {
+    const batch = await Promise.all((await fetchMessages(imap, uids.slice(start, start + BATCH))).map(parseImapMessage));
     const known = await existingMessageIds(user, batch.flatMap((p) => (p.messageId ? [p.messageId] : [])));
     const drops: (typeof ingestDrops.$inferInsert)[] = [];
     const items: (typeof rawItems.$inferInsert)[] = [];

@@ -42,6 +42,10 @@
     <a href="/settings/newsletters/rules" class="tap shrink-0 text-xs text-surface-400 hover:text-primary-300">Email sender rules &rarr;</a>
   </div>
 
+  {#if !data.rss}
+    <p class="text-sm text-warning-400">Your package reads newsletters from your mail only. Feeds listed here are kept but not read.</p>
+  {/if}
+
   <form
     method="POST"
     action="?/createFeed"

@@ -3,6 +3,7 @@ import { fail } from "@sveltejs/kit";
 import { bridgeAction } from "#lib/server/bridge.js";
 import { NewsletterSettingsError, createFeed, listFeeds } from "#lib/server/newsletters.js";
 import { onboardingState } from "#lib/server/onboarding.js";
+import { loadPackage } from "#lib/server/package.js";
 import { requestUser } from "#lib/server/requestUser.js";
 import { SettingsError, loadSettings, saveLanguages } from "#lib/server/settings.js";
 import { STARTER_FEEDS } from "#lib/onboarding.js";
@@ -15,8 +16,8 @@ import { STARTER_FEEDS } from "#lib/onboarding.js";
  */
 export const load: PageServerLoad = async ({ locals }) => {
   const user = requestUser(locals);
-  const [state, settings, feeds] = await Promise.all([onboardingState(user), loadSettings(user), listFeeds(user)]);
-  return { state, contentLanguage: settings.contentLanguage, addedFeeds: feeds.map((feed) => feed.url) };
+  const [state, settings, feeds, pkg] = await Promise.all([onboardingState(user), loadSettings(user), listFeeds(user), loadPackage(user)]);
+  return { rss: pkg.rss, assistant: pkg.agentMessages !== 0, state, contentLanguage: settings.contentLanguage, addedFeeds: feeds.map((feed) => feed.url) };
 };
 
 export const actions: Actions = {

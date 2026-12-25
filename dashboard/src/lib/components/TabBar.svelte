@@ -10,6 +10,7 @@
   import { page } from "$app/state";
   import { afterNavigate } from "$app/navigation";
   import { ROUTES, TABS, MORE_ICON, routeFor } from "#lib/routes.js";
+  import { accountPackage } from "#lib/accountPackage.svelte.js";
   import { navBadges } from "#lib/navBadges.svelte.js";
   import CountBadge from "#lib/components/CountBadge.svelte";
   import NavLink from "#lib/components/NavLink.svelte";
@@ -25,6 +26,8 @@
 
   const current = $derived(routeFor(page.route.id));
   const badges = $derived(navBadges.counts);
+
+  const tabs = $derived(TABS.filter(accountPackage.shows));
 
   /** Everything the tab bar does not already reach, minus header-icon and settings-only pages. */
   const sheetRoutes = $derived(ROUTES.filter((route) => route.tab === undefined && !route.headerIcon && !route.hidden));
@@ -65,9 +68,9 @@
 <nav
   aria-label="Primary"
   class="mouse:hidden fixed inset-x-0 bottom-0 z-30 border-t border-surface-700 bg-surface-900
-         pb-[var(--safe-b)] grid grid-cols-4"
+         pb-[var(--safe-b)] grid {tabs.length === TABS.length ? 'grid-cols-4' : 'grid-cols-3'}"
 >
-  {#each TABS as tab (tab.href)}
+  {#each tabs as tab (tab.href)}
     <NavLink entry={tab} variant="tab" current={current?.href === tab.href} />
   {/each}
 

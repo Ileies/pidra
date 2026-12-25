@@ -1,6 +1,7 @@
 import type { Actions, PageServerLoad } from "./$types";
 import { fail } from "@sveltejs/kit";
 import { NewsletterSettingsError, listFeeds, createFeed, updateFeed, deleteFeed } from "#lib/server/newsletters.js";
+import { loadPackage } from "#lib/server/package.js";
 import { requestUser } from "#lib/server/requestUser.js";
 
 const field = (data: FormData, name: string) => String(data.get(name) ?? "");
@@ -13,7 +14,11 @@ function settingsError(err: unknown) {
   throw err;
 }
 
-export const load: PageServerLoad = async ({ locals }) => ({ feeds: await listFeeds(requestUser(locals)) });
+export const load: PageServerLoad = async ({ locals }) => {
+  const user = requestUser(locals);
+  const [feeds, { rss }] = await Promise.all([listFeeds(user), loadPackage(user)]);
+  return { feeds, rss };
+};
 
 export const actions: Actions = {
   createFeed: async ({ request, locals }) => {

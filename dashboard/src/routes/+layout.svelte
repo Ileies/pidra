@@ -19,6 +19,7 @@
   import SyncSheet from "#lib/offline/SyncSheet.svelte";
   import FirstSync from "#lib/offline/FirstSync.svelte";
   import { navBadges } from "#lib/navBadges.svelte.js";
+  import { accountPackage } from "#lib/accountPackage.svelte.js";
   import { poll } from "#lib/offline/poll.js";
   import { navigating } from "$app/state";
   import { beforeNavigate } from "$app/navigation";
@@ -69,6 +70,12 @@
   $effect(() => {
     void page.data;
     if (!localProfileMode && loggedIn) void navBadges.refresh();
+  });
+
+  // Once per signed-in session of the page; a package changes rarely, and the next load picks it up.
+  $effect(() => {
+    if (localProfileMode) return;
+    if (loggedIn) void accountPackage.refresh();
   });
 
   // Live badges while the app sits open. A push makes the worker pull the snapshot and announce
@@ -166,7 +173,7 @@
 <!-- One instance each for the whole app, so a turn survives navigation. Gated like the navbar:
      both reach account data that a logged-out visitor should not have. -->
 {#if loggedIn}
-  <Assistant />
+  {#if accountPackage.assistant}<Assistant />{/if}
   <CommandPalette open={searchOpen} onOpenChange={(open) => (searchOpen = open)} />
 {/if}
 <!-- Mounted here, not on the report page, so a briefing keeps playing across route changes. -->
@@ -177,7 +184,7 @@
 <Toast />
 <!-- Every global key binding lives in one component, which is how the Ctrl+K collision between
      search and the assistant stays settled rather than re-emerging. -->
-<Shortcuts onOpenSearch={() => (searchOpen = true)} onToggleAssistant={() => assistant.toggle()} />
+<Shortcuts onOpenSearch={() => (searchOpen = true)} onToggleAssistant={() => { if (accountPackage.assistant) assistant.toggle(); }} />
 </div>
 {#if lockShown}
   <AppLockOverlay />

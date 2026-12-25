@@ -3,6 +3,8 @@
   import { goto } from "$app/navigation";
   import MessagesSquare from "@lucide/svelte/icons/messages-square";
   import Plus from "@lucide/svelte/icons/plus";
+  import EmptyState from "#lib/components/EmptyState.svelte";
+  import { accountPackage } from "#lib/accountPackage.svelte.js";
   import Panel from "#lib/assistant/Panel.svelte";
   import ConversationList from "#lib/assistant/ConversationList.svelte";
   import { assistant, setPageContext } from "#lib/assistant/state.svelte.js";
@@ -95,6 +97,9 @@
   <title>PIDRA - Assistant</title>
 </svelte:head>
 
+{#if !accountPackage.assistant}
+  <EmptyState title="The assistant is not part of your package." hint="Your briefings and everything on the other pages stay as they are." />
+{:else}
 <div class="flex flex-1 flex-col min-h-0 w-full max-w-app mx-auto px-0 lg:px-8 pt-3 lg:pt-6 gap-3
             pb-[calc(3.5rem+1px+var(--safe-b))] mouse:pb-6">
   <!-- Below lg: one pane at a time, with New chat always in reach. Below `lg` the page has no side
@@ -164,3 +169,4 @@
     </aside>
   </div>
 </div>
+{/if}

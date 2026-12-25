@@ -56,6 +56,8 @@ describe("every server-loaded page", () => {
       state: { languageChosen: false, emailAccounts: 0, feeds: 0, questions: 0, openQuestions: 0, reports: 0, joinedAt: null },
       contentLanguage: "en",
       addedFeeds: [],
+      rss: true,
+      assistant: true,
     });
   });
 });
@@ -64,7 +66,7 @@ describe("what the client pages and the offline mirror read", () => {
   test("badges, account and settings answer for an empty account", async () => {
     const badges = (await (await (await endpoint("api/nav-badges")).GET(event("/api/nav-badges"))).json()) as { hasPendingQuestions: boolean; navBadges: Record<string, number> };
     expect(badges).toEqual({ hasPendingQuestions: false, navBadges: { "/": 0, "/questions": 0, "/runs": 0, "/skills": 0 } });
-    expect(await (await (await endpoint("api/account")).GET(event("/api/account"))).json()).toEqual({ email: "fresh@example.test", role: "admin" });
+    expect(await (await (await endpoint("api/account")).GET(event("/api/account"))).json()).toMatchObject({ email: "fresh@example.test", role: "admin", package: { id: "news" } });
     expect(await (await (await endpoint("api/settings")).GET(event("/api/settings"))).json()).toMatchObject({ contentLanguage: "en" });
   });
 

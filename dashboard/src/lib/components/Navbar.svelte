@@ -21,6 +21,7 @@
   import { afterNavigate } from "$app/navigation";
   import { ROUTES, NAV_GROUPS, routeFor, type RouteDef } from "#lib/routes.js";
   import SyncLogo from "#lib/offline/SyncLogo.svelte";
+  import { accountPackage } from "#lib/accountPackage.svelte.js";
   import { navBadges } from "#lib/navBadges.svelte.js";
   import { appUpdate } from "#lib/offline/update.svelte.js";
   import CountBadge from "#lib/components/CountBadge.svelte";
@@ -48,7 +49,7 @@
           : (current?.label ?? ""),
   );
 
-  const visible = $derived(ROUTES.filter((route) => !route.hidden && !route.headerIcon));
+  const visible = $derived(ROUTES.filter((route) => !route.hidden && !route.headerIcon && accountPackage.shows(route)));
   const byGroup = $derived(
     NAV_GROUPS.map((group) => visible.filter((route) => route.group === group && !route.secondary)).filter(
       (list) => list.length > 0,

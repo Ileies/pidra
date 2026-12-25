@@ -62,6 +62,7 @@
       <a href="/settings/email-accounts" class="btn btn-sm btn-surface self-start">{state.emailAccounts > 0 ? "Manage mail accounts" : "Connect a mail account"}</a>
     </Card>
 
+    {#if data.rss}
     <Card as="section" class="px-4 sm:px-5 py-4 flex flex-col gap-3">
       <div class="flex items-center justify-between gap-2">
         <h2 class="text-sm font-semibold text-surface-100">3. News sources</h2>
@@ -88,10 +89,12 @@
       </ul>
       <a href="/settings/newsletters" class="text-xs text-primary-300 hover:text-primary-200 self-start">Add your own feed &rarr;</a>
     </Card>
+    {/if}
 
+    {#if data.assistant}
     <Card as="section" class="px-4 sm:px-5 py-4 flex flex-col gap-3">
       <div class="flex items-center justify-between gap-2">
-        <h2 class="text-sm font-semibold text-surface-100">4. A few questions about you</h2>
+        <h2 class="text-sm font-semibold text-surface-100">{data.rss ? 4 : 3}. A few questions about you</h2>
         {@render status(state.questions > 0, "Asked")}
       </div>
       <p class="text-xs text-surface-400">
@@ -105,6 +108,7 @@
         <a href="/questions" class="text-xs text-primary-300 hover:text-primary-200">Open the questions &rarr;</a>
       </div>
     </Card>
+    {/if}
 
     <Card as="section" class="px-4 sm:px-5 py-4 flex flex-col gap-3">
       <div class="flex items-center justify-between gap-2">

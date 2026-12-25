@@ -21,6 +21,8 @@
   import { toasts } from "#lib/toast.svelte.js";
   import { THEME_MODES, setTheme, theme, type ThemeMode } from "#lib/theme.svelte.js";
   import { appLock } from "#lib/appLock.svelte.js";
+  import { accountPackage } from "#lib/accountPackage.svelte.js";
+  import { describePackage, type Package } from "$pipeline/usage/packages";
   import { push } from "#lib/push.svelte.js";
   import { CONTENT_LANGUAGES, UI_LANGUAGES } from "$pipeline/config/languages";
   import BraveKeyCard from "./BraveKeyCard.svelte";
@@ -35,7 +37,7 @@
     { href: "/settings/newsletters", title: "Newsletter sources", hint: "RSS feeds, errors, and email sender rules" },
   ];
 
-  const ADMIN_LINK = { href: "/admin", title: "Accounts", hint: "Invite a reader, issue a recovery link" };
+  const ADMIN_LINK = { href: "/admin", title: "Accounts", hint: "Invite a reader, change a package, issue a recovery link" };
 
   // The language fields save on change, through `/api/settings`: this page has no server load
   // (it is mirrored), so the stored values are fetched here and the selects stay disabled until
@@ -49,7 +51,8 @@
 
   // Who is signed in: fetched like the languages, so this page stays server-load free. An admin also
   // gets the account list link. Offline the line is simply absent.
-  let account = $state<{ email: string; role: "user" | "admin" } | null>(null);
+  type Account = { email: string; role: "user" | "admin"; package: Package };
+  let account = $state<Account | null>(null);
 
   onMount(async () => {
     try {
@@ -58,7 +61,7 @@
       // Offline or slow: the selects stay disabled, and the rest of the page is unaffected.
     }
     try {
-      account = await netJson<{ email: string; role: "user" | "admin" }>("/api/account");
+      account = await netJson<Account>("/api/account");
     } catch {
       // Same: no account line while offline.
     }
@@ -91,6 +94,7 @@
       // Only once the server has forgotten the session: a failed logout keeps the data.
       await offline.clearAll().catch(() => {});
       appLock.forget();
+      accountPackage.forget();
     } finally {
       await goto("/login", { invalidateAll: true });
     }
@@ -161,14 +165,19 @@
       </div>
     </Card>
 
-    <BraveKeyCard />
+    {#if accountPackage.news}
+      <BraveKeyCard />
 
-    <NewsHomeCard />
+      <NewsHomeCard />
+    {/if}
 
     <Card as="section" class="px-4 sm:px-5 py-4 flex flex-col gap-3">
       <h2 class="text-sm font-semibold text-surface-100">Account</h2>
       {#if account}
         <p class="text-xs text-surface-400">Signed in as <span class="text-surface-200 break-all">{account.email}</span></p>
+        {#if account.package.id !== "owner"}
+          <p class="text-xs text-surface-400"><span class="text-surface-200">{account.package.label} package:</span> {describePackage(account.package)}. The daily limits reset at midnight UTC.</p>
+        {/if}
       {/if}
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {#each account?.role === "admin" ? [...ACCOUNT_LINKS, ADMIN_LINK] : ACCOUNT_LINKS as link (link.href)}

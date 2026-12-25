@@ -15,6 +15,7 @@
   import Search from "@lucide/svelte/icons/search";
   import { dismissable } from "#lib/ui/dismissable.js";
   import { ROUTES } from "#lib/routes.js";
+  import { accountPackage } from "#lib/accountPackage.svelte.js";
   import type { SearchHit } from "#lib/server/search.js";
   import Spinner from "#lib/components/Spinner.svelte";
   import { net, NetError } from "#lib/offline/net.js";
@@ -41,8 +42,9 @@
 
   const routeHits = $derived.by(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return ROUTES.slice(0, 6);
-    return ROUTES.filter((route) => route.label.toLowerCase().includes(q) || route.href.includes(q));
+    const routes = ROUTES.filter(accountPackage.shows);
+    if (!q) return routes.slice(0, 6);
+    return routes.filter((route) => route.label.toLowerCase().includes(q) || route.href.includes(q));
   });
 
   interface Result {

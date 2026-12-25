@@ -200,7 +200,7 @@ describe("the account route and the admin page", () => {
   test("/api/account answers with the signed-in account only", async () => {
     const reader = await accounts.createAccount("whoami@example.test");
     const res = await accountRoute.GET(makeEvent({ method: "GET", session: { id: "s", user: reader } }) as any);
-    expect(await res.json()).toEqual({ email: "whoami@example.test", role: "user" });
+    expect(await res.json()).toMatchObject({ email: "whoami@example.test", role: "user", package: { id: "news", agentMessages: 10 } });
     await expect(Promise.resolve().then(() => accountRoute.GET(makeEvent({ method: "GET", session: null }) as any))).rejects.toMatchObject({ status: 401 });
   });
 

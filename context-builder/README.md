@@ -2,7 +2,7 @@
 
 Scans personal data sources (email, Google Keep, Google Tasks, GitHub), compresses each item into structured JSON and synthesises a long-term context document. Seeds `contacts` and the Keep standing rules (as `personal` notes). How it works, the run modes and the document contract are in [`docs/context-builder.md`](../docs/context-builder.md); this file covers setup, commands and recovery.
 
-It runs by hand for a full harvest, and by itself in update mode on the 1st of each month at 03:00 as the `pidra-context-builder` systemd job (`hosts/pronix/pidra.nix`). The harvest is stored in `context_builder_runs.document`, so it does not matter which machine ran it; only `.checkpoint.json`, `errors.json` and the archival JSON/MD files stay local to that machine, under `DATA_DIR/context-builder` (default `./data/context-builder`; `/var/lib/pidra/context-builder` on pronix).
+It runs by hand for a full harvest, and by itself in update mode on the 1st of each month at 03:00 as the `pidra-context-builder` systemd job (`hosts/pronix/pidra.nix`). The harvest is stored in `context_builder_runs.document`, and the run's progress and errors on the same row, so it does not matter which machine ran it. Local files, under `DATA_DIR/context-builder` (default `./data/context-builder`; `/var/lib/pidra/context-builder` on pronix), are only the Keep token and `.dashboard-run.log`, the output of a run started from the dashboard, which can contain mailbox addresses.
 
 ## Prerequisites
 
@@ -12,11 +12,11 @@ It runs by hand for a full harvest, and by itself in update mode on the 1st of e
 - `GITHUB_TOKEN` in `.env` (PAT with `repo` scope). Falls back to `gh auth token`; without either, GitHub contributes nothing.
 - `GKEEPAPI_EMAIL` and `GKEEPAPI_MASTER_TOKEN` in `.env` (see below).
 
-`DATA_DIR` (default `data`, relative to the repo root) is the root for the harvest output, progress and error logs and the Keep token. Optional tuning: `CONTEXT_BUILDER_EMAIL_YEARS` (lookback, default 3), `CONTEXT_BUILDER_EXTRACT_CONCURRENCY` (default 8), `CONTEXT_BUILDER_MAX_RSS_MB` (memory watchdog, default 4096), `CONTEXT_BUILDER_OUTPUT_DIR` (overrides only the owner's output directory), `CONTEXT_BUILDER_MIN_INTERVAL_HOURS` (minimum hours between dashboard starts for a non-owner account, default 24, 0 disables; the owner is exempt).
+`DATA_DIR` (default `data`, relative to the repo root) is the root for the Keep token and the dashboard's run log. Optional tuning: `CONTEXT_BUILDER_EMAIL_YEARS` (lookback, default 3), `CONTEXT_BUILDER_EXTRACT_CONCURRENCY` (default 8), `CONTEXT_BUILDER_MAX_RSS_MB` (memory watchdog, default 4096), `CONTEXT_BUILDER_MIN_INTERVAL_HOURS` (minimum hours between dashboard starts for a non-owner account, default 24, 0 disables; the owner is exempt).
 
 ## Accounts
 
-The run is for one account: `PIDRA_CONTEXT_BUILDER_USER` names it, and without it the run is the owner's (`PIDRA_OWNER_USER_ID`). The owner's files are the ones described here under `DATA_DIR/context-builder`; any other account's `.checkpoint.json`, `errors.json`, dashboard log and `output/` sit in `DATA_DIR/context-builder/accounts/<id>/`. Keep, Google Tasks and GitHub are read with the owner's environment credentials, so only the owner's run fetches them; another account harvests its stored mailboxes only. Details in `docs/context-builder.md`, "Accounts".
+The run is for one account: `PIDRA_CONTEXT_BUILDER_USER` names it, and without it the run is the owner's (`PIDRA_OWNER_USER_ID`). The owner's `.dashboard-run.log` is in `DATA_DIR/context-builder`, any other account's in `DATA_DIR/context-builder/accounts/<id>/`. Keep, Google Tasks and GitHub are read with the owner's environment credentials, so only the owner's run fetches them; another account harvests its stored mailboxes only. Details in `docs/context-builder.md`, "Accounts".
 
 ## Excluded Keep labels
 
@@ -30,7 +30,7 @@ Keep is read in-process by a TypeScript client (`sources/keep-api.ts`, `keep-tre
 bun run context-builder/scripts/keep-auth.ts
 ```
 
-On pronix there is no source tree: the deploy carries it as the bundle `build/server/keep-auth.js`, so run `bun run build/server/keep-auth.js` there. Alternatively run the script on the workstation and copy `GKEEPAPI_EMAIL` and `GKEEPAPI_MASTER_TOKEN` into the server's `.env`. Without a usable token `fetchKeepNotes` logs the failure to `errors.json` and returns an empty list instead of throwing, so the monthly run would silently fetch zero notes.
+On pronix there is no source tree: the deploy carries it as the bundle `build/server/keep-auth.js`, so run `bun run build/server/keep-auth.js` there. Alternatively run the script on the workstation and copy `GKEEPAPI_EMAIL` and `GKEEPAPI_MASTER_TOKEN` into the server's `.env`. Without a usable token `fetchKeepNotes` records the failure in the run's `error_log` and returns an empty list instead of throwing, so the monthly run would silently fetch zero notes.
 
 **App passwords do not work.** Google's Android auth endpoint returns `BadAuthentication` for them even with 2FA. The only working path is a browser cookie exchange:
 
@@ -69,12 +69,11 @@ DATABASE_URL=postgresql://postgres@127.0.0.1:15432/pidra bun run context-builder
 
 ## Output
 
-- `output/context-YYYY-MM-DD.json` and `.md`: archival copies (the JSON also keeps the four source summaries). Nothing reads them except legacy rows without a `document`.
-- Database: the seeded `contacts` and rule `notes`, and the document on `context_builder_runs.document`.
+Everything goes to the database: the seeded `contacts` and rule `notes`, and the document with its four source summaries on `context_builder_runs.document`, the only copy.
 
 ## Error handling and recovery
 
-Failed items are logged to `DATA_DIR/context-builder/errors.json` and skipped; a failed source phase does not abort the run. `errors.json` accumulates across runs, so check the `ts` field before blaming a run for an error. An interrupted run (Ctrl+C) resumes from its database run row when restarted without flags.
+Failed items are recorded in `context_builder_runs.error_log` and skipped; a failed source phase does not abort the run. The log belongs to its run: a resumed run keeps its records, any other starts empty. A dry run and `--seed-only` have no run row, so their errors are only printed. An interrupted run (Ctrl+C) resumes from its database run row when restarted without flags.
 
 The two seed targets (contacts, rule notes) are written independently. Model output is stripped of control characters before it reaches Postgres, because a NUL byte in one extracted name fails a whole batch insert.
 

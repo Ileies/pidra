@@ -140,7 +140,7 @@ export const reportAudio = pgTable("report_audio", {
   primaryKey({ name: "report_audio_pkey", columns: [t.userId, t.reportDate, t.chapterKey, t.variant] }),
 ]);
 
-/** Atomic, shared limit for every Brave API request, including retries and assistant searches. */
+/** Unused: the quota every account shared before each had its own key (`src/search/account-key.ts`). Dropped with a later migration. */
 export const braveDailyUsage = pgTable("brave_daily_usage", {
   day: dateStr("day").primaryKey(),
   calls: integer("calls").notNull().default(0),

@@ -39,8 +39,8 @@ export interface LoopResult {
 export const accountLabel = (user: TenantId) => `account ${user.slice(0, 8)}`;
 
 /**
- * Runs `work` for each account in turn (one after another: the Brave pacing queue, the shared
- * quota and the memory watchdog are all per process). One account throwing is logged and counted,
+ * Runs `work` for each account in turn (one after another: the Brave pacing queue
+ * and the memory watchdog are per process). One account throwing is logged and counted,
  * and the next one still runs; the caller decides whether `failed > 0` fails the job. The error is
  * printed by message only, since a provider error can echo private content.
  */

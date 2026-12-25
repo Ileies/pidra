@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { useTestDatabase } from "./fixtures/database";
 import {
-  contextLoads, DAY, defaultStories, HEADLINES, loadContext, modelCalls, NOW, OWNER, prompts, resetNewsDesks, storedDeliveries, storedStories, stub, type Any,
+  braveCalls, contextLoads, DAY, defaultStories, HEADLINES, loadContext, modelCalls, NOW, OWNER, prompts, resetNewsDesks, storedDeliveries, storedStories, stub, type Any,
 } from "./fixtures/news-desks";
 
 const database = await useTestDatabase();
@@ -38,6 +38,20 @@ describe("what a run reports", () => {
     expect(outcome.desks.map((d) => [d.desk, d.status])).toEqual([["world", "ran"], ["home", "unconfigured"]]);
     expect(outcome.failures).toEqual([{ source: "news:home", error: expect.stringContaining("NEWS_HOME_COUNTRY") }]);
     expect(outcome.desks[1]).toMatchObject({ stories: 0, searchCalls: 0 });
+  });
+
+  test("an account without a Brave key has no news: nothing runs, and nothing is reported as failed or missing", async () => {
+    process.env.NEWS_DESKS = "world,home,talk";
+    await database.sql`update user_settings set brave_api_key = null`;
+    const outcome = await run();
+    expect(outcome).toMatchObject({ window: null, home: null, desks: [], failures: [], aiCalls: 0, searchCalls: 0 });
+    expect([modelCalls.length, braveCalls.length, prompts.length, contextLoads.length]).toEqual([0, 0, 0, 0]);
+    expect(await storedDeliveries(database)).toEqual([]);
+  });
+
+  test("every search is made for the account the run is for", async () => {
+    await run();
+    expect(new Set(braveCalls.map((c) => c.user))).toEqual(new Set([OWNER]));
   });
 
   test("with every desk off nothing runs and nothing is loaded", async () => {

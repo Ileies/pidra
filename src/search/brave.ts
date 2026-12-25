@@ -1,41 +1,25 @@
 // The only Brave Search client (never OpenAI's hosted web_search, see CLAUDE.md). Used by the news
 // desks (`news/research.ts`), Section 1 slots (`search/slots.ts`), /api/deepen and `run_web_search`.
-// Every actual HTTP request, retries included, first reserves one of DAILY_LIMIT calls for the UTC
-// day in `brave_daily_usage`; a spent quota throws and is not retried (fails closed).
-import { db, braveDailyUsage } from "../db";
-import { lt, sql } from "drizzle-orm";
+// Searches are made with the account's own key: every actual HTTP request, retries included, first
+// reserves one of its daily calls (`account-key.ts`); a spent day or no key throws and is not retried.
+import type { TenantId } from "../db/tenant-id";
 import { retry } from "../util/retry";
 import { recordSearch } from "../util/trace";
-import { utcDay } from "../util/time";
-import { reserveBraveCall } from "../usage/account-budget";
+import { reserveBraveCall } from "./account-key";
 
 const BASE_URL = "https://api.search.brave.com/res/v1";
 const MIN_INTERVAL_MS = 1100;
-const DAILY_LIMIT = 30;
 let nextRequestAt = 0;
-let queue = Promise.resolve();
+let queue: Promise<unknown> = Promise.resolve();
 
-async function reserveDailyCall(): Promise<void> {
-  const [row] = await db.insert(braveDailyUsage)
-    .values({ day: utcDay(), calls: 1 })
-    .onConflictDoUpdate({
-      target: braveDailyUsage.day,
-      set: { calls: sql`${braveDailyUsage.calls} + 1` },
-      setWhere: lt(braveDailyUsage.calls, DAILY_LIMIT),
-    })
-    .returning({ calls: braveDailyUsage.calls });
-  if (!row) throw new Error(`Brave Search daily limit of ${DAILY_LIMIT} requests reached`);
-}
-
-/** One shared queue paces requests; Postgres enforces the cap across processes. */
-function reserveRequest(): Promise<void> {
+/** One queue paces the requests of this process; resolves to the key for the reserved call. */
+function reserveRequest(user: TenantId): Promise<string> {
   const turn = queue.then(async () => {
     const delay = Math.max(0, nextRequestAt - Date.now());
     if (delay) await Bun.sleep(delay);
-    // The account's own allowance first (inside `withAccountBudget`), then the shared platform quota.
-    reserveBraveCall();
-    await reserveDailyCall();
+    const key = await reserveBraveCall(user);
     nextRequestAt = Date.now() + MIN_INTERVAL_MS;
+    return key;
   });
   queue = turn.catch(() => {});
   return turn;
@@ -73,14 +57,12 @@ class BraveStatusError extends Error {
   }
 }
 
-async function braveRequest(url: URL, onAttempt?: () => void): Promise<Response> {
-  const key = process.env.BRAVE_SEARCH_API_KEY;
-  if (!key) throw new Error("BRAVE_SEARCH_API_KEY is not set");
-  // A failed reservation (the quota is spent, the database is down) is final: only the request itself is retried.
+async function braveRequest(user: TenantId, url: URL, onAttempt?: () => void): Promise<Response> {
+  // A failed reservation (no key, the day's calls are spent, the database is down) is final: only the request itself is retried.
   let reservationFailed = false;
   return retry(
     async () => {
-      await reserveRequest().catch((err) => {
+      const key = await reserveRequest(user).catch((err) => {
         reservationFailed = true;
         throw err;
       });
@@ -104,7 +86,7 @@ async function braveRequest(url: URL, onAttempt?: () => void): Promise<Response>
 }
 
 /** `kind` defaults to "web"; `freshness` defaults to past day ("pd"), pass "any" for none, or a `YYYY-MM-DDtoYYYY-MM-DD` range. */
-export async function braveSearch(query: string, count = 5, options: BraveSearchOptions = {}): Promise<BraveSearchResponse> {
+export async function braveSearch(user: TenantId, query: string, count = 5, options: BraveSearchOptions = {}): Promise<BraveSearchResponse> {
   const kind = options.kind ?? "web";
   const url = new URL(`${BASE_URL}/${kind}/search`);
   url.searchParams.set("q", query);
@@ -114,7 +96,7 @@ export async function braveSearch(query: string, count = 5, options: BraveSearch
   if (options.country) url.searchParams.set("country", options.country);
   if (options.extraSnippets) url.searchParams.set("extra_snippets", "true");
 
-  const res = await braveRequest(url, options.onAttempt);
+  const res = await braveRequest(user, url, options.onAttempt);
   const data = await res.json() as {
     web?: { results?: RawResult[] };
     results?: RawResult[];
@@ -134,8 +116,8 @@ export async function braveSearch(query: string, count = 5, options: BraveSearch
   };
 }
 
-/** One search with page text extracted by Brave, within the same request budget. */
-export async function braveContext(query: string, options: Pick<BraveSearchOptions, "country" | "freshness" | "onAttempt"> = {}): Promise<BraveSearchResponse> {
+/** One search with page text extracted by Brave, within the same daily calls. */
+export async function braveContext(user: TenantId, query: string, options: Pick<BraveSearchOptions, "country" | "freshness" | "onAttempt"> = {}): Promise<BraveSearchResponse> {
   const url = new URL(`${BASE_URL}/llm/context`);
   url.searchParams.set("q", query);
   url.searchParams.set("count", "20");
@@ -146,7 +128,7 @@ export async function braveContext(query: string, options: Pick<BraveSearchOptio
   url.searchParams.set("enable_source_metadata", "true");
   if (options.country) url.searchParams.set("country", options.country);
   if (options.freshness) url.searchParams.set("freshness", options.freshness);
-  const res = await braveRequest(url, options.onAttempt);
+  const res = await braveRequest(user, url, options.onAttempt);
   const data = await res.json() as {
     grounding?: { generic?: { title: string; url: string; snippets?: string[] }[] };
     sources?: Record<string, { age?: string[]; description?: string }>;

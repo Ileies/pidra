@@ -22,6 +22,7 @@ const newUser = async (email: string, role = "user") => {
 const seed = async (user: string, tag: string) => {
   await su`insert into notes (user_id, content, scope) values (${user}, ${`note of ${tag}`}, 'global')`;
   await su`insert into email_accounts (user_id, label, host, account_user, password) values (${user}, 'Main', 'imap.example.test', ${tag}, 'ciphertext-secret')`;
+  await su`insert into user_settings (user_id, brave_api_key) values (${user}, 'ciphertext-secret')`;
   await su`insert into auth_pin (user_id, pin_hash) values (${user}, 'argon-hash-secret')`;
   await su`insert into auth_credentials (user_id, credential_id, rp_id, public_key) values (${user}, ${`cred-${tag}`}, 'example.test', 'pk-secret')`;
   await su`insert into auth_sessions (user_id, id, expires_at) values (${user}, ${`session-${tag}`}, now() + interval '1 day')`;
@@ -36,7 +37,7 @@ const countFor = async (user: string): Promise<number> => {
 };
 
 describe("export", () => {
-  test("holds the account's rows only, no credential and no mailbox password, and says what it left out", async () => {
+  test("holds the account's rows only, no credential, no mailbox password and no Brave key, and says what it left out", async () => {
     const mine = await newUser("export-mine@example.test");
     const theirs = await newUser("export-theirs@example.test");
     await seed(mine, "mine");

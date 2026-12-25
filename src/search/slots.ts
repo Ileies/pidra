@@ -1,9 +1,10 @@
 // Section 1's two web-search slots (1: topic deep-dive, 3: reputation monitor), run by Phase 3
-// (`pipeline/phase3-context.ts`) via `runAllSlots`. Each slot costs one Brave call from the shared
-// daily quota (see brave.ts). The numbers are stable ids that the payloads and the dashboard use:
+// (`pipeline/phase3-context.ts`) via `runAllSlots`. Each slot costs one of the account's daily
+// Brave calls (see account-key.ts). The numbers are stable ids that the payloads and the dashboard use:
 // slot 2 (watched entities) is gone and its number is not reused; slots 4 and 5 are deliberately not built.
 import { DAY_MS, addDays } from "../util/time";
 import { rankTopicImportance } from "../pipeline/topic-lifecycle";
+import { hasBraveKey } from "./account-key";
 import { braveSearch, type BraveResult } from "./brave";
 import { extractJson } from "../ai/openai";
 import { recordLoads } from "../notes/loads";
@@ -41,6 +42,7 @@ export function pickSlot1Topic<T extends Pick<typeof activeTopics.$inferSelect, 
 
 // Slot 1: topic deep-dive
 async function runSlot1(
+  user: TenantId,
   topics: (typeof activeTopics.$inferSelect)[],
   runDate: string,
 ): Promise<WebSearchResult | null> {
@@ -54,7 +56,7 @@ async function runSlot1(
     `Active topic headline: ${candidate.headline}\nKey sources/entities: ${entityNames}\nToday: ${runDate}\n\nWrite a query to find today's most recent developments.`,
   );
 
-  const { results } = await braveSearch(query, 5);
+  const { results } = await braveSearch(user, query, 5);
   return { slot: 1, query, topicId: candidate.id, results };
 }
 
@@ -72,18 +74,19 @@ async function runSlot3(user: TenantId, runDate: string): Promise<WebSearchResul
   await recordLoads(user,"search", runDate, [picked]);
   const query = `"${target}"`;
 
-  const { results } = await braveSearch(query, 5);
+  const { results } = await braveSearch(user, query, 5);
   return { slot: 3, query, target, results };
 }
 
-/** Never throws: a failed slot is logged and skipped, so the result has 0 to 3 entries. */
+/** A failed slot is logged and skipped, so the result has 0 to 2 entries. Empty without a Brave key. */
 export async function runAllSlots(
   user: TenantId,
   topics: (typeof activeTopics.$inferSelect)[],
   runDate: string,
 ): Promise<WebSearchResult[]> {
+  if (!(await hasBraveKey(user))) return [];
   const [slot1, slot3] = await Promise.allSettled([
-    runSlot1(topics, runDate),
+    runSlot1(user, topics, runDate),
     runSlot3(user, runDate),
   ]);
 

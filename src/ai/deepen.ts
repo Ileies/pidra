@@ -7,9 +7,10 @@ import { forModel } from "../util/extracted";
 import { renderPromptText } from "./active-prompts";
 import { synthesize } from "./openai";
 import { DEEPEN_PROMPT } from "./prompts";
+import { hasBraveKey } from "../search/account-key";
 import { braveSearch } from "../search/brave";
 
-/** A longer read of up to 10 of `user`'s extracted items, grounded in a news search on the first one's headline. */
+/** A longer read of up to 10 of `user`'s extracted items, grounded in a news search on the first one's headline when the account has a Brave key. */
 export async function deepen(user: TenantId, ids: string[]): Promise<string> {
   const rows = await withPipelineUser(user, (tx) => tx
     .select({
@@ -28,8 +29,8 @@ export async function deepen(user: TenantId, ids: string[]): Promise<string> {
   const topEntities = ((top?.entities ?? []) as string[]).slice(0, 3).join(" ");
   const query = [String(top?.headline ?? ""), topEntities].filter(Boolean).join(" ").slice(0, 200);
 
-  const webResults = query
-    ? (await braveSearch(query, 5, { kind: "news" })).results.map((r) => `${r.title} - ${r.description}`).join("\n")
+  const webResults = query && await hasBraveKey(user)
+    ? (await braveSearch(user, query, 5, { kind: "news" })).results.map((r) => `${r.title} - ${r.description}`).join("\n")
     : "";
 
   const userContent = JSON.stringify({

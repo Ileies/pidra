@@ -3,11 +3,12 @@
 // Import this before `src/news/*`. Set fields on `stub` in a test; `resetNewsDesks()` restores them.
 import { mock } from "bun:test";
 import { BRIDGE_OWNER_ID, type TestDatabase } from "./database";
+import { encryptSecret } from "../../src/config/crypto";
 import { requireTenantId } from "../../src/db/tenant-id";
 
 export type Any = Record<string, any>;
 export type ModelCall = { kind: "queries" | "final"; desk: string; input: Any; options: Any };
-export type BraveCall = { kind: "news" | "context"; query: string; options: Any };
+export type BraveCall = { user: string; kind: "news" | "context"; query: string; options: Any };
 
 export const modelCalls: ModelCall[] = [];
 export const braveCalls: BraveCall[] = [];
@@ -88,8 +89,8 @@ mock.module("../../src/ai/active-prompts", () => ({
   activePrompt: async (_user: string, section: string) => { prompts.push(section); return { section, text: `mandate for ${section}`, version: 7 }; },
 }));
 
-async function brave(kind: BraveCall["kind"], query: string, options: Any) {
-  const call = { kind, query, options };
+async function brave(user: string, kind: BraveCall["kind"], query: string, options: Any) {
+  const call = { user, kind, query, options };
   braveCalls.push(call);
   options.onAttempt?.();
   const failure = stub.braveFailure?.(call);
@@ -97,8 +98,8 @@ async function brave(kind: BraveCall["kind"], query: string, options: Any) {
   return { query, results: stub.braveResults(query) };
 }
 mock.module("../../src/search/brave", () => ({
-  braveSearch: (query: string, _count: number, options: Any) => brave("news", query, options),
-  braveContext: (query: string, options: Any) => brave("context", query, options),
+  braveSearch: (user: string, query: string, _count: number, options: Any) => brave(user, "news", query, options),
+  braveContext: (user: string, query: string, options: Any) => brave(user, "context", query, options),
 }));
 
 /** The account a desk run is for. */
@@ -109,9 +110,9 @@ export const loadContext = async () => {
   return { interestSections: "Interest: sailing", intelSections: "", personalSections: "", corrections: [], generatedAt: null, problem: null } as never;
 };
 
-const ENV = ["BRAVE_SEARCH_API_KEY", "NEWS_DESKS", "NEWS_HOME_COUNTRY", "NEWS_HOME_CITY", "NEWS_HOME_REGION", "NEWS_ALSO_COUNTRIES", "NEWS_REASONING_EFFORT"];
+const ENV = ["NEWS_DESKS", "NEWS_HOME_COUNTRY", "NEWS_HOME_CITY", "NEWS_HOME_REGION", "NEWS_ALSO_COUNTRIES", "NEWS_REASONING_EFFORT"];
 
-/** For `beforeEach`: no recorded calls, default stubs, a Brave key and only the world desk enabled. */
+/** For `beforeEach`: no recorded calls, default stubs, a Brave key stored for OWNER and only the world desk enabled. */
 export async function resetNewsDesks(database: TestDatabase) {
   modelCalls.length = 0;
   braveCalls.length = 0;
@@ -120,9 +121,10 @@ export async function resetNewsDesks(database: TestDatabase) {
   contextLoads.length = 0;
   Object.assign(stub, defaults);
   for (const name of ENV) delete process.env[name];
-  process.env.BRAVE_SEARCH_API_KEY = "test-key";
   process.env.NEWS_DESKS = "world";
-  await database.sql`truncate raw_items, extractions, notes cascade`;
+  process.env.CONFIG_ENCRYPTION_KEY ??= "0".repeat(64);
+  await database.sql`truncate raw_items, extractions, notes, user_settings cascade`;
+  await database.sql`insert into user_settings (user_id, brave_api_key) values (${OWNER}, ${encryptSecret("owner-brave-key-0001")})`;
 }
 
 export const storedStories = async (database: TestDatabase) =>

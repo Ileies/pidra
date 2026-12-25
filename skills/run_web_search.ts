@@ -9,7 +9,7 @@ const DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i;
 const skill: Skill = {
   name: "run_web_search",
   description:
-    "Execute a web search query via Brave Search and return top results. Every search uses one of a small shared daily budget, so make each query count",
+    "Execute a web search query via Brave Search and return top results. Every search uses one of the user's small daily budget, so make each query count",
   risk_level: "low",
   touches: [],
   parameters: {
@@ -25,7 +25,7 @@ const skill: Skill = {
     site: { type: "string", required: false, description: "Only results from this domain, e.g. nzz.ch. Default: any site" },
     extra_snippets: { type: "boolean", required: false, description: "Also return extra text snippets per result. Default: false" },
   },
-  execute: async (params) => {
+  execute: async (params, { user }) => {
     const query = String(params.query ?? "").trim().slice(0, 100);
     if (!query) throw new Error("query is required");
     const requested = Number(params.count ?? 5);
@@ -47,7 +47,7 @@ const skill: Skill = {
 
     const extraSnippets = params.extra_snippets === true || String(params.extra_snippets).toLowerCase() === "true";
 
-    const { results } = await braveSearch(site ? `site:${site} ${query}` : query, count, {
+    const { results } = await braveSearch(user, site ? `site:${site} ${query}` : query, count, {
       kind: kind as (typeof KINDS)[number],
       freshness: freshnessWord ? FRESHNESS[freshnessWord] : undefined,
       country: country || undefined,

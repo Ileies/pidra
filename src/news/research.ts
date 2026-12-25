@@ -2,10 +2,11 @@
  * Brave-backed research for one news desk, called by `run.ts`. Search calls are budgeted here
  * (`SEARCH_BUDGET` in config.ts), not by the model: plan queries (model) -> Brave news search ->
  * plan follow-ups -> Brave context search -> final structured answer. Writes nothing to the DB;
- * spend is counted in `Usage` and every Brave request also reserves quota in `src/search/brave.ts`.
+ * spend is counted in `Usage` and every Brave request also takes one of the account's daily calls (`src/search/account-key.ts`).
  */
 
 import { errMessage, squash } from "../util/text";
+import type { TenantId } from "../db/tenant-id";
 import { extractJson, EXTRACTION_MODEL } from "../ai/openai";
 import { NEWS_FINAL_INSTRUCTIONS, newsQueryPlanPrompt } from "../ai/prompts/news-desks";
 import { braveContext, braveSearch, type BraveResult } from "../search/brave";
@@ -96,6 +97,7 @@ export class DeskResearchError extends Error {
 }
 
 interface ResearchContext {
+  user: TenantId;
   desk: Desk;
   prompt: string;
   payload: Record<string, unknown>;
@@ -169,25 +171,25 @@ function freshness(window: NewsWindow): string {
 }
 
 async function searchRound(
-  { window, usage }: ResearchContext, queries: string[], country: string | undefined, kind: SearchEvidence["kind"],
+  { user, window, usage }: ResearchContext, queries: string[], country: string | undefined, kind: SearchEvidence["kind"],
 ): Promise<SearchEvidence[]> {
   return Promise.all(queries.map(async (query) => {
     return {
       query,
       kind,
       results: (kind === "news"
-        ? await braveSearch(query, 20, { kind: "news", country: country ?? "ALL", freshness: freshness(window), extraSnippets: true, onAttempt: usage.onSearch })
-        : await braveContext(query, { country, freshness: freshness(window), onAttempt: usage.onSearch })).results,
+        ? await braveSearch(user, query, 20, { kind: "news", country: country ?? "ALL", freshness: freshness(window), extraSnippets: true, onAttempt: usage.onSearch })
+        : await braveContext(user, query, { country, freshness: freshness(window), onAttempt: usage.onSearch })).results,
     };
   }));
 }
 
+/** Needs an account with a Brave key: `runNewsDesk` checks that before any desk starts. */
 export async function researchDesk(
-  desk: Desk, prompt: string, payload: Record<string, unknown>, window: NewsWindow, home: HomeConfig | null,
+  user: TenantId, desk: Desk, prompt: string, payload: Record<string, unknown>, window: NewsWindow, home: HomeConfig | null,
 ): Promise<ResearchAnswer> {
   const usage = new Usage();
-  if (!process.env.BRAVE_SEARCH_API_KEY) throw new DeskResearchError("BRAVE_SEARCH_API_KEY is not set", usage);
-  const ctx: ResearchContext = { desk, prompt, payload, window, usage };
+  const ctx: ResearchContext = { user, desk, prompt, payload, window, usage };
   try {
     const [firstCount, followupCount] = SEARCH_BUDGET[desk.id];
     const country = desk.locality ? home?.country : undefined;

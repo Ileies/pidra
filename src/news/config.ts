@@ -12,6 +12,7 @@
 import type { PromptSection } from "../ai/active-prompts";
 import { isOwnerAccount } from "../db/owner";
 import type { TenantId } from "../db/tenant-id";
+import { countryName, type NewsHome } from "../settings/news-home";
 
 export type DeskId = "world" | "home" | "beat" | "field" | "talk" | "serendipity";
 
@@ -60,7 +61,7 @@ export const NEWS_CAPS = { top: 6, home: 4, alsoCountry: 2, perField: 4, fields:
 /**
  * Brave requests per desk as `[first round (news search), follow-up round (context search)]`, see
  * `research.ts`. 27 desk requests plus up to three Section 1 search slots make a full run's 30
- * (the shared daily quota in `brave_daily_usage`, `src/search/brave.ts`).
+ * (the account's daily calls, `DAILY_LIMIT` in `src/search/account-key.ts`).
  */
 export const SEARCH_BUDGET: Record<DeskId, readonly [number, number]> = {
   world: [4, 2], home: [3, 2], beat: [3, 3], field: [2, 2], talk: [2, 1], serendipity: [1, 2],
@@ -87,20 +88,8 @@ export interface HomeConfig {
   label: string;
 }
 
-const COUNTRY_CODE = /^[A-Z]{2}$/;
-
-/** The English name of a region code, or null for a code that names no country ("XX"). */
-function countryName(code: string): string | null {
-  if (!COUNTRY_CODE.test(code)) return null;
-  try {
-    return new Intl.DisplayNames(["en"], { type: "region", fallback: "none" }).of(code) ?? null;
-  } catch {
-    return null;
-  }
-}
-
 /**
- * The reader's home, from the environment. Configuration rather than profile text for two
+ * The reader's home, from the environment `newsEnvFor` prepared. Configuration rather than profile text for two
  * reasons: Brave wants structured fields, and the profile carries far more than a
  * location, none of which a web-search call needs. Returns null when no country is set, which
  * switches the home desk off (and says so on the report, see `enabledDesks`).
@@ -174,11 +163,23 @@ export function newsWindow(now: Date, lastScanEnd: Date | null): NewsWindow {
 }
 
 /**
- * The environment the desks read for `user`. The home location (`NEWS_HOME_*`, `NEWS_ALSO_COUNTRIES`)
- * is the owner's own and there is no per-account home yet, so another account runs without the home
- * desk (switched off rather than reported as unconfigured: nothing is missing that they could set).
+ * The environment the desks read for `user`. A `stored` home (`loadNewsHome`, `src/settings/store.ts`)
+ * replaces the `NEWS_HOME_*` / `NEWS_ALSO_COUNTRIES` values as a whole, never field by field. Without
+ * one, those values are the owner's own: the owner falls back to them, and another account runs without
+ * the home desk (switched off rather than reported as unconfigured: choosing no home is not a failure).
  */
-export function newsEnvFor(user: TenantId, env: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
+export function newsEnvFor(
+  user: TenantId, stored: NewsHome | null, env: Record<string, string | undefined> = process.env,
+): Record<string, string | undefined> {
+  if (stored) {
+    return {
+      ...env,
+      NEWS_HOME_COUNTRY: stored.country,
+      NEWS_HOME_CITY: stored.city ?? undefined,
+      NEWS_HOME_REGION: stored.region ?? undefined,
+      NEWS_ALSO_COUNTRIES: stored.alsoCountries.join(","),
+    };
+  }
   if (isOwnerAccount(user)) return env;
   const spec = env.NEWS_DESKS?.trim().toLowerCase();
   const wanted = spec && spec !== "off" && spec !== "none" ? spec.split(",").map((s) => s.trim()).filter(Boolean) : DESKS.map((d) => d.id);

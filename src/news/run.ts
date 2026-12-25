@@ -28,6 +28,8 @@ import {
 import { lastScanEnd, loadReusedDesks, persist, priorities, type DeskAnswer } from "./store";
 import { judgeRepeats } from "./judge";
 import { recentlyTold } from "../pipeline/told";
+import { hasBraveKey } from "../search/account-key";
+import { loadNewsHome } from "../settings/store";
 import {
   findAlreadyReported, heldBack, isAbroad, markDuplicates, tidyStory, verifySources, withinWindow,
   type Candidate, type DeskStory, type ReportedStory,
@@ -124,7 +126,7 @@ function deskPayload(desk: Desk, inputs: DeskInputs): Record<string, unknown> {
 async function research(user: TenantId, desk: Desk, inputs: DeskInputs): Promise<DeskAnswer> {
   const prompt = await activePrompt(user, desk.section);
   const started = Date.now();
-  const result = await researchDesk(desk, prompt.text, deskPayload(desk, inputs), inputs.window, inputs.home);
+  const result = await researchDesk(user, desk, prompt.text, deskPayload(desk, inputs), inputs.window, inputs.home);
   return {
     ...result,
     desk,
@@ -166,13 +168,19 @@ export interface RunOptions {
  * Runs every enabled desk for `runDate`. Tolerant per desk, the way Phase 1 is per source: a desk
  * that fails is recorded and the rest carry on. Failed searches are not automatically retried by
  * the pipeline, since another whole attempt could spend the same day's Brave budget twice.
+ *
+ * An account without a Brave key has no news: nothing runs and nothing is reported as failed.
  */
 export async function runNewsDesk(
   user: TenantId,
   runDate: string,
   { now = new Date(), dryRun = false, loadContext = () => loadLongTermContext(user) }: RunOptions = {},
 ): Promise<NewsDeskOutcome> {
-  const env = newsEnvFor(user);
+  if (!(await hasBraveKey(user))) {
+    console.log("[News] This account has no Brave API key - no news");
+    return { ...EMPTY_NEWS_DESK, desks: [], failures: [] };
+  }
+  const env = newsEnvFor(user, await loadNewsHome(user));
   const plan = enabledDesks(env);
   const home = homeConfig(env);
   const outcome: NewsDeskOutcome = { ...EMPTY_NEWS_DESK, home, desks: [], failures: [] };

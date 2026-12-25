@@ -23,6 +23,8 @@
   import { appLock } from "#lib/appLock.svelte.js";
   import { push } from "#lib/push.svelte.js";
   import { CONTENT_LANGUAGES, UI_LANGUAGES } from "$pipeline/config/languages";
+  import BraveKeyCard from "./BraveKeyCard.svelte";
+  import NewsHomeCard from "./NewsHomeCard.svelte";
 
   let loggingOut = $state(false);
 
@@ -158,6 +160,10 @@
         <p class="text-xs text-surface-400">Translations coming soon.</p>
       </div>
     </Card>
+
+    <BraveKeyCard />
+
+    <NewsHomeCard />
 
     <Card as="section" class="px-4 sm:px-5 py-4 flex flex-col gap-3">
       <h2 class="text-sm font-semibold text-surface-100">Account</h2>

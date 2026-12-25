@@ -107,7 +107,7 @@ browserTest("real beta invitation, source-free first briefing, and passkey recov
     const migrations=await readMigrations(), sessionRoles=await makeFixtureSessionRoles(db.sql);
     await runMigrations(db.sql,migrations,{through:1});
     await db.sql`INSERT INTO public.users (id,email,email_verified_at,role) VALUES (${a},${owner.email},now(),'admin')`;
-    await runMigrations(db.sql,migrations,{through:19,owner,enforce:true,sessionRoles});
+    await runMigrations(db.sql,migrations,{through: 22,owner,enforce:true,sessionRoles});
     await db.sql`INSERT INTO public.users (id,email,email_verified_at) VALUES (${b},'invited-b@example.test',now())`;
     const pinA="263740", pinB="537219";
     await db.sql`INSERT INTO public.auth_pin (user_id,pin_hash) VALUES

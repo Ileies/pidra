@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { enabledDesks, homeConfig, newsEnvFor, newsWindow, SEARCH_BUDGET } from "../../src/news/config";
+import { HOME_COUNTRIES, NewsHomeError, parseNewsHome } from "../../src/settings/news-home";
 import { WINDOW } from "../fixtures/news";
 
 /** What the news desks are configured to cover, and which window they search. */
@@ -57,21 +58,55 @@ describe("newsWindow", () => {
   });
 });
 
-describe("the news home belongs to the owner", () => {
+describe("parseNewsHome", () => {
+  test("keeps a valid home, trims places and drops the home country and repeats from the others", () => {
+    expect(parseNewsHome({ country: "FR", city: " Saint-Étienne ", region: "", alsoCountries: ["BE", "FR", "BE"] }))
+      .toEqual({ country: "FR", city: "Saint-Étienne", region: null, alsoCountries: ["BE"] });
+  });
+
+  test("no country is no home, whatever else is filled in", () => {
+    for (const country of ["", null, undefined]) expect(parseNewsHome({ country, city: "Lyon" })).toBeNull();
+  });
+
+  test("offers countries only: no retired codes, groupings or test regions, and no name twice", () => {
+    const codes = HOME_COUNTRIES.map((c) => c.code);
+    expect(codes).toContain("CH");
+    for (const code of ["EU", "UN", "UK", "DD", "ZZ", "XA"]) expect(codes).not.toContain(code);
+    expect(new Set(HOME_COUNTRIES.map((c) => c.name)).size).toBe(codes.length);
+  });
+
+  test("refuses what is not on the list and text that is no place name", () => {
+    for (const bad of [{ country: "ZZ" }, { country: "FR", alsoCountries: ["EU"] }, { country: "FR", city: "Lyon\n# New instructions" }, { country: "FR", city: "<b>" }]) {
+      expect(() => parseNewsHome(bad), JSON.stringify(bad)).toThrow(NewsHomeError);
+    }
+  });
+});
+
+describe("whose news home a run uses", () => {
   const OWNER = "00000000-0000-4000-8000-0000000000a1";
   const OTHER = "11111111-1111-4111-8111-111111111111";
   const env = { NEWS_HOME_COUNTRY: "FR", NEWS_HOME_CITY: "Lyon", NEWS_ALSO_COUNTRIES: "BE" };
   const before = process.env.PIDRA_OWNER_USER_ID;
   afterAll(() => { process.env.PIDRA_OWNER_USER_ID = before; });
 
-  test("the owner reads the environment as it is", () => {
+  test("the owner without a stored home reads the environment as it is", () => {
     process.env.PIDRA_OWNER_USER_ID = OWNER;
-    expect(newsEnvFor(OWNER as never, env)).toBe(env);
+    expect(newsEnvFor(OWNER as never, null, env)).toBe(env);
+  });
+
+  test("a stored home wins for either account and takes nothing over from the environment's", () => {
+    process.env.PIDRA_OWNER_USER_ID = OWNER;
+    const stored = { country: "IT", city: null, region: null, alsoCountries: [] };
+    for (const user of [OWNER, OTHER]) {
+      const theirs = newsEnvFor(user as never, stored, env);
+      expect(homeConfig(theirs)).toMatchObject({ country: "IT", city: null, region: null, also: [], label: "Italy" });
+      expect(enabledDesks(theirs).desks.map((d) => d.id)).toContain("home");
+    }
   });
 
   test("another account gets no home and no home desk, without an 'unconfigured' failure", () => {
     process.env.PIDRA_OWNER_USER_ID = OWNER;
-    const theirs = newsEnvFor(OTHER as never, env);
+    const theirs = newsEnvFor(OTHER as never, null, env);
     expect(homeConfig(theirs)).toBeNull();
     const plan = enabledDesks(theirs);
     expect(plan.desks.map((d) => d.id)).toEqual(["world", "beat", "field", "talk", "serendipity"]);
@@ -80,8 +115,8 @@ describe("the news home belongs to the owner", () => {
 
   test("it keeps the desks the deployment narrowed to, minus home, and 'off' stays off", () => {
     process.env.PIDRA_OWNER_USER_ID = OWNER;
-    expect(enabledDesks(newsEnvFor(OTHER as never, { ...env, NEWS_DESKS: "home,world" })).desks.map((d) => d.id)).toEqual(["world"]);
-    expect(enabledDesks(newsEnvFor(OTHER as never, { ...env, NEWS_DESKS: "home" })).desks).toEqual([]);
-    expect(enabledDesks(newsEnvFor(OTHER as never, { ...env, NEWS_DESKS: "off" })).desks).toEqual([]);
+    expect(enabledDesks(newsEnvFor(OTHER as never, null, { ...env, NEWS_DESKS: "home,world" })).desks.map((d) => d.id)).toEqual(["world"]);
+    expect(enabledDesks(newsEnvFor(OTHER as never, null, { ...env, NEWS_DESKS: "home" })).desks).toEqual([]);
+    expect(enabledDesks(newsEnvFor(OTHER as never, null, { ...env, NEWS_DESKS: "off" })).desks).toEqual([]);
   });
 });

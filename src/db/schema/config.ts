@@ -51,10 +51,24 @@ export const skillExecutions = pgTable("skill_executions", {
 export const userSettings = pgTable("user_settings", {
   userId: ownerId(),
   id: integer("id").notNull().default(1),
+  /** AES-256-GCM ciphertext (`src/config/crypto.ts`); null = this account has no web search and no news. Written on /settings. */
+  braveApiKey: text("brave_api_key"),
+  /** Brave requests made on `brave_calls_day` (UTC). Only `src/search/account-key.ts` writes the two. */
+  braveCallsDay: dateStr("brave_calls_day"),
+  braveCalls: integer("brave_calls").notNull().default(0),
   uiLanguage: text("ui_language").notNull().default("en"),
   contentLanguage: text("content_language").notNull().default("en"),
+  /** The news home, all null while unset. Shape and input check: `src/settings/news-home.ts`. */
+  homeCountry: text("home_country"),
+  homeCity: text("home_city"),
+  homeRegion: text("home_region"),
+  alsoCountries: jsonb("also_countries").$type<string[]>(),
   updatedAt: updatedAt(),
 }, (t) => [
+  check("user_settings_home_country_code", sql`${t.homeCountry} ~ '^[A-Z]{2}$'`),
+  check("user_settings_home_needs_country", sql`${t.homeCountry} IS NOT NULL OR (${t.homeCity} IS NULL AND ${t.homeRegion} IS NULL AND ${t.alsoCountries} IS NULL)`),
+  check("user_settings_also_countries_array", sql`jsonb_typeof(${t.alsoCountries}) = 'array'`),
+  check("user_settings_brave_calls_range", sql`${t.braveCalls} BETWEEN 0 AND 30`),
   index("user_settings_user_id_idx").on(t.userId),
   primaryKey({ name: "user_settings_pkey", columns: [t.userId] }),
   check("user_settings_ui_language_code", sql`${t.uiLanguage} ~ '^[a-z]{2}$'`),

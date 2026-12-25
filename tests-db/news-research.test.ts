@@ -150,15 +150,6 @@ describe("the queries that are sent", () => {
 });
 
 describe("a desk whose research fails", () => {
-  test("a missing Brave key fails the desk before anything is spent", async () => {
-    delete process.env.BRAVE_SEARCH_API_KEY;
-    const outcome = await run();
-    expect(outcome.desks).toEqual([{ desk: "world", status: "failed", stories: 0, searchCalls: 0, error: "BRAVE_SEARCH_API_KEY is not set" }]);
-    expect(outcome.failures).toEqual([{ source: "news:world", error: "BRAVE_SEARCH_API_KEY is not set" }]);
-    expect(modelCalls).toHaveLength(0);
-    expect(await storedDeliveries(database)).toEqual([]);
-  });
-
   test("Brave returning nothing at all fails the desk and still counts the requests", async () => {
     stub.braveResults = () => [];
     const outcome = await run();

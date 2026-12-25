@@ -1,7 +1,7 @@
 // The account's Brave key and daily count (src/search/account-key.ts) against real SQL: each account
 // searches with its own key, the count is per account and UTC day, stops at 30, and holds when two
 // processes race (a second copy of the client has its own request queue, so only the database is shared,
-// as with two real processes). fetch and Bun.sleep are spies, so nothing waits and nothing leaves the machine.
+// as with two real processes). A search outside a run leaves the day's briefing its calls until that is written. fetch and Bun.sleep are spies, so nothing waits and nothing leaves the machine.
 import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { encryptSecret } from "../src/config/crypto";
 import { requireTenantId } from "../src/db/tenant-id";
@@ -13,6 +13,7 @@ const su = superuserSql(database);
 const first = await import("../src/search/brave");
 const second = await import("../src/search/brave?second-process");
 const { BraveKeyMissing, hasBraveKey } = await import("../src/search/account-key");
+const { traceRun } = await import("../src/util/trace");
 
 const A = requireTenantId(BRIDGE_OWNER_ID);
 const B = requireTenantId(crypto.randomUUID());
@@ -27,10 +28,15 @@ let sleepSpy: ReturnType<typeof spyOn>;
 
 const TODAY = "2026-10-05";
 const count = async (user: string) => (await su`select brave_calls_day::text as day, brave_calls as calls from user_settings where user_id = ${user}`)[0] as { day: string | null; calls: number };
+const finishRun = (user: string, status: string, day = TODAY) => su`insert into pipeline_runs (user_id, run_date, status) values (${user}, ${day}, ${status}) returning id`
+  .then((rows: { id: string }[]) => rows[0]!.id);
 const setCalls = (user: string, day: string, calls: number) => su`update user_settings set brave_calls_day = ${day}, brave_calls = ${calls} where user_id = ${user}`;
 
 beforeEach(async () => {
   await su`truncate user_settings`;
+  await su`truncate pipeline_runs cascade`;
+  // Today's and tomorrow's briefings are written, so nothing is held back (the last describe is about when it is).
+  for (const user of [A, B]) for (const day of [TODAY, "2026-10-06"]) await finishRun(user, "completed", day);
   await su`insert into user_settings (user_id, brave_api_key) values (${A}, ${encryptSecret("key-of-account-a")}), (${B}, ${encryptSecret("key-of-account-b")}), (${NO_KEY}, null)`;
   keysSent = [];
   status = 200;
@@ -128,5 +134,32 @@ describe("the daily count", () => {
     expect(outcomes.filter((o) => o === "ok")).toHaveLength(10);
     expect(keysSent).toHaveLength(10);
     expect((await count(A)).calls).toBe(30);
+  });
+});
+
+describe("the day's briefing comes first", () => {
+  const outcome = () => first.braveSearch(A, "q").then(() => "ok", (err: Error) => err.message);
+  beforeEach(async () => { await su`truncate pipeline_runs cascade`; });
+
+  test("until it is written, a search outside it gets the one call it can spare; the briefing gets the rest", async () => {
+    expect(await outcome()).toBe("ok");
+    expect(await outcome()).toMatch(/kept for today's briefing/);
+    const run = await finishRun(A, "running");
+    expect(await outcome()).toMatch(/kept for today's briefing/);
+    await traceRun(A, run, async () => { for (let i = 0; i < 29; i++) await first.braveSearch(A, `desk ${i}`); });
+    expect(await count(A)).toEqual({ day: TODAY, calls: 30 });
+  });
+
+  test("a written briefing frees what is left, and so do two failed runs but not one, which is tried again", async () => {
+    await setCalls(A, TODAY, 20);
+    await finishRun(A, "completed", "2026-10-04");
+    await finishRun(B, "completed");
+    await finishRun(A, "failed");
+    expect(await outcome()).toMatch(/kept for today's briefing/);
+    await finishRun(A, "failed");
+    expect(await outcome()).toBe("ok");
+    await su`truncate pipeline_runs cascade`;
+    await finishRun(A, "completed");
+    expect(await outcome()).toBe("ok");
   });
 });

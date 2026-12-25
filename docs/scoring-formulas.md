@@ -11,7 +11,7 @@ The gate is one pure function with a named `GateReason` per outcome (see "Every 
 - `skipped_by_extraction`: extraction found nothing worth extracting.
 - `teaser_only`: the extracted `substance` is `"teaser"`, however it scored.
 
-A failed extraction call is `extraction_failed` for every source type, decided before any of the above.
+A failed extraction call is `extraction_failed` for every source type, decided before any of the above. Next comes `over_mail_limit`, also before any source type rule: a mail left unread because more than the day's full reads arrived (`src/pipeline/mail-reading.ts`). It does not count for source scoring.
 
 **Corroboration bonus**, by the number of distinct raw items sharing an entity with the item (itself included): 2 sources +0.3, 3 sources +0.7, 4 or more +1.0, otherwise 0.
 

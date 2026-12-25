@@ -43,6 +43,7 @@ The full invariants are in [`docs/architecture-rules.md`](./docs/architecture-ru
 - **No vector store in the pipeline.** A similarity threshold silently drops items, and a daily briefing has to be complete. A vector store is planned for archive search only, as its own project.
 - **Credentials never reach a cloud API.** Other personal content, diary included, is deliberately in scope for the Context Builder.
 - **No prompt change without human approval.** The system proposes weekly; the owner approves each change.
+- **No budget can stop a briefing.** Daily AI caps cover only what the reader starts. A crowded mailbox is skimmed by sender and title, and at most 150 mails are read in full.
 - **The briefing works without the network.** The dashboard is read on a train. The phone keeps a local IndexedDB copy of the last 60 briefings, the notes, the context document and the reference tables, so every mirrored page opens without waiting on the network. Notes and ratings made offline are queued and delivered in order on reconnect; anything acting on live state says it needs the connection. Every request has a hard time budget, and an unreachable server is detected within about 3.5 s even when packets vanish silently. Details in [`docs/offline-mode.md`](./docs/offline-mode.md).
 
 ## Tools
@@ -84,7 +85,7 @@ Phases 0-6 are complete and the pipeline runs unattended end to end. The dashboa
 
 ## Error handling
 
-Every pipeline step is wrapped in `withRetry` (`src/pipeline/withRetry.ts`): up to 3 attempts (2 s, then 5 s backoff), every failed attempt recorded with step, error, stack and timestamp. After the third failure the run is marked failed in `pipeline_runs`, a push names the failed step and links to `/runs`, and the dashboard shows an error card with every attempt.
+Every pipeline step is wrapped in `withRetry` (`src/pipeline/withRetry.ts`): up to 3 attempts (2 s, then 5 s backoff), every failed attempt recorded with step, error, stack and timestamp. After the third failure the run is marked failed in `pipeline_runs` and the dashboard shows an error card with every attempt. The morning job tries a failed briefing once more after the other accounts; only if that fails too does a push name the failed step and link to `/runs`.
 
 A **partial** ingest failure is not a failed run. Phase 1 settles all sources independently and throws only if every one failed, so a dead mailbox or revoked credential degrades the briefing instead of cancelling it. Those errors ride along in `step_errors` on a run that stays `completed`, and the report shows an ingest warning (`docs/architecture-rules.md`).
 

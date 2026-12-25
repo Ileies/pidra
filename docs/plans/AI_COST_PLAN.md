@@ -54,7 +54,7 @@ Eleven calls a day run at `high`. Reasoning tokens bill as output.
 - **Chat history.** Limits are 60 messages, 40k chars per tool result and 400k chars of tool log: up to about 100k tokens replayed per round, up to 9 rounds. Try about 20 messages and 50k chars of tool log, summarize old turns, expose fewer tool schemas per surface, and add loop detection. The generosity mainly protects Brave re-runs, so keep exact IDs and evidence.
 - **Deepen has no cache.** Each click costs a Brave call from the shared 30/day plus a synthesis call. Cache by ids hash with a freshness window.
 - **Retry stacking.** `withFlexRetry` (4 attempts, 2 for a timeout) sits under the incomplete 4x re-run, under step-level `withRetry` x3. Billed failed attempts are not counted. A `withRetry` re-run of Section 1 after a post-model DB failure re-bills the whole `high` call.
-- Non-owner accounts have the daily limits of their package; the owner has no budget or rate limit on any AI endpoint, harvests are under no cap, and chat has no message length cap.
+- Non-owner accounts have the daily limits of their package on what they start; the owner has no budget or rate limit on any AI endpoint, briefings and harvests are under no cap (by decision for briefings, which only raise an alarm), and chat has no message length cap.
 
 ## 6. Brave
 

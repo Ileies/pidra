@@ -25,6 +25,8 @@ A sender rule is an exact address, else the longest matching domain, so a specif
 
 Then `raw_items.source_type` and `source_name` are rewritten in the same transaction as the claims. Otherwise it stays the mail it was. The guards exist because the classifier mistakes promotions and club notices for news and changes its mind between runs. A newsletter recognised in Phase 2 gets no unsubscribe link, which is looked up only at ingest.
 
+On a day with more than 20 new mails, a newsletter whose sender has a rule is still always read in full; other mails may be judged by title or first lines first (`docs/operations.md`, "Error handling model", "Too many mails").
+
 A newsletter recognised at ingest whose source also has an RSS feed is dropped from the mail path (`covered_by_rss`), since the feed content is cleaner.
 
 ## Sources

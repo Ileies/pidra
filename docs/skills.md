@@ -41,7 +41,7 @@ All skill calls (REST bridge, pipeline, chat, quick actions) go through `execute
 4. the surface policy, when the caller supplies a surface (see `docs/architecture-rules.md`, "The assistant's capabilities are per page"); a rejection is logged, not swallowed;
 5. the risk gating above.
 
-`run_web_search` searches with the account's own Brave key and takes one of its 30 daily calls (`docs/operations.md`, "Per-account daily allowances"); without a key it fails with a message pointing to Settings.
+`run_web_search` needs a package with web search (`docs/operations.md`, "Account packages"): without one it is left out of the chat tools and `executeSkill()` rejects it. It searches with the account's own Brave key and takes one of its 30 daily calls (`docs/operations.md`, "Per-account daily allowances"); without a key it fails with a message pointing to Settings.
 
 A parked `high` call is settled by `resolvePendingSkill()` in the same file: it re-checks the owner-only gate, disabled and `critical` at confirmation time (not the surface), and the write is attributed to the owner (`actor: "user"`).
 

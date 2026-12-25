@@ -31,7 +31,7 @@ The Context Builder runs per account: `runContextBuilder(user, ...)` takes the a
 
 - **Files.** The only file a run leaves is `.dashboard-run.log`, for runs started from the dashboard; it can contain mailbox addresses. The owner's sits in `DATA_DIR/context-builder/`, another account's in `DATA_DIR/context-builder/accounts/<id>/` (`contextBuilderDirFor`, `src/config/data-dir.ts`). The Keep token file stays shared: it is the owner's. A process runs one build at a time.
 - **Sources.** Keep, Google Tasks and GitHub use credentials from the environment, so they are fetched for the owner only. Another account harvests its stored mailboxes only.
-- **Starting from the dashboard.** The dashboard tracks one child per account. A non-owner start is refused with 429 while its newest run (of any outcome) is younger than `CONTEXT_BUILDER_MIN_INTERVAL_HOURS` (default 24, 0 disables), because a harvest reads a whole mailbox and costs model spend that no allowance covers. The owner is exempt.
+- **Starting from the dashboard.** The dashboard tracks one child per account. A non-owner start is refused with 429 while its newest run (of any outcome) is younger than `CONTEXT_BUILDER_MIN_INTERVAL_HOURS` (default 24, 0 disables), because a harvest reads a whole mailbox and costs model spend that no allowance covers (`context_builder_runs` records zero tokens for harvests, so that cost is unknown). The owner is exempt.
 
 A failed source does not abort the run; synthesis uses what arrived. Check the run's `error_log` and source counts before treating a completed run as full coverage.
 

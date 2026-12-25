@@ -6,9 +6,9 @@ Every token figure below comes from caps and prompt sizes, not from the DB. Trea
 
 ## 0. Measure first
 
-- Flex on `gpt-6-luna` is listed at $0.05 in / $0.25 out per MTok (Standard is double). `.env.example` shows the dashboard prices at $0.10 / $0.50, which are the Standard rates. Correct them, then confirm against the real OpenAI usage view for one week.
+- Flex on `gpt-6-luna` is listed at $0.05 in / $0.25 out per MTok (Standard is double). `.env.example` and the packages' spend cap use these rates (the `.env` files still need them, `docs/todo/user.md`). Confirm them against the real OpenAI usage view for one week.
 - At those rates daily text spend is cents. TTS (about $0.13 per fully played day) and Brave can rival it, so quality-risking text trims save little.
-- Usage is thinly recorded: `pipeline_run_steps` and `daily_reports` only, as input/output sums. Add `input_tokens_details.cached_tokens`, `output_tokens_details.reasoning_tokens` and a per-call row (call site, effort, status). Chat, deepen, weekly jobs and `processAnswer` are not recorded at all.
+- Usage is thinly recorded: `pipeline_run_steps` and `daily_reports` only, as input/output sums. Add `input_tokens_details.cached_tokens`, `output_tokens_details.reasoning_tokens` and a per-call row (call site, effort, status). Chat, deepen, weekly jobs and `processAnswer` are not recorded at all, and `context_builder_runs` records zero tokens, so what a harvest costs is unknown.
 - `daily_reports.tokens_in/out` leaves out Phase 2. Use `pipeline_run_steps` for the true total, and never sum parent and child displayed totals.
 - Cheap first step: read `raw_content.tokensIn/tokensOut` per desk.
 
@@ -54,7 +54,7 @@ Eleven calls a day run at `high`. Reasoning tokens bill as output.
 - **Chat history.** Limits are 60 messages, 40k chars per tool result and 400k chars of tool log: up to about 100k tokens replayed per round, up to 9 rounds. Try about 20 messages and 50k chars of tool log, summarize old turns, expose fewer tool schemas per surface, and add loop detection. The generosity mainly protects Brave re-runs, so keep exact IDs and evidence.
 - **Deepen has no cache.** Each click costs a Brave call from the shared 30/day plus a synthesis call. Cache by ids hash with a freshness window.
 - **Retry stacking.** `withFlexRetry` (4 attempts, 2 for a timeout) sits under the incomplete 4x re-run, under step-level `withRetry` x3. Billed failed attempts are not counted. A `withRetry` re-run of Section 1 after a post-model DB failure re-bills the whole `high` call.
-- No per-day budget or rate limit exists on any AI endpoint, and chat has no message length cap. The only real guard is the shared Brave quota.
+- Non-owner accounts have the daily limits of their package; the owner has no budget or rate limit on any AI endpoint, harvests are under no cap, and chat has no message length cap.
 
 ## 6. Brave
 

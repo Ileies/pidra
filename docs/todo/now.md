@@ -2,6 +2,7 @@
 
 See `docs/todo/README.md` for the conventions this list follows.
 
+- Apply `migrations/0023_account_package.sql` to production before the next deploy (`docs/operations.md`): the new code reads the column for every non-owner account.
 - Personal-mail classification is unstable between runs: with the same prompt, individual mails (including account-deletion and failed-payment notices) flip between shown and hidden. `scripts/mail-dry-run.ts` shows it. It also happens within one run: on 2026-12-24 two mails with the same sender and subject got different verdicts, one shown and one dropped as `automated_low_urgency`.
 - Entries Section 1 writes from slot-1 web results carry no refs and never enter `already_told` (`recentlyTold` only reads cited extractions). Record them as told (e.g. store slot-1 results as extractions, or keep a told log) and give them refs.
 - Old facts as news are only prompt-guarded. Add an event date to newsletter extraction and drop items older than about 14 days in code.

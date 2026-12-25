@@ -50,6 +50,9 @@ export interface GateResult {
   aiCalls: number;
 }
 
+/** The gate of an account that gets no questions. */
+export const EMPTY_GATE: GateResult = { fired: false, answers: [], newQuestionCount: 0, tokensIn: 0, tokensOut: 0, aiCalls: 0 };
+
 /** This run's mail that the classifier could not place, minus anything a question already carries. */
 async function candidatesFor(user: TenantId, runDate: string, asked: ReadonlySet<string>): Promise<CandidateInput[]> {
   const rows = await withPipelineUser(user, (tx) => tx

@@ -9,7 +9,7 @@ import { ownerUserId } from "../db/owner";
 import { runPhase1 } from "./phase1-ingest";
 import { runPhase2 } from "./phase2-extract";
 import { runPhase3 } from "./phase3-context";
-import { runQuestionGate } from "./phase4-questiongate";
+import { EMPTY_GATE, runQuestionGate } from "./phase4-questiongate";
 import { newsItemsOf, runNewsSection, runSection1, runSection2, shareSection1Inputs } from "./phase5-synthesis";
 import { runPhase6 } from "./phase6-memory";
 import { BLOCKING_RUN_HOURS } from "./stale-runs";
@@ -26,6 +26,9 @@ import { recordRunCandidates } from "../evaluation/run-candidates";
 import type { ContextPayload } from "./phase3-context";
 import { shareLongTermContext, type LongTermContext } from "./long-term-context";
 import { withAccountBudget } from "../usage/account-budget";
+import { loadPackage } from "../usage/entitlements";
+
+const NO_ACTIONS: Awaited<ReturnType<typeof proposeQuickActions>> = { proposals: [], tokensIn: 0, tokensOut: 0, aiCalls: 0 };
 
 /**
  * The quick actions, run so that they can only ever add to a report. A button is a convenience
@@ -40,7 +43,7 @@ function tolerantQuickActions(user: TenantId, ctx: ContextPayload, date: string,
       await saveProposals(user, date, result.proposals);
       return result;
     },
-    () => ({ proposals: [], tokensIn: 0, tokensOut: 0, aiCalls: 0 }),
+    () => NO_ACTIONS,
     errors,
     "[Phase 5] Quick actions failed, the report goes out without them:",
   );
@@ -70,7 +73,7 @@ function topStory(news: string): string | null {
 
 /**
  * The daily briefing run of one account. `user` comes from the job entry, never from a request.
- * Another account than the owner runs under its daily allowance (`src/usage/account-budget.ts`): with
+ * Another account than the owner runs under its package's daily allowance (`src/usage/account-budget.ts`): with
  * nothing left it throws `BudgetExceeded` before a run row exists, and a run that spends the rest
  * mid-way fails at the step that hit it.
  */
@@ -113,6 +116,9 @@ async function executePipeline(user: TenantId, date: string, run: { id: string }
     const news = await newsDesk;
     const ctx = await withRetry("phase3", () => runPhase3(user, date, news, loadContext));
 
+    // Without an assistant nothing could act on an answer, so such a package gets the summaries alone.
+    const assistant = (await loadPackage(user)).agentMessages !== 0;
+
     // Section 1, the News section, the quick actions and the question gate run in parallel.
     // Section 2 starts once these are done; the gate only reconciles questions and never waits for answers.
     const editorErrors: StepAttemptError[] = [];
@@ -130,8 +136,8 @@ async function executePipeline(user: TenantId, date: string, run: { id: string }
         editorErrors,
         "[Phase 5] News editor failed, writing the section from the stories directly:",
       ),
-      runQuestionGate(user, ctx, date, questionErrors),
-      tolerantQuickActions(user, ctx, date, actionErrors),
+      assistant ? runQuestionGate(user, ctx, date, questionErrors) : EMPTY_GATE,
+      assistant ? tolerantQuickActions(user, ctx, date, actionErrors) : NO_ACTIONS,
     ]);
     const s2 = await withRetry("phase5-section2", () => runSection2(user, ctx, date, gate.answers));
 

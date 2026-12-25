@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { sendMessage, streamMessage, type TurnContextInput } from "../../ai/chat";
 import { SURFACES, SURFACES_LIST } from "../../ai/surfaces";
-import { withAccountBudget } from "../../usage/account-budget";
+import { withAgentTurn } from "../../usage/account-budget";
 import { isUuid } from "../../util/ids";
 import { errMessage } from "../../util/text";
 import { bridgeUser } from "../account";
@@ -30,8 +30,8 @@ chat.post("/api/chat", async (c) => {
   const invalid = chatRequestError(body);
   if (invalid) return c.json({ error: invalid }, 400);
 
-  // The allowance is checked outside the `try`: a spent one is the 429 of `onError`, not a failed turn.
-  return withAccountBudget(user, "request", async () => {
+  // The package's limits are checked outside the `try`: a refusal is the 403 or 429 of `onError`, not a failed turn.
+  return withAgentTurn(user, async () => {
     try {
       return c.json(await sendMessage(user,body.message!.trim(), body.conversation_id, body.context, body.origin ?? "page"));
     } catch (err) {
@@ -61,8 +61,8 @@ chat.post("/api/assistant/chat", async (c) => {
   const invalid = chatRequestError(body);
   if (invalid) return c.json({ error: invalid }, 400);
 
-  // Refused before the stream opens, as a plain 429; the turn itself then runs under the allowance.
-  return withAccountBudget(user, "request", async () => streamSSE(c, async (stream) => {
+  // Refused before the stream opens, as a plain 403 or 429; the turn itself then runs under the allowance.
+  return withAgentTurn(user, async () => streamSSE(c, async (stream) => {
     // Flex-tier calls can be quiet for minutes; the heartbeat keeps the connection alive (the client ignores `ping`).
     const heartbeat = setInterval(() => {
       stream.writeSSE({ event: "ping", data: "{}" }).catch(() => {});

@@ -8,6 +8,7 @@ import { calls, loadBridge, resetStubs, stub } from "./fixtures/bridge";
 const database = await useTestDatabase();
 const { call } = await loadBridge();
 const budget = await import("../src/usage/account-budget");
+const { setPackage } = await import("../src/usage/entitlements");
 const { withPipelineUser } = await import("../src/db/tenant");
 const { questions } = await import("../src/db/schema");
 const { requireTenantId } = await import("../src/db/tenant-id");
@@ -15,8 +16,10 @@ const { requireTenantId } = await import("../src/db/tenant-id");
 const READER = requireTenantId("33333333-3333-4333-8333-333333333333");
 const ID = "00000000-0000-4000-8000-000000000001";
 await addAccount(database, READER, "reader@example.com");
+// Pro: a cap of $1 and no message limit, so only the money refuses here (messages: packages.test.ts).
+await setPackage(READER, "pro");
 
-const LIMITS = { ACCOUNT_DAILY_AI_BUDGET_USD: "1", AI_COST_PER_MTOK_IN: "1", AI_COST_PER_MTOK_OUT: "2" };
+const LIMITS = { AI_COST_PER_MTOK_IN: "1", AI_COST_PER_MTOK_OUT: "2" };
 const before = Object.fromEntries(Object.keys(LIMITS).map((key) => [key, process.env[key]]));
 Object.assign(process.env, LIMITS);
 afterAll(() => {

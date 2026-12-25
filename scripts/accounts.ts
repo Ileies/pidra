@@ -8,16 +8,18 @@
  *   bun run account invite reader@example.com
  *   bun run account recover reader@example.com
  *   bun run account list
+ *   bun run account package reader@example.com mail|news|pro   (what each includes: src/usage/packages.ts)
  *   bun run account export reader@example.com [--out dir]
  *   bun run account delete reader@example.com --expect-db pidra > delete.sql   (prints SQL for a superuser; deletes nothing itself)
  */
 import { resolve } from "node:path";
 import { buildAccountDeletionSql } from "../src/auth/account-deletion";
 import { exportAccount } from "../src/auth/account-export";
-import { AccountError, createAccount, findAccount, issueAccountAccess, listAccounts } from "../src/auth/accounts";
+import { AccountError, changePackage, createAccount, findAccount, issueAccountAccess, listAccounts } from "../src/auth/accounts";
 import type { AccessKind } from "../src/auth/tenant-beta-access";
 import { contextBuilderDirFor } from "../src/config/data-dir";
 import { isOwnerAccount } from "../src/db/owner";
+import { describePackage } from "../src/usage/packages";
 
 /** The public address the link points at: production by default, since this runs against it from a workstation whose AUTH_* are the dev ones. */
 const ORIGIN = (process.env.PIDRA_PUBLIC_ORIGIN ?? "https://pidra.de").replace(/\/$/, "");
@@ -68,16 +70,21 @@ async function main(argv: string[]): Promise<void> {
   const [command, email] = argv;
   if (command === "invite" && email) return grant(email, "invite", true);
   if (command === "recover" && email) return grant(email, "recovery", false);
+  if (command === "package" && email) {
+    const pkg = await changePackage(email, argv[2]);
+    console.log(`${email} is on ${pkg.label}: ${describePackage(pkg)}`);
+    return;
+  }
   if (command === "export" && email) return exportData(email, flag(argv, "--out"));
   if (command === "delete" && email) return deletionScript(email, flag(argv, "--expect-db"));
   if (command === "list" && argv.length === 1) {
     for (const a of await listAccounts()) {
       const state = a.hasPasskey ? "active" : a.invitePending ? "invited" : "no passkey, no pending invite";
-      console.log(`${a.user}  ${a.email}  ${a.role}  ${a.status}  ${state}  created ${a.createdAt.toISOString().slice(0, 10)}`);
+      console.log(`${a.user}  ${a.email}  ${a.role}  ${a.status}  ${a.package.id}  ${state}  created ${a.createdAt.toISOString().slice(0, 10)}`);
     }
     return;
   }
-  throw new AccountError("Usage: bun run account <invite|recover|export|delete> <email> | list");
+  throw new AccountError("Usage: bun run account <invite|recover|package|export|delete> <email> | list");
 }
 
 if (import.meta.main) {

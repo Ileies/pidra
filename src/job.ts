@@ -28,6 +28,7 @@ import { runWeeklySourceScoring } from "./pipeline/weekly-source-scoring";
 import { runWeeklyMetaRun } from "./pipeline/weekly-meta-run";
 import { forEachAccount, hasEmailAccount, listJobAccounts } from "./pipeline/account-loop";
 import { pruneDeletedNotes } from "./notes/store";
+import { withAccountBudget } from "./usage/account-budget";
 import { runContextBuilder } from "../context-builder/run";
 import { hasCompletedRun } from "../context-builder/run-tracking";
 
@@ -94,7 +95,8 @@ const JOBS: Record<string, (date: string) => Promise<unknown>> = {
   },
   "feedback": perAccount("feedback", (user, date) => runImplicitFeedback(user, date)),
   "source-scoring": perAccount("source-scoring", (user) => runWeeklySourceScoring(user)),
-  "meta-run": perAccount("meta-run", (user) => runWeeklyMetaRun(user)),
+  // Calls the model outside a briefing run, so it takes its share of the day's allowance here.
+  "meta-run": perAccount("meta-run", (user) => withAccountBudget(user, "request", () => runWeeklyMetaRun(user))),
   "prune": perAccount("prune", (user) => pruneDeletedNotes(user)),
   "context-builder": perAccount("context-builder", harvest, harvestable),
   "context-seed": perAccount("context-seed", harvest, needingFirstHarvest),

@@ -4,7 +4,8 @@ import { skillExecutions } from "../db/schema";
 import { withPipelineUser } from "../db/tenant";
 import type { TenantId } from "../db/tenant-id";
 import { isOwnerAccount } from "../db/owner";
-import { getSkill, OWNER_ONLY_SKILLS, type Skill, type SkillContext } from "./loader";
+import { loadPackage } from "../usage/entitlements";
+import { getSkill, OWNER_ONLY_SKILLS, WEB_SEARCH_SKILL, type Skill, type SkillContext } from "./loader";
 import { getEffectiveSkill } from "./overrides";
 import { isSkillAllowed, SURFACES, type Surface } from "../ai/surfaces";
 import { timeZoneOrUtc, utcDay } from "../util/time";
@@ -95,6 +96,9 @@ export async function executeSkill(
   // Environment credentials are the owner's alone, whatever the risk level or surface.
   if (OWNER_ONLY_SKILLS.has(skillName) && !isOwnerAccount(user)) {
     return reject(user, execRow.id, `${skillName} is not available for this account`);
+  }
+  if (skillName === WEB_SEARCH_SKILL && !(await loadPackage(user)).webSearch) {
+    return reject(user, execRow.id, "web search is not part of this account's package");
   }
 
   // Surface policy before risk level; the rejection is logged so a too-tight policy shows on /skills.

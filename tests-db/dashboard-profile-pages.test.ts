@@ -58,7 +58,7 @@ browserTest("real briefing and notes UI keeps offline data and queued edits with
     await runMigrations(db.sql, migrations, { through:1 });
     const owner = { id: crypto.randomUUID(), email: "first@example.test" };
     await db.sql`INSERT INTO users (id,email,email_verified_at,role) VALUES (${owner.id},${owner.email},now(),'admin')`;
-    await runMigrations(db.sql, migrations, { through: 22,owner,enforce:true,sessionRoles:roles });
+    await runMigrations(db.sql, migrations, { through: 23,owner,enforce:true,sessionRoles:roles });
     const secondUser = crypto.randomUUID();
     await db.sql`INSERT INTO users (id,email,email_verified_at) VALUES (${secondUser},'second@example.test',now())`;
     async function seed(user: string, data: typeof MARK.first) {

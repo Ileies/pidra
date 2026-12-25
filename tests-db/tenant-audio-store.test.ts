@@ -38,11 +38,12 @@ function report(date: string, reader: string): ReportJson {
 await runMigrations(sql, migrations, { through: 1 });
 await sql`INSERT INTO users (id,email,email_verified_at,role) VALUES (${alpha},${owner.email},now(),'admin')`;
 const sessionRoles = await makeFixtureSessionRoles(sql);
-await runMigrations(sql, migrations, { through: 7, owner, enforce:true, sessionRoles });
+await runMigrations(sql, migrations, { through: 23, owner, enforce:true, sessionRoles });
 await sql`INSERT INTO users (id,email) VALUES (${beta},'beta@example.invalid')`;
 const app = await createTenantAppRole(database, {
   daily_reports: ["SELECT"], report_audio: ["SELECT","INSERT","DELETE"], pipeline_runs: ["SELECT","UPDATE"],
   audio_generation_jobs:["SELECT","INSERT","UPDATE"], audio_provider_attempts:["SELECT","INSERT","UPDATE"],
+  user_settings:["SELECT"], pipeline_run_steps:["SELECT"],
 });
 process.env.DATABASE_URL = app.url;
 const { createAudioStore: createTenantAudioStore } = await import("../src/audio/store");

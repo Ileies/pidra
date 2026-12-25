@@ -3,7 +3,10 @@
 // `scripts/accounts.ts` and the admin page; never by a request that is not an admin's.
 import { sql } from "drizzle-orm";
 import { db } from "../db";
+import { isOwnerAccount } from "../db/owner";
 import { requireTenantId, type TenantId } from "../db/tenant-id";
+import { loadPackage, setPackage } from "../usage/entitlements";
+import { isPackageId, PACKAGES, type Package } from "../usage/packages";
 import { issueAccessGrant, type AccessKind } from "./tenant-beta-access";
 
 export interface AccountSummary {
@@ -14,6 +17,7 @@ export interface AccountSummary {
   createdAt: Date;
   hasPasskey: boolean;
   invitePending: boolean;
+  package: Package;
 }
 
 export class AccountError extends Error {}
@@ -34,9 +38,12 @@ export async function listAccounts(): Promise<AccountSummary[]> {
     user_id: string; email: string; role: "user" | "admin"; status: string; created_at: Date | string;
     has_passkey: boolean; invite_pending: boolean;
   }>(sql`SELECT * FROM pidra_auth.list_accounts()`);
-  return rows.map((r) => ({
-    user: requireTenantId(r.user_id), email: r.email, role: r.role, status: r.status,
-    createdAt: new Date(r.created_at), hasPasskey: r.has_passkey, invitePending: r.invite_pending,
+  return Promise.all(rows.map(async (r) => {
+    const user = requireTenantId(r.user_id);
+    return {
+      user, email: r.email, role: r.role, status: r.status, createdAt: new Date(r.created_at),
+      hasPasskey: r.has_passkey, invitePending: r.invite_pending, package: await loadPackage(user),
+    };
   }));
 }
 
@@ -53,6 +60,16 @@ export async function createAccount(email: string): Promise<TenantId> {
     if (code === "22023") throw new AccountError("That is not a valid e-mail address.");
     throw error;
   }
+}
+
+/** Puts an existing account on a package, effective from its next request or run. The owner's own is not stored, so theirs is refused. */
+export async function changePackage(email: string, id: unknown): Promise<Package> {
+  if (!isPackageId(id)) throw new AccountError(`The package must be one of: ${Object.keys(PACKAGES).join(", ")}.`);
+  const account = await findAccount(email);
+  if (!account) throw new AccountError("No account with this address.");
+  if (isOwnerAccount(account.user)) throw new AccountError("The owner account has no limits, so it has no package.");
+  await setPackage(account.user, id);
+  return PACKAGES[id];
 }
 
 /** A fresh single-use code for an existing active account; the caller shows it once. */

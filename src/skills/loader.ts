@@ -123,6 +123,9 @@ export function listSkills(): Skill[] {
   return [...registry.values()];
 }
 
+/** Needs a package with web search: left out of the chat tools and rejected by `executeSkill` without one. */
+export const WEB_SEARCH_SKILL = "run_web_search";
+
 /**
  * Skills that act through credentials held in the process environment (the owner's Google Calendar
  * and Tasks). Only the owner account may run them: `executeSkill` rejects the

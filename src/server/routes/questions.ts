@@ -3,7 +3,7 @@ import { HttpError } from "../../util/errors";
 import type { TenantId } from "../../db/tenant-id";
 import { answerQuestion, dismissQuestion, getAnsweredQuestion, reopenQuestion, setAnswerOutcome, type Question } from "../../questions/store";
 import { processAnswer } from "../../questions/process-answer";
-import { assertAccountBudget, withAccountBudget } from "../../usage/account-budget";
+import { assertAgentTurn, withAgentTurn } from "../../usage/account-budget";
 import { errMessage } from "../../util/text";
 import { bridgeUser } from "../account";
 import { bodyOf, uuidParam } from "../http";
@@ -13,15 +13,17 @@ export const questions = new Hono();
 const RUNNING_FRESH_MS = 15 * 60_000;
 
 /**
- * Acts on a stored answer under the account's allowance; never throws. A spent allowance keeps the answer
- * and marks it `failed`, which is what offers "Run again" on /questions/closed. `review` answers start no turn.
+ * Acts on a stored answer as one assistant turn of the account; never throws. A refused turn (daily limits, no
+ * assistant in the package) keeps the answer and marks it `failed`, which is what offers "Run again" on
+ * /questions/closed. `review` answers start no turn and use no message.
  */
 async function actOnAnswer(user: TenantId, question: Question): Promise<void> {
+  if (question.kind === "review") return;
   try {
-    await withAccountBudget(user, "request", () => processAnswer(user, question.id));
+    await withAgentTurn(user, () => processAnswer(user, question.id));
   } catch (err) {
     console.error(`[questions] Not acting on the answer to ${question.id}:`, errMessage(err));
-    if (question.kind !== "review") await setAnswerOutcome(user, question.id, "failed", `Not run: ${errMessage(err)}`).catch(() => {});
+    await setAnswerOutcome(user, question.id, "failed", `Not run: ${errMessage(err)}`).catch(() => {});
   }
 }
 
@@ -47,7 +49,7 @@ questions.post("/api/questions/:id/:op", uuidParam(), async (c) => {
     // so only a recent start blocks the rerun (`updated_at` is stamped when the status is set).
     const startedMs = question.answerStatus === "running" ? Date.parse(String(question.updatedAt)) : NaN;
     if (Date.now() - startedMs < RUNNING_FRESH_MS) throw new HttpError("The answer is still being acted on", 409);
-    await assertAccountBudget(user);
+    await assertAgentTurn(user);
     void actOnAnswer(user, question);
     return c.json({ id, status: question.status });
   }

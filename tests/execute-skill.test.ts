@@ -54,6 +54,7 @@ mock.module("../src/skills/loader", () => ({
   getSkill: (name: string) => skills.get(name),
   listSkills: () => [...skills.values()],
   OWNER_ONLY_SKILLS: new Set(["owner_only_probe"]),
+  WEB_SEARCH_SKILL: "run_web_search",
 }));
 mock.module("../src/skills/overrides", () => ({
   getEffectiveSkill: async (_user: string, name: string) => {

@@ -15,6 +15,7 @@ const budget = await import("../src/usage/account-budget");
 const tracking = await import("../context-builder/run-tracking");
 const dirs = await import("../src/config/data-dir");
 const dashboard = await import("../dashboard/src/lib/server/contextBuilder");
+const { setPackage } = await import("../src/usage/entitlements");
 const { BudgetExceeded } = budget;
 
 const newUser = async (email: string, status = "active"): Promise<ReturnType<typeof requireTenantId>> => {
@@ -81,7 +82,9 @@ describe("forEachAccount", () => {
 });
 
 describe("the daily allowance", () => {
-  const limits = { ACCOUNT_DAILY_AI_BUDGET_USD: "1", AI_COST_PER_MTOK_IN: "1", AI_COST_PER_MTOK_OUT: "2" };
+  /** A reader on Pro, whose cap is the $1 these tests count against. */
+  const proUser = async (email: string) => { const user = await newUser(email); await setPackage(user, "pro"); return user; };
+  const limits = { AI_COST_PER_MTOK_IN: "1", AI_COST_PER_MTOK_OUT: "2" };
 
   test("the owner is never capped, whatever the ledger says", async () => {
     const run = await runFor(owner);
@@ -91,7 +94,7 @@ describe("the daily allowance", () => {
   });
 
   test("today's steps count against another account, yesterday's do not", async () => {
-    const reader = await newUser("capped@example.test");
+    const reader = await proUser("capped@example.test");
     const run = await runFor(reader);
     await stepToday(reader, run, 2_000_000_000, 0, 99, 2);
     await budget.assertAccountBudget(reader, limits);
@@ -101,13 +104,13 @@ describe("the daily allowance", () => {
   });
 
   test("model spend is priced from the per-million rates and stops the next call", async () => {
-    const reader = await newUser("spender@example.test");
+    const reader = await proUser("spender@example.test");
     const run = await runFor(reader);
     // 600k in at $1 plus 200k out at $2 = $1.00 of a $1 budget.
     await stepToday(reader, run, 600_000, 200_000, 0);
     await expect(budget.assertAccountBudget(reader, limits)).rejects.toThrow(/model budget/);
 
-    const other = await newUser("modest@example.test");
+    const other = await proUser("modest@example.test");
     const otherRun = await runFor(other);
     await stepToday(other, otherRun, 300_000, 100_000, 0);
     await budget.withAccountBudget(other, "run", async () => {
@@ -118,20 +121,20 @@ describe("the daily allowance", () => {
   });
 
   test("searches never use up the allowance: they are paid for with the account's own key", async () => {
-    const reader = await newUser("searcher@example.test");
+    const reader = await proUser("searcher@example.test");
     const run = await runFor(reader);
     await stepToday(reader, run, 0, 0, 500);
     expect(await budget.withAccountBudget(reader, "run", async () => "ran", limits)).toBe("ran");
   });
 
   test("request-time work leaves no step rows, so the process remembers what it spent", async () => {
-    const reader = await newUser("clicker@example.test");
+    const reader = await proUser("clicker@example.test");
     for (let i = 0; i < 5; i++) await budget.withAccountBudget(reader, "request", async () => budget.chargeModelUsage(200_000, 0), limits);
     await expect(budget.withAccountBudget(reader, "request", async () => "never", limits)).rejects.toThrow(BudgetExceeded);
   });
 
   test("spoken chapters count from the speech ledger: a new one is refused once the day is spent, a cached one still plays", async () => {
-    const reader = await newUser("listener@example.test");
+    const reader = await proUser("listener@example.test");
     const day = "2026-10-06";
     const report = { version: 2, date: day, personal: [{ urgency: "high", entries: [{ md: "First chapter.", refIds: [] }] }], news: [{ group: "News", entries: [{ md: "Second chapter.", refIds: [] }] }], intel: [], alsoNoted: [] };
     await su`insert into daily_reports (user_id, report_date, report_json) values (${reader}, ${day}, ${JSON.stringify(report)}::text::jsonb)`;
@@ -163,16 +166,9 @@ describe("the daily allowance", () => {
     expect(() => { budget.assertModelBudget(); budget.chargeModelUsage(1e9, 1e9); }).not.toThrow();
   });
 
-  test("a model budget without per-million prices fails closed instead of running uncapped", async () => {
+  test("half a price fails closed instead of running uncapped", async () => {
     const reader = await newUser("unpriced@example.test");
-    await expect(budget.assertAccountBudget(reader, { ACCOUNT_DAILY_AI_BUDGET_USD: "1" })).rejects.toThrow(/AI_COST_PER_MTOK/);
-  });
-
-  test("with no model budget set, nothing is capped", async () => {
-    const reader = await newUser("default@example.test");
-    const run = await runFor(reader);
-    await stepToday(reader, run, 2_000_000_000, 2_000_000_000, 500);
-    await budget.assertAccountBudget(reader, {});
+    await expect(budget.assertAccountBudget(reader, { AI_COST_PER_MTOK_IN: "1" })).rejects.toThrow(/AI_COST_PER_MTOK/);
   });
 });
 

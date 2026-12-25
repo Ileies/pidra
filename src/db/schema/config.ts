@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { createdAt, dateStr, jsonb, pk, timestamptz, updatedAt } from "./columns";
 import { ownerId, scopedOwnerId } from "./tenancy";
 import type { MailboxKind } from "../../config/mailbox-kinds";
+import type { PackageId } from "../../usage/packages";
 
 /** Legacy overrides are owner-private. New accounts' neutral defaults do not come from these rows. */
 export const promptVersions = pgTable("prompt_versions", {
@@ -56,6 +57,11 @@ export const userSettings = pgTable("user_settings", {
   /** Brave requests made on `brave_calls_day` (UTC). Only `src/search/account-key.ts` writes the two. */
   braveCallsDay: dateStr("brave_calls_day"),
   braveCalls: integer("brave_calls").notNull().default(0),
+  /** What the account may use (`src/usage/packages.ts`). Only `setPackage` writes it, never the account itself. */
+  package: text("package").$type<PackageId>().notNull().default("news"),
+  /** Assistant messages sent on `agent_messages_day` (UTC). Only `src/usage/account-budget.ts` writes the two. */
+  agentMessagesDay: dateStr("agent_messages_day"),
+  agentMessages: integer("agent_messages").notNull().default(0),
   uiLanguage: text("ui_language").notNull().default("en"),
   contentLanguage: text("content_language").notNull().default("en"),
   /** The news home, all null while unset. Shape and input check: `src/settings/news-home.ts`. */
@@ -69,6 +75,8 @@ export const userSettings = pgTable("user_settings", {
   check("user_settings_home_needs_country", sql`${t.homeCountry} IS NOT NULL OR (${t.homeCity} IS NULL AND ${t.homeRegion} IS NULL AND ${t.alsoCountries} IS NULL)`),
   check("user_settings_also_countries_array", sql`jsonb_typeof(${t.alsoCountries}) = 'array'`),
   check("user_settings_brave_calls_range", sql`${t.braveCalls} BETWEEN 0 AND 30`),
+  check("user_settings_package_known", sql`${t.package} IN ('mail', 'news', 'pro')`),
+  check("user_settings_agent_messages_range", sql`${t.agentMessages} >= 0`),
   index("user_settings_user_id_idx").on(t.userId),
   primaryKey({ name: "user_settings_pkey", columns: [t.userId] }),
   check("user_settings_ui_language_code", sql`${t.uiLanguage} ~ '^[a-z]{2}$'`),

@@ -5,11 +5,13 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { addAccount, useTestDatabase } from "./fixtures/database";
 import { BRIDGE_SECRET, calls, loadBridge, resetStubs } from "./fixtures/bridge";
+import { requireTenantId } from "../src/db/tenant-id";
 import { mintBridgeToken } from "../src/server/bridge-token";
 
 const database = await useTestDatabase();
 const mintFor = (path: string, method: string, account: string, at?: number) => mintBridgeToken(BRIDGE_SECRET, account, method, `http://bridge.test${path}`, at);
 const { call } = await loadBridge();
+const { setPackage } = await import("../src/usage/entitlements");
 
 const SECOND = "22222222-2222-4222-8222-222222222222";
 const ID = "00000000-0000-4000-8000-000000000001";
@@ -161,6 +163,7 @@ describe("two accounts through the bridge", () => {
   });
 
   test("model turns and audio act for the named account", async () => {
+    await setPackage(requireTenantId(SECOND), "pro"); // The package that includes audio.
     await call("/api/chat", { method: "POST", as: SECOND, json: { message: "hello" } });
     await call("/api/deepen", { method: "POST", as: SECOND, json: { ids: [ID] } });
     await call("/api/report-audio/2026-10-05", { as: SECOND });

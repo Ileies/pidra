@@ -5,12 +5,13 @@ import { decryptSecret } from "../config/crypto";
 import { userSettings } from "../db/schema";
 import { withPipelineUser } from "../db/tenant";
 import type { TenantId } from "../db/tenant-id";
+import { loadPackage } from "../usage/entitlements";
 import { utcDay } from "../util/time";
 
 /** Also the upper bound of `user_settings_brave_calls_range`: raising it needs a migration. */
 export const DAILY_LIMIT = 30;
 
-/** The account has stored no key. An expected state, not a fault: callers that can do without a search check `hasBraveKey` first. */
+/** The account has stored no key. An expected state, not a fault: callers that can do without a search check `canUseNews` or `canSearchWeb` first. */
 export class BraveKeyMissing extends Error {
   constructor() {
     super("No Brave API key is stored. Add one under Settings to search the web");
@@ -22,6 +23,12 @@ export async function hasBraveKey(user: TenantId): Promise<boolean> {
     .where(and(eq(userSettings.userId, user), isNotNull(userSettings.braveApiKey))).limit(1));
   return row !== undefined;
 }
+
+/** Whether `user`'s briefing has a News section: part of its package, and a key to search with. */
+export const canUseNews = async (user: TenantId): Promise<boolean> => (await loadPackage(user)).news && hasBraveKey(user);
+
+/** Whether `user` can search the web outside the news desks: part of its package, and a key to search with. */
+export const canSearchWeb = async (user: TenantId): Promise<boolean> => (await loadPackage(user)).webSearch && hasBraveKey(user);
 
 /**
  * Takes one of `user`'s calls for the UTC day and returns the key to make it with. Atomic across

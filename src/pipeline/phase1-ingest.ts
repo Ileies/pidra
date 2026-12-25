@@ -12,6 +12,7 @@ import { loadEmailAccounts } from "../config/email-accounts";
 import { loadNewsletterConfig } from "../config/newsletter-sources";
 import { loadRssFeeds } from "../config/rss-feeds";
 import { ownerUserId } from "../db/owner";
+import { loadPackage } from "../usage/entitlements";
 import { span } from "../util/trace";
 
 export interface SourceFailure {
@@ -41,8 +42,10 @@ export interface IngestResult {
 export async function runPhase1(user: TenantId, runDate: string): Promise<IngestResult> {
   console.log(`[Phase 1] Starting ingestion for ${runDate}`);
 
+  // A package without RSS keeps its stored feeds but reads none, so a newsletter that is also a feed is read from the mail.
+  const { rss } = await loadPackage(user);
   const [accounts, newsletterConfig, feeds, checkedUnsubscribeRows] = await Promise.all([
-    loadEmailAccounts(user), loadNewsletterConfig(user), loadRssFeeds(user),
+    loadEmailAccounts(user), loadNewsletterConfig(user), rss ? loadRssFeeds(user) : [],
     withPipelineUser(user, (tx) => tx.select({ sourceName: sourceQuality.sourceName }).from(sourceQuality)
       .where(and(eq(sourceQuality.userId, user), isNotNull(sourceQuality.unsubscribeCheckedAt)))),
   ]);

@@ -28,7 +28,7 @@ import {
 import { lastScanEnd, loadReusedDesks, persist, priorities, type DeskAnswer } from "./store";
 import { judgeRepeats } from "./judge";
 import { recentlyTold } from "../pipeline/told";
-import { hasBraveKey } from "../search/account-key";
+import { canUseNews } from "../search/account-key";
 import { loadNewsHome } from "../settings/store";
 import {
   findAlreadyReported, heldBack, isAbroad, markDuplicates, tidyStory, verifySources, withinWindow,
@@ -169,15 +169,15 @@ export interface RunOptions {
  * that fails is recorded and the rest carry on. Failed searches are not automatically retried by
  * the pipeline, since another whole attempt could spend the same day's Brave budget twice.
  *
- * An account without a Brave key has no news: nothing runs and nothing is reported as failed.
+ * An account without a Brave key, or whose package has no news, gets none: nothing runs and nothing is reported as failed.
  */
 export async function runNewsDesk(
   user: TenantId,
   runDate: string,
   { now = new Date(), dryRun = false, loadContext = () => loadLongTermContext(user) }: RunOptions = {},
 ): Promise<NewsDeskOutcome> {
-  if (!(await hasBraveKey(user))) {
-    console.log("[News] This account has no Brave API key - no news");
+  if (!(await canUseNews(user))) {
+    console.log("[News] This account has no Brave API key, or no news in its package - no news");
     return { ...EMPTY_NEWS_DESK, desks: [], failures: [] };
   }
   const env = newsEnvFor(user, await loadNewsHome(user));

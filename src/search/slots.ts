@@ -4,7 +4,7 @@
 // slot 2 (watched entities) is gone and its number is not reused; slots 4 and 5 are deliberately not built.
 import { DAY_MS, addDays } from "../util/time";
 import { rankTopicImportance } from "../pipeline/topic-lifecycle";
-import { hasBraveKey } from "./account-key";
+import { canSearchWeb } from "./account-key";
 import { braveSearch, type BraveResult } from "./brave";
 import { extractJson } from "../ai/openai";
 import { recordLoads } from "../notes/loads";
@@ -84,7 +84,7 @@ export async function runAllSlots(
   topics: (typeof activeTopics.$inferSelect)[],
   runDate: string,
 ): Promise<WebSearchResult[]> {
-  if (!(await hasBraveKey(user))) return [];
+  if (!(await canSearchWeb(user))) return [];
   const [slot1, slot3] = await Promise.allSettled([
     runSlot1(user, topics, runDate),
     runSlot3(user, runDate),

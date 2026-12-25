@@ -3,7 +3,7 @@
   import LegalSection from "#lib/components/LegalSection.svelte";
 </script>
 
-<LegalPage title="Privacy Policy" effective="December 9, 2026">
+<LegalPage title="Privacy Policy" effective="December 25, 2026">
   {#snippet intro()}
     PIDRA is a personal information assistant. Its purpose is to collect, connect, analyze, and
     retain information from the sources its operator connects, then use that information to
@@ -113,10 +113,11 @@
       files, without the secrets that sign you in (passkey, PIN, sessions) and without your
       mailbox password. Ask for deletion and the operator removes your account and every record
       it owns from the live database, along with the Context Builder files kept for you on the
-      server. Copies in the operator's backups are not edited: they hold a limited number of
-      recent snapshots and your data leaves them as those are replaced. Data already sent to
-      OpenAI, Brave Search or a push service is governed by their own terms and is not recalled by
-      a deletion here.
+      server. Copies in the operator's backups are not edited. The encrypted nightly backups are
+      kept for about three weeks, so your data has left them after that time. The operator also
+      holds other full copies, made weekly or by hand, that have no fixed end date: your data
+      stays in those until the operator deletes them. Data already sent to OpenAI, Brave Search or
+      a push service is governed by their own terms and is not recalled by a deletion here.
     </p>
     <p>
       Where applicable law gives you rights to access, rectify, erase, restrict, object, port

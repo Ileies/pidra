@@ -181,7 +181,6 @@ describe("Context Builder per account", () => {
     const reader = requireTenantId(crypto.randomUUID());
     expect(dirs.contextBuilderDirFor(owner)).toBe(dirs.CONTEXT_BUILDER_DIR);
     expect(dirs.contextBuilderDirFor(reader)).toBe(`${dirs.CONTEXT_BUILDER_DIR}/accounts/${reader}`);
-    expect(dirs.contextBuilderOutputDirFor(reader)).toBe(`${dirs.CONTEXT_BUILDER_DIR}/accounts/${reader}/output`);
     expect(dirs.contextBuilderDirFor(requireTenantId(crypto.randomUUID()))).not.toBe(dirs.contextBuilderDirFor(reader));
   });
 

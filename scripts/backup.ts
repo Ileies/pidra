@@ -3,21 +3,25 @@
  * Backup of every account, taken from this machine so the copy lives off the database host:
  * streams `pg_dump --enable-row-security --format=custom` from pronix over ssh (a superuser reads all
  * accounts; plain `pg_dump` as the app role sees none), keeps it private (0600), proves it restores by
- * loading it into a throwaway local cluster, and deletes scheduled backups beyond `--keep`.
+ * loading it into a throwaway local cluster, saves the server's `.env` (the one thing outside the database that
+ * nothing else can replace) encrypted next to it, and deletes scheduled backups of either kind beyond `--keep`.
  *
  *   bun run backup [--host home] [--db pidra] [--dir ~/backups/pidra] [--keep 14] [--no-verify]
  *
  * Needs ssh access with passwordless `sudo -u postgres` on the host, and Postgres binaries here (PATH or nix)
  * for the restore check. Exits non-zero if the dump or the restore check fails: a failed dump is deleted, a dump
  * the check rejected is kept as `*.unverified.dump` (never pruned, never counted).
- * Backups are not encrypted by this script: put `--dir` on an encrypted disk (docs/operations.md, "Backups").
+ * The dump is not encrypted by this script: put `--dir` on an encrypted disk (docs/operations.md, "Backups").
+ * The `.env` copy always is, with age to the public key in `PIDRA_BACKUP_AGE_RECIPIENT`, and never reaches this
+ * disk in plaintext. Without that variable the run still makes the dump, then exits non-zero.
+ * Read a copy back with `age -d -i <identity file> pidra-env-<stamp>.age`.
  */
 import { $, SQL } from "bun";
-import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { startTestPostgres } from "./lib/test-postgres";
-import { backupFileName, expiredBackups } from "./lib/backup";
+import { backupFileName, expiredBackups, settingsFileName, settingsProblem } from "./lib/backup";
 
 const argv = process.argv.slice(2);
 const flag = (name: string, fallback: string) => {
@@ -29,6 +33,9 @@ const DB = flag("--db", "pidra");
 const DIR = flag("--dir", process.env.PIDRA_BACKUP_DIR ?? join(homedir(), "backups", "pidra"));
 const KEEP = Number(flag("--keep", "14"));
 const VERIFY = !argv.includes("--no-verify");
+/** Where the units on the host read their settings (`REMOTE_ROOT` in scripts/deploy.ts). */
+const REMOTE_ENV = "/var/www/pidra/.env";
+const RECIPIENT = process.env.PIDRA_BACKUP_AGE_RECIPIENT?.trim();
 if (!/^[A-Za-z0-9._-]+$/.test(HOST) || !/^[a-z][a-z0-9_]*$/.test(DB)) throw new Error("--host and --db must be plain names");
 expiredBackups([], KEEP); // validates --keep before anything is written
 
@@ -89,6 +96,30 @@ async function verify(file: string): Promise<void> {
   }
 }
 
+/** The `age` binary: PATH first, then nixpkgs, like the Postgres binaries of the restore check. */
+async function ageBinary(): Promise<string> {
+  const onPath = Bun.which("age");
+  if (onPath) return onPath;
+  const built = await $`nix build --no-link --print-out-paths nixpkgs#age`.quiet().nothrow();
+  const found = built.stdout.toString().split("\n").map((out) => join(out, "bin", "age")).find((path) => existsSync(path));
+  if (!found) throw new Error("no age binary found: put age on PATH or install nix");
+  return found;
+}
+
+/** Saves the host's `.env` encrypted. The plaintext goes from ssh through this process into age, never to a file or the log. */
+async function saveSettings(file: string): Promise<void> {
+  if (!RECIPIENT) throw new Error("PIDRA_BACKUP_AGE_RECIPIENT is not set (an age public key, see .env.example)");
+  if (!/^age1[a-z0-9]+$/.test(RECIPIENT)) throw new Error("PIDRA_BACKUP_AGE_RECIPIENT is not an age public key");
+  const age = await ageBinary();
+  const read = await $`ssh ${HOST} sudo cat ${REMOTE_ENV}`.quiet().nothrow();
+  if (read.exitCode !== 0) throw new Error(`reading ${REMOTE_ENV} over ssh failed (exit ${read.exitCode})`);
+  const problem = settingsProblem(read.stdout.toString());
+  if (problem) throw new Error(`${REMOTE_ENV} was not saved: ${problem}`);
+  const sealed = await $`${age} -r ${RECIPIENT} < ${read.stdout}`.quiet().nothrow();
+  if (sealed.exitCode !== 0 || !sealed.stdout.toString("latin1").startsWith("age-encryption.org/")) throw new Error(`age failed (exit ${sealed.exitCode})`);
+  writeFileSync(file, sealed.stdout, { mode: 0o600 });
+}
+
 mkdirSync(DIR, { recursive: true, mode: 0o700 });
 const file = join(DIR, backupFileName(new Date()));
 say(`dumping ${DB} from ${HOST}`);
@@ -110,6 +141,14 @@ if (VERIFY) {
     process.exit(1);
   }
 }
+const settingsFile = join(DIR, settingsFileName(new Date()));
+try {
+  await saveSettings(settingsFile);
+} catch (error) {
+  console.error(`the dump is saved, the settings are NOT: ${(error as Error).message}`);
+  process.exit(1);
+}
+say(`wrote ${settingsFile} (encrypted settings)`);
 for (const name of expiredBackups(readdirSync(DIR), KEEP)) {
   rmSync(join(DIR, name));
   say(`removed ${name} (beyond the newest ${KEEP})`);

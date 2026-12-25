@@ -67,7 +67,9 @@ const claim = z.strictObject({
   headline: text, topic_tags: z.array(text), key_claim: text, entities: z.array(text),
   substance: z.enum(["fact", "argument", "teaser"]).optional(), relevance_score: score,
 });
-const skipped = z.strictObject({ skip_reason: text.nullable() });
+/** On a mail judged without reading it in full (mail-reading.ts). */
+const skim = { judged_by: z.enum(["title", "first_lines"]).optional(), mail_kind: text.optional(), over_limit: z.boolean().optional() };
+const skipped = z.strictObject({ skip_reason: text.nullable(), ...skim });
 const classification = z.strictObject({
   type: text,
   email_category: z.enum(["personal_important", "general_news", "automated", "spam"]).optional(),
@@ -75,7 +77,7 @@ const classification = z.strictObject({
   unknown_context: z.boolean().optional(), question_for_user: text.nullable().optional(), sender_known: z.boolean().optional(),
   context_conflict: z.boolean().optional(), context_conflict_detail: text.nullable().optional(),
   calendar_event_suggested: z.boolean().optional(), todo_suggested: z.boolean().optional(),
-  mailbox: z.enum(MAILBOX_KINDS).optional(),
+  mailbox: z.enum(MAILBOX_KINDS).optional(), ...skim,
 });
 const relevance = z.number().min(0).max(5).nullable();
 const writeData = z.strictObject({

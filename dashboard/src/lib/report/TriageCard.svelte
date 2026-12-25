@@ -108,6 +108,9 @@
       .join(" - ");
   }
 
+  /** A mail that was not read in full says so: a wrong verdict on it is the title's fault, not the prompt's. */
+  const JUDGED_BY = { title: "judged by its title", first_lines: "judged by its first lines" } as const;
+
   const detailHref = $derived(
     item.extractions.length > 0
       ? `/${date}/detail/${item.extractions.slice(0, 10).map((e) => e.id).join(",")}`
@@ -198,6 +201,9 @@
                 {/if}
                 {#if classification(extraction)}
                   <span class="text-surface-400"> - {classification(extraction)}</span>
+                {/if}
+                {#if extraction.gateDetail?.judgedBy}
+                  <span class="text-surface-400"> - {JUDGED_BY[extraction.gateDetail.judgedBy]}</span>
                 {/if}
               </p>
 

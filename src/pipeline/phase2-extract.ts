@@ -26,7 +26,9 @@ export async function runPhase2(user: TenantId, runDate: string): Promise<void> 
       console.log(`[Phase 2] ${items} items to extract`);
     },
     onItemFailure: (id, error) => console.error(`Extraction failed for item ${id}:`, error),
+    onSkimFailure: (error) => console.error("[Phase 2] A skim call failed, its mails are read in full:", error),
   });
   setDetail(counts);
+  if (counts.skimmed > 0) console.log(`[Phase 2] ${counts.skimmed} of ${counts.items} items were judged without reading them in full (mail-reading.ts)`);
   console.log(`[Phase 2] Extraction complete (${counts.failed}/${counts.items} failed)`);
 }

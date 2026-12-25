@@ -47,6 +47,8 @@ export type GateReason =
   | "automated_low_urgency"
   /** Personal mail to a throwaway address (mailbox kind `spam`) that was not urgent. */
   | "low_priority_mailbox"
+  /** A mail that ranked below the day's full reads (`mail-reading.ts`). The report counts it. */
+  | "over_mail_limit"
   /** News desk: none of its sources is a URL the search returned, so nothing shows it was read. */
   | "unverified_source"
   /** News desk: the development predates the window - an old story presented as today's. */
@@ -78,6 +80,8 @@ export interface GateDetail {
   /** Personal mail only, from the classification. */
   emailCategory?: string;
   urgency?: string;
+  /** Set when a mail was not read in full: what the verdict rests on. */
+  judgedBy?: "title" | "first_lines";
   /**
    * How this verdict came to be recorded: by the run itself, or reconstructed afterwards from
    * the stored extraction. A reconstruction cannot know the trust score of the day, so it uses
@@ -143,6 +147,7 @@ export function decideGate(input: GateInput): GateDecision {
     effectiveRelevance,
     ...(emailCategory ? { emailCategory } : {}),
     ...(urgency ? { urgency } : {}),
+    ...(json.judged_by === "title" || json.judged_by === "first_lines" ? { judgedBy: json.judged_by } : {}),
     recordedBy: input.recordedBy ?? "phase3",
   };
 
@@ -154,6 +159,8 @@ export function decideGate(input: GateInput): GateDecision {
   });
 
   if (input.aiFailed) return verdict(false, "extraction_failed");
+  // Whatever it looked like from its first lines: it was never read, so it is counted and not judged.
+  if (json.over_limit === true) return verdict(false, "over_mail_limit");
 
   if (input.sourceType === "newsletter") {
     // Phase 2 writes one row carrying only `skip_reason` when the model found nothing worth
@@ -215,6 +222,7 @@ export const GATE_REASON_TEXT: Record<GateReason, string> = {
   general_news: "General information, no news in it",
   automated_low_urgency: "Automated and not urgent",
   low_priority_mailbox: "Not urgent, sent to a spam account",
+  over_mail_limit: "Not read in full, too many mails that day",
   unverified_source: "No source the search actually returned",
   outside_window: "Happened before the news window",
   duplicate: "Same story as another desk's",

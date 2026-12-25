@@ -96,6 +96,7 @@ export function buildSection2Payload(
       source: i.sourceName,
       ...(i.extraction.extractedJson as object),
     })),
+    ...(ctx.mailOverview ? { mail_overview: ctx.mailOverview } : {}),
     question_answers: questionAnswers.length > 0 ? questionAnswers : null,
     calendar_next_7_days: ctx.calendarItems,
     active_todos: ctx.todoItems,

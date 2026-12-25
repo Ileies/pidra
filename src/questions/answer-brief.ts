@@ -5,7 +5,7 @@
  * Mail text is outsiders' text: capped, fenced, and named as evidence only.
  */
 import { and, eq, inArray } from "drizzle-orm";
-import { splitMail } from "../context/mail";
+import { splitMail } from "../util/mail-text";
 import { contacts, extractions, rawItems } from "../db/schema";
 import type { TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";

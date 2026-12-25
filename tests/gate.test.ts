@@ -89,7 +89,7 @@ describe("decideGate: shared behaviour", () => {
   test("every reason has a plain-English line", () => {
     const reasons: GateReason[] = [
       "passed", "below_threshold", "skipped_by_extraction", "teaser_only", "extraction_failed",
-      "spam", "general_news", "automated_low_urgency", "low_priority_mailbox", "unverified_source", "outside_window",
+      "spam", "general_news", "automated_low_urgency", "low_priority_mailbox", "over_mail_limit", "unverified_source", "outside_window",
       "duplicate", "already_reported", "not_gated",
     ];
     for (const r of reasons) expect(GATE_REASON_TEXT[r].length).toBeGreaterThan(0);

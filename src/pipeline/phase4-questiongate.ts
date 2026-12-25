@@ -18,7 +18,7 @@ import { and, eq } from "drizzle-orm";
 import { extractions, rawItems } from "../db";
 import type { TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
-import { splitMail } from "../context/mail";
+import { splitMail } from "../util/mail-text";
 import { staleContextCandidates } from "./stale-context-questions";
 import { capCreated, mechanicalPlan } from "../questions/plan";
 import { reconcileQueue, type CandidateInput } from "../questions/reconcile";

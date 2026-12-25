@@ -15,6 +15,7 @@ import type { TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
 import { and, eq, inArray } from "drizzle-orm";
 import { selectNotes } from "../notes/select";
+import { withMailOverview } from "./mail-reading";
 import { SECTION1_CAPACITY } from "./section1-handoff";
 import { recentlyTold } from "./told";
 import { judgeSection1Repeats } from "./section1-repeats";
@@ -121,8 +122,9 @@ export async function runSection1(
   return { ...result, tokensIn: result.tokensIn + judgeUsage.tokensIn, tokensOut: result.tokensOut + judgeUsage.tokensOut };
 }
 
-export function runSection2(user: TenantId, ctx: ContextPayload, runDate: string, questionAnswers: QuestionAnswer[] = []) {
-  return synthesizeSection(user, "Section 2","section2", buildSection2Payload(ctx, runDate, questionAnswers), BRIEFING_SECTION_OPTS);
+export async function runSection2(user: TenantId, ctx: ContextPayload, runDate: string, questionAnswers: QuestionAnswer[] = []) {
+  const result = await synthesizeSection(user, "Section 2","section2", buildSection2Payload(ctx, runDate, questionAnswers), BRIEFING_SECTION_OPTS);
+  return { ...result, text: withMailOverview(result.text, ctx.mailOverview) };
 }
 
 /**

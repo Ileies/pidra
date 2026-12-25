@@ -42,6 +42,12 @@ export interface ExtractedJson {
   todo_suggested?: boolean;
   /** Kind of the mailbox a personal mail arrived in, set by Phase 2, never by the model. */
   mailbox?: MailboxKind;
+  /** Set on a mail that was not read in full, with what its verdict rests on (`src/pipeline/mail-reading.ts`). */
+  judged_by?: "title" | "first_lines";
+  /** What such a mail is, for the report's count of them. */
+  mail_kind?: string;
+  /** It would have been read on a day with fewer mails. */
+  over_limit?: boolean;
 }
 
 export const extractions = pgTable("extractions", {

@@ -63,6 +63,7 @@ const LABELS: Record<string, string> = {
   general_news: "General information, no news in it",
   automated_low_urgency: "Automated and not urgent",
   low_priority_mailbox: "Not urgent, sent to a spam account",
+  over_mail_limit: "Not read in full, too many mails that day",
   unverified_source: "No source the search actually returned",
   outside_window: "Happened before the news window",
   duplicate: "Same story as another desk's",

@@ -56,7 +56,7 @@ test("shared core caps and records only notes matching each real classification"
     save: async (_item, values, succeeded) => { saved.push(...values); return succeeded; },
     recordLoads: async (ids) => { loads.push(ids); },
   }, model);
-  expect(result).toEqual({ items:1, failed:0, concurrency:4 });
+  expect(result).toEqual({ items:1, skimmed:0, failed:0, concurrency:4 });
   expect(prompts).toHaveLength(1);
   const prompt = prompts[0];
   const lines = prompt.split("\n");
@@ -90,7 +90,7 @@ test("failure cutoff counts only active extraction items and aborts strictly abo
     save: async (_item, values, succeeded) => { saved.push(...values); return succeeded; },
     recordLoads: async (ids) => { loads.push(ids); },
   }, model);
-  expect(await run(queue)).toEqual({ items:2, failed:1, concurrency:4 });
+  expect(await run(queue)).toEqual({ items:2, skimmed:0, failed:1, concurrency:4 });
   expect(seen.sort()).toEqual(["bad","ok"]);
   expect(saved).toContainEqual(expect.objectContaining({ rawItemId:"ok", aiFailed:false, extractedJson:{skip_reason:"No claims"} }));
   expect(saved).toContainEqual(expect.objectContaining({ rawItemId:"bad", aiFailed:true, extractedJson:null }));
@@ -118,7 +118,7 @@ test("shared core runs at most four extractions at once and records repeated not
   await firstWave.promise;
   expect(seen).toHaveLength(4);
   waiting.resolve();
-  expect(await run).toEqual({ items:6, failed:0, concurrency:4 });
+  expect(await run).toEqual({ items:6, skimmed:0, failed:0, concurrency:4 });
   expect(seen).toHaveLength(6);
   expect(loads).toEqual([["always"]]);
 });

@@ -18,6 +18,7 @@ export type GateReason =
   | "general_news"
   | "automated_low_urgency"
   | "low_priority_mailbox"
+  | "over_mail_limit"
   | "unverified_source"
   | "outside_window"
   | "duplicate"
@@ -33,6 +34,8 @@ export interface GateDetail {
   threshold?: number;
   emailCategory?: string;
   urgency?: string;
+  /** Set when a mail was not read in full (`src/pipeline/mail-reading.ts`): what the verdict rests on. */
+  judgedBy?: "title" | "first_lines";
   recordedBy: "phase3" | "backfill";
 }
 

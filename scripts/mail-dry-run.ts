@@ -61,7 +61,7 @@ function report(item: ExtractionItem, values: ExtractionValues[], news: string |
 const BATCHES = 14;
 const mailboxes = kind ? new Map([...inputs.mailboxes].map(([login, box]) => [login, { ...box, kind }])) : inputs.mailboxes;
 await Promise.all(Array.from({ length: BATCHES }, (_, batch) =>
-  runExtractionCore(today, { ...inputs, mailboxes, items: rows.filter((_row, index) => index % BATCHES === batch).map((row) => row.item) }, {
+  runExtractionCore(today, { ...inputs, mailboxes, readEverything: true, items: rows.filter((_row, index) => index % BATCHES === batch).map((row) => row.item) }, {
     hasSuccessful: async () => false,
     save: async (item, values, succeeded, news) => { report(item, values, news); return succeeded; },
     recordLoads: async () => {},

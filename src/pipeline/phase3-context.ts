@@ -17,6 +17,7 @@ import { orderNewsletterItems, SECTION1_CAPACITY } from "./section1-handoff";
 import { revivableTopics } from "./topic-lifecycle";
 import { span } from "../util/trace";
 import { gateExtractions, persistGate, type ExtractionWithSource } from "./gate-items";
+import { mailOverview, type MailOverview } from "./mail-reading";
 import { selectSection2Notes } from "./section2-notes";
 import { prioritiseTodos } from "./todos";
 
@@ -28,6 +29,8 @@ export interface ContextPayload {
   /** All gate-passed newsletter claims, ordered for Section 1; only the first 30 are sent. */
   newsletterItems: ExtractionWithSource[];
   personalItems: ExtractionWithSource[];
+  /** Set on a day with more mails than are read in full: what the report has to say about the others. */
+  mailOverview: MailOverview | null;
   /** News desk stories that passed the gate, for the News section. */
   newsItems: ExtractionWithSource[];
   /** How the news desks did on this run: the window, the home, which desks failed. */
@@ -66,7 +69,7 @@ export async function runPhase3(
     webSearchResults,
   ] = await Promise.all([
     withPipelineUser(user, (tx) => tx
-      .select({ extraction: extractions, sourceName: rawItems.sourceName, sourceType: rawItems.sourceType })
+      .select({ extraction: extractions, sourceName: rawItems.sourceName, sourceType: rawItems.sourceType, accountId: rawItems.accountId })
       .from(extractions)
       .leftJoin(rawItems, and(eq(rawItems.id, extractions.rawItemId), eq(rawItems.userId, extractions.userId)))
       .where(and(eq(extractions.userId, user), eq(extractions.runDate, runDate)))),
@@ -153,6 +156,8 @@ export async function runPhase3(
     revivableTopics: revivableTopics(inactiveTopics, newsletterItems.slice(0, SECTION1_CAPACITY).map((item) => item.extraction.extractedJson ?? {})),
     newsletterItems,
     personalItems,
+    mailOverview: mailOverview(
+      todaysExtractions.map(({ extraction, accountId }) => ({ rawItemId: extraction.rawItemId, accountId, json: extraction.extractedJson })), runDate),
     newsItems,
     newsDesk,
     notesIntel,

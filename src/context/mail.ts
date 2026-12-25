@@ -7,7 +7,7 @@ import { and, desc, eq, gte, inArray, lte, sql, type SQL } from "drizzle-orm";
 import { rawItems } from "../db/schema";
 import type { TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
-import { squash } from "../util/text";
+import { splitMail } from "../util/mail-text";
 import { matchAllTokens, tokenize } from "./lookup";
 
 export const MAIL_TYPES = ["personal_email", "sms"];
@@ -35,14 +35,6 @@ export interface MailHit {
 const columns = {
   id: rawItems.id, date: rawItems.runDate, sender: rawItems.sourceName, mailbox: rawItems.accountId, raw: rawItems.rawContent,
 };
-
-/** `raw_content` of a mail is "Subject: ...\nFrom: ...\n\n<body>" (`src/ingest/imap.ts`); an SMS has no header. */
-export function splitMail(raw: string | null): { subject: string | null; body: string } {
-  const text = raw ?? "";
-  const subject = text.match(/^Subject: (.*)$/m)?.[1]?.trim() || null;
-  const cut = text.indexOf("\n\n");
-  return { subject, body: squash(cut >= 0 ? text.slice(cut + 2) : text) };
-}
 
 const toHit = (row: { id: string; date: string; sender: string | null; mailbox: string | null; raw: string | null }): MailHit =>
   ({ id: row.id, date: row.date, sender: row.sender ?? "unknown", mailbox: row.mailbox, ...splitMail(row.raw) });

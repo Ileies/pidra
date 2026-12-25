@@ -96,7 +96,7 @@ export async function loadTenantPrivateContext(
     highRelevanceCount: newsletters.length,
     newsletterItems: newsletters, personalItems, notesIntel, notesPersonal, knownContacts, sourceQualities: qualityMap,
     consideredIds: rows.map(({ extraction }) => extraction.id),
-    activeTopics: [], revivableTopics: [], newsItems: [], calendarItems: [], todoItems: [], webSearchResults: [],
+    activeTopics: [], revivableTopics: [], newsItems: [], calendarItems: [], todoItems: [], webSearchResults: [], mailOverview: null,
     newsDesk: { home: null, window: null, desks: [], failures: [], aiCalls: 0, searchCalls: 0, tokensIn: 0, tokensOut: 0 },
     longTermContext: { corrections: [], intelSections: "", personalSections: "", interestSections: "", generatedAt: null, problem: null },
   };

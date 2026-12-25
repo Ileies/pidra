@@ -6,10 +6,11 @@ import { buildPersonalEmailPrompt, type ClassificationContext } from "../ai/prom
 import { DEFAULT_MAILBOX_KIND, type MailboxKind } from "../config/mailbox-kinds";
 import type { NewsletterConfig } from "../config/newsletter-sources";
 import { hasSenderRule, newsletterName } from "../ingest/sources";
-import { notesForItem } from "../notes/match";
 import type { Note } from "../notes/store";
-import { squash } from "../util/text";
+import { inParallel } from "../util/parallel";
+import { classificationContextFor, runClassificationContext, type RunClassificationContext } from "./classification-context";
 import { emailEffectiveRelevance } from "./email-category";
+import { planReading } from "./mail-reading";
 
 export type ExtractionItem = typeof rawItems.$inferSelect;
 export type ExtractionValues = Omit<typeof extractions.$inferInsert, "userId">;
@@ -30,6 +31,8 @@ export interface ExtractionInputs {
   prompts: { extraction: string; personalClassification: string };
   knownContacts: ClassificationContext["knownContacts"];
   noteRows: Note[];
+  /** Give every mail its own call however many there are (`mail-reading.ts`): for tuning the classification prompt. */
+  readEverything?: boolean;
 }
 
 export interface ExtractionPersistence {
@@ -45,17 +48,14 @@ export interface ExtractionPersistence {
 export interface ExtractionLog {
   onQueue?(counts: { items: number; skipped: number; passthrough: number }): void;
   onItemFailure?(itemId: string, error: unknown): void;
+  /** A skim call failed; its mails are read in full instead. */
+  onSkimFailure?(error: unknown): void;
 }
 
-export type ExtractionCounts = { items: number; failed: number; concurrency: number };
+/** `items` counts all of them, `skimmed` the mails among them that were judged without reading them in full. */
+export type ExtractionCounts = { items: number; skimmed: number; failed: number; concurrency: number };
 
 const CONCURRENCY = 4;
-/** Recent notes cost tokens on every personal/sms item in a run; cap rather than send the archive. */
-const MAX_CLASSIFICATION_NOTES = 30;
-const NOTE_CHARS = 400;
-/** The whole directory goes out on every personal/sms item; cap each entry's notes, not just the count. */
-const CONTACT_NOTE_CHARS = 300;
-
 // The only source types `extractItem` has a branch for. Todos and calendar events are read
 // straight out of `raw_items` by Phase 3, so they never need a model call, and a news desk
 // delivery (`web_news`) arrives with its extraction rows already written by `src/news/store.ts`.
@@ -124,23 +124,6 @@ interface PersonalEmailClassification {
   todo_suggested: boolean;
 }
 
-/** The run-wide part of the classification context; the notes stay unfiltered until an item picks the ones that apply to it. */
-interface RunClassificationContext {
-  knownContacts: ClassificationContext["knownContacts"];
-  noteRows: Note[];
-  /** Ids of the notes that went into at least one classification prompt this run; flushed to `note_loads` once. */
-  usedNoteIds: Set<string>;
-}
-
-/** What `item` is classified with: the notes that apply to its sender and text, newest `MAX_CLASSIFICATION_NOTES` of them (relevance filters first, recency only trims what is left). */
-function classificationContextFor(ctx: RunClassificationContext, item: ExtractionItem): ClassificationContext {
-  const applicable = notesForItem(ctx.noteRows, { sender: item.sourceName, text: item.rawContent, mailbox: item.accountId });
-  // `selectStepNotes` is oldest first; the cap keeps the newest.
-  const used = applicable.reverse().slice(0, MAX_CLASSIFICATION_NOTES);
-  for (const n of used) ctx.usedNoteIds.add(n.id);
-  return { knownContacts: ctx.knownContacts, notes: used.map((n) => squash(n.content, NOTE_CHARS)) };
-}
-
 async function extractNewsletter(item: ExtractionItem, runDate: string, prompt: string, model: ExtractionModel): Promise<ExtractionValues[]> {
   const data = await model<NewsletterExtraction>(prompt, item.rawContent ?? "", { schema: NEWSLETTER_SCHEMA });
   const base = { rawItemId: item.id, runDate, novelty: "new", includedInReport: false, aiFailed: false };
@@ -195,8 +178,6 @@ async function extractItem(
   model: ExtractionModel,
   log?: ExtractionLog,
 ): Promise<boolean> {
-  if (await persistence.hasSuccessful(item)) return true;
-
   const { prompts } = inputs;
   let values: ExtractionValues[];
   let succeeded = true;
@@ -207,7 +188,7 @@ async function extractItem(
     } else if (item.sourceType === "personal_email" || item.sourceType === "sms") {
       const mailbox = item.accountId ? inputs.mailboxes.get(item.accountId) : undefined;
       const kind = mailbox?.kind ?? DEFAULT_MAILBOX_KIND;
-      const prompt = buildPersonalEmailPrompt(prompts.personalClassification, kind, mailbox?.customInstructions ?? null, classificationContextFor(classificationContext, item));
+      const prompt = buildPersonalEmailPrompt(prompts.personalClassification, kind, mailbox?.customInstructions ?? null, classificationContextFor(classificationContext, [{ sender: item.sourceName, text: item.rawContent, mailbox: item.accountId }]));
       const classification = await model<PersonalEmailClassification>(
         prompt,
         item.rawContent ?? ""
@@ -264,14 +245,7 @@ export async function runExtractionCore(
   log?: ExtractionLog,
 ): Promise<ExtractionCounts> {
   const { items, disabledSources, noteRows } = inputs;
-  const classificationContext: RunClassificationContext = {
-    knownContacts: inputs.knownContacts.map((contact) => ({
-      ...contact,
-      contextNotes: contact.contextNotes ? squash(contact.contextNotes, CONTACT_NOTE_CHARS) : null,
-    })),
-    noteRows,
-    usedNoteIds: new Set(),
-  };
+  const classificationContext = runClassificationContext(inputs.knownContacts, noteRows);
 
   // Drop the types that need no model call before anything else. Previously they stayed in the
   // queue, returned true from `extractItem` without doing work, and inflated both the log line
@@ -284,27 +258,26 @@ export async function runExtractionCore(
   const skipped = extractable.length - activeItems.length;
   log?.onQueue?.({ items: activeItems.length, skipped, passthrough });
 
-  const results: boolean[] = [];
-  const queue = [...activeItems];
-  const workers = Array.from({ length: CONCURRENCY }, async () => {
-    while (queue.length > 0) {
-      const item = queue.shift()!;
-      results.push(await extractItem(item, runDate, inputs, classificationContext, persistence, model, log));
-    }
-  });
-
-  const settled = await Promise.allSettled(workers);
-  const rejected = settled.find((result) => result.status === "rejected");
-  if (rejected?.status === "rejected") throw rejected.reason;
+  // An earlier attempt or run of the day may have done part of the work.
+  const done = await inParallel(activeItems, CONCURRENCY, (item) => persistence.hasSuccessful(item));
+  const pending = activeItems.filter((_item, index) => !done[index]);
+  const { read, skimmed } = inputs.readEverything ? { read: pending, skimmed: [] }
+    : await planReading(runDate, pending, inputs, classificationContext, model, CONCURRENCY, log?.onSkimFailure);
+  // Stored first: a run that dies while reading does not have to judge them again.
+  const stored = await inParallel(skimmed, CONCURRENCY, ({ item, values }) => persistence.save(item, [values], true));
+  const results = await inParallel(read, CONCURRENCY, (item) => extractItem(item, runDate, inputs, classificationContext, persistence, model, log));
 
   await persistence.recordLoads([...classificationContext.usedNoteIds]);
 
-  const failed = results.filter((ok) => !ok).length;
-  if (results.length > 0 && failed / results.length > 0.5) {
+  const failed = [...stored, ...results].filter((ok) => !ok).length;
+  // Skimmed mails are left out: hundreds of them would hide that every mail worth reading failed.
+  const attempted = activeItems.length - skimmed.length;
+  const failedReads = results.filter((ok) => !ok).length;
+  if (attempted > 0 && failedReads / attempted > 0.5) {
     throw new Error(
-      `[Phase 2] ${failed}/${results.length} items failed extraction (>50%) - aborting run instead of synthesizing from a near-empty context`
+      `[Phase 2] ${failedReads}/${attempted} items failed extraction (>50%) - aborting run instead of synthesizing from a near-empty context`
     );
   }
 
-  return { items: activeItems.length, failed, concurrency: CONCURRENCY };
+  return { items: activeItems.length, skimmed: skimmed.length, failed, concurrency: CONCURRENCY };
 }

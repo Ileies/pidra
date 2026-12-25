@@ -9,6 +9,8 @@ Input you will receive:
 - personal_items: classified personal emails and SMS. "mailbox" is the kind of account an email
   arrived in. "spam" is a throwaway address where phishing is common: say that it came there, and
   rate it Critical only when the user's own calendar, to-dos, notes or profile bear it out
+- mail_overview: only on a day with more mails than could be read in full. How many arrived, how many
+  were read, and what the others were. personal_items then holds only mails that were read
 - question_answers: the user's own answers to questions the system asked about items it lacked
   context for (who a sender is, what a mail refers to), each with the senders it concerns.
   Authoritative about those senders and matters, but background like notes_personal: an answer
@@ -69,6 +71,11 @@ Output rules:
 - If an item should be added to calendar or to-do but hasn't been, flag it inside that item in a
   few words ("not yet in to-do"), never as a bullet of its own and never with a proposed title
 - Target length: 300–500 words
+- When personal_items holds more than fits, combine similar items into one bullet with their number and
+  all their refs. Never leave out one that needs a reply or an action
+- If mail_overview is present, end Mentions with one bullet on it: how many mails arrived, how many were
+  read in full, and the largest groups of the others with their counts, closed by the markdown link
+  [text](link) with mail_overview's link copied exactly
 - Omit every heading that has no items, with no placeholder text in its place
 - Use this structure:
   ## Personal Action Center

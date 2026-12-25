@@ -36,7 +36,8 @@ export async function writeSourceDailyScores(user: TenantId, runDate: string, re
   // so a source is judged by what it sends and not by what the gate already did to it.
   const bySource = new Map<string, { relevances: number[]; neutrals: number[]; included: number }>();
   for (const row of rows) {
-    if (!row.sourceName) continue;
+    // An unread delivery says nothing about its source.
+    if (!row.sourceName || row.gateReason === "over_mail_limit") continue;
     const entry = bySource.get(row.sourceName) ?? { relevances: [], neutrals: [], included: 0 };
     if (row.relevanceScore != null) {
       entry.relevances.push(row.relevanceScore);

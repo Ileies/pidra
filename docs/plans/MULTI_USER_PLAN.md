@@ -11,7 +11,7 @@ Status: proposed 2026-10-07; checked against the code and production on 2026-12-
 | 4 Onboarding and connectors | partly | Done: `/welcome` checklist, Gmail and Outlook sign-in, operator export and deletion, per-account harvest. Open: Google Calendar and Tasks per account, envelope encryption, the mail scrubber, interests and delivery time in onboarding |
 | 5 Billing | not started | Everything |
 | 6 Demo, landing | not started | Everything except the rewritten `/privacy` and `/terms`, which have had no legal review |
-| 7 Hardening | barely started | `bun run backup` works against production (first run 2026-12-23) but encryption, an off-site copy and a schedule are open; staging, alerting, load test and runbook are missing |
+| 7 Hardening | barely started | `bun run backup` works against production (database dump plus an encrypted copy of the server's `.env`, verified 2026-12-25) but the dumps are unencrypted and an off-site copy is open; staging, alerting, load test and runbook are missing |
 
 Near-term work is in `docs/todo/user.md`, `docs/todo/now.md` and `docs/todo/security.md`. The checklists below are not ticked item by item: this table is the status, the lists are the detail. Sections 1 and 4 describe the starting point and the target schema, not the current state.
 
@@ -267,7 +267,7 @@ Gate: a visitor with no account can use the demo on a phone in under a minute, a
 ### Phase 7: Hardening and launch
 
 - [ ] Security review of the whole multi-tenant surface (use the repo's security review pass plus an external review if the budget allows). Re-run the full isolation suite against staging.
-- [ ] Backups: encrypted, off-site, tested restores, point-in-time recovery, defined retention, and a documented way to remove a deleted user from backups within a stated window. Today it is a weekly `pg_dumpall` to a disk on the same host.
+- [ ] Backups: encrypted dumps, an off-site copy, tested restores, point-in-time recovery, a defined retention for every copy, and a documented way to remove a deleted user from backups within a stated window. Protecting the database on the server is handled outside this repository (`docs/operations.md` "Backups").
 - [ ] Observability and alerting to the operator: job failures and queue depth, per-user and global spend, quota breaches, webhook failures, auth anomalies, disk growth. The operator alert channel may be email (the "dashboard only" rule is about reader notifications).
 - [ ] Staging environment: separate database, Stripe test mode, a copy of the deploy path. There is no staging today.
 - [ ] Service hardening: a dedicated service user, systemd sandboxing, `LoadCredential` or agenix instead of a plain `.env` in the checkout, enforcing CSP instead of Report-Only (`CSP_REPORT_ONLY` in `dashboard/src/hooks.server.ts`), and the open items in `docs/todo/security.md`.
@@ -386,7 +386,7 @@ This section is an engineering checklist, not legal advice. Have a lawyer review
 
 - [ ] Export: a per-user export of all data (JSON plus readable reports).
 - [ ] Erasure: a whole-user delete that removes every row, including the arrays and JSON with no foreign keys, and audio. "Reports are final" and "harvested context is never edited" are per-row rules and need an explicit documented exception for account deletion (architecture-rules update), because deletion is not a skill.
-- [ ] Backups: define how long deleted data stays in backups and say so in the policy. The current policy says removing a source does not erase derived records, backups or provider copies, which is not acceptable as a customer promise.
+- [ ] Backups: the policy states how long deleted data stays in backups, but some full copies have no fixed end date: give them one. The policy also says removing a source does not erase derived records, backups or provider copies, which is not acceptable as a customer promise.
 - [ ] Third-party data: mail contains other people's data. State the lawful basis and how those people can object.
 
 ### 9.3 Google

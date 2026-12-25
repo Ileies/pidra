@@ -330,13 +330,14 @@ describe("the /login and /setup pages", () => {
   });
 
   test("the actions need a session; removing the last passkey is a 400 and revoking signs a session out", async () => {
-    const act = (name: "deleteCredential" | "revokeSession", id: string, session: { id: string } | null) => {
+    const act = (name: "deleteCredential" | "revokeSession" | "revokeOtherSessions", id: string, session: { id: string } | null) => {
       const form = new FormData();
       form.set("id", id);
       return (setup.actions as any)[name](makeEvent({ body: form, session }));
     };
     expect((await act("deleteCredential", "x", null)).status).toBe(401);
     expect((await act("revokeSession", "x", null)).status).toBe(401);
+    expect((await act("revokeOtherSessions", "", null)).status).toBe(401);
 
     await addCredential();
     const [only] = await auth.listCredentials(owner, "example.test");
@@ -346,5 +347,11 @@ describe("the /login and /setup pages", () => {
     const session = (await auth.listSessions(owner))[0]!;
     expect(await act("revokeSession", session.id, { id: "s" })).toMatchObject({ ok: true });
     expect(await auth.validateSession(token)).toBeNull();
+
+    const [here, elsewhere] = [await auth.createSession(owner, null), await auth.createSession(owner, null)];
+    const current = (await auth.validateSession(here))!;
+    expect(await act("revokeOtherSessions", "", current)).toEqual({ ok: true, message: "1 other session signed out." });
+    expect(await auth.validateSession(here)).not.toBeNull();
+    expect(await auth.validateSession(elsewhere)).toBeNull();
   });
 });

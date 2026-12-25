@@ -1,5 +1,5 @@
-// Constant-time check of a shared secret header against its configured value. Used by the SMS webhook
-// (`SMS_WEBHOOK_SECRET`). The dashboard-to-bridge secret is not compared directly: see ./bridge-token.ts.
+// Constant-time check of a shared secret against its configured value. Used by the SMS webhook (`SMS_WEBHOOK_SECRET`) and the
+// dashboard's `/setup` bootstrap (`AUTH_SETUP_TOKEN`). The dashboard-to-bridge secret is not compared directly: see ./bridge-token.ts.
 import { createHash, timingSafeEqual } from "node:crypto";
 
 /** Fails closed: with no configured secret nothing is authorized. Hashing first makes both sides

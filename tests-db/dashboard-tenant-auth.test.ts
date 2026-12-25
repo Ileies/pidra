@@ -82,6 +82,17 @@ test("sessions remain hashed, expire, and cannot be revoked across accounts", as
   await expect(auth.createSession(unverified, null)).rejects.toThrow("Session could not be created");
 });
 
+test("signing out the other sessions keeps the named one and never touches another account", async () => {
+  const kept = await hashToken(await auth.createSession(tenantA, "here"));
+  await auth.createSession(tenantA, "phone");
+  await auth.createSession(tenantA, "laptop");
+  const theirs = await hashToken(await auth.createSession(tenantB, null));
+  expect(await auth.revokeOtherSessions(tenantA, kept)).toBe(2);
+  expect((await auth.listSessions(tenantA)).map((r) => r.id)).toEqual([kept]);
+  expect(await auth.revokeOtherSessions(tenantA, kept)).toBe(0);
+  expect((await auth.listSessions(tenantB)).map((r) => r.id)).toEqual([theirs]);
+});
+
 test("HTTP snapshot rechecks the supplied account tag against trusted identity", async () => {
   await database.sql.unsafe("INSERT INTO daily_reports (user_id,report_date,full_report) "
     + "VALUES ($1,'2030-01-03','Alpha private report'), ($2,'2030-01-03','Beta private report')", [tenantA,tenantB]);

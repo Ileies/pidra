@@ -3,12 +3,14 @@ import { error, fail, redirect } from "@sveltejs/kit";
 import { loginUrl } from "#lib/loginUrl.js";
 import { AUTH_SETUP_TOKEN } from "$app/env/private";
 import { ownerUserId } from "$pipeline/db/owner";
+import { secretAuthorized } from "$pipeline/server/shared-secret";
 import {
   hasCredentials,
   hasPin,
   listCredentials,
   listSessions,
   deleteCredential,
+  revokeOtherSessions,
   revokeSessionById,
   issueBootstrap,
   rpConfig,
@@ -34,8 +36,7 @@ export const load: PageServerLoad = async ({ locals, url, cookies }) => {
   if (!locals.session) {
     if (await hasCredentials(user, rpID)) redirect(303, loginUrl(url.pathname));
 
-    const token = url.searchParams.get("token");
-    if (!AUTH_SETUP_TOKEN || token !== AUTH_SETUP_TOKEN) error(404, "Not found");
+    if (!secretAuthorized(AUTH_SETUP_TOKEN, url.searchParams.get("token") ?? undefined)) error(404, "Not found");
 
     setAuthCookie(cookies, BOOTSTRAP_COOKIE, issueBootstrap(), 600);
   }
@@ -68,5 +69,12 @@ export const actions: Actions = {
     const id = (data.get("id") as string | null) ?? "";
     await revokeSessionById(locals.session.user, id);
     return { ok: true, message: "Session signed out." };
+  },
+
+  // Keeps this session: ending it too is the normal logout, which also clears this device's offline copy.
+  revokeOtherSessions: async ({ locals }) => {
+    if (!locals.session) return fail(401, { error: "Log in first." });
+    const ended = await revokeOtherSessions(locals.session.user, locals.session.id);
+    return { ok: true, message: ended === 1 ? "1 other session signed out." : `${ended} other sessions signed out.` };
   },
 };

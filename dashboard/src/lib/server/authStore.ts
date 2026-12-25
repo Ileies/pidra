@@ -234,6 +234,14 @@ export async function revokeSessionById(user: TenantId, id: string): Promise<boo
   return rows.length === 1;
 }
 
+/** Signs the account out everywhere except the session `keepId` (its stored digest); returns how many ended. */
+export async function revokeOtherSessions(user: TenantId, keepId: string): Promise<number> {
+  const rows = await userQuery(user)<{ id: string }>`
+    DELETE FROM public.auth_sessions WHERE user_id = ${user} AND id <> ${keepId} RETURNING id
+  `;
+  return rows.length;
+}
+
 export async function listSessions(user: TenantId): Promise<SessionRow[]> {
   return userQuery(user)<SessionRow>`
     SELECT id, created_at AS "createdAt", expires_at AS "expiresAt",

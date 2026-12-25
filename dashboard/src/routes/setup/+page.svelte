@@ -1,7 +1,7 @@
 <script lang="ts">
   // `/setup`: first-passkey bootstrap and device/PIN/app-lock/session management. WebAuthn registration and
   // PIN set call `/api/auth/*` through `netJson`; deleting a passkey or revoking a session are the
-  // `deleteCredential`/`revokeSession` actions in `+page.server.ts` (which also explains the gating).
+  // `deleteCredential`/`revokeSession`/`revokeOtherSessions` actions in `+page.server.ts` (which also explains the gating).
   import { jsonInit } from "#lib/http.js";
   import { errMessage } from "$pipeline/util/text";
   import { enhance } from "$app/forms";
@@ -166,6 +166,11 @@
               </li>
             {/each}
           </ul>
+        {/if}
+        {#if data.sessions.length > 1}
+          <form method="POST" action="?/revokeOtherSessions" use:enhance>
+            <button type="submit" class="btn btn-quiet-danger btn-bare text-xs">Sign out all other sessions</button>
+          </form>
         {/if}
       </Card>
     {/if}

@@ -1,7 +1,7 @@
 /**
  * The output-language contract for every prompt whose text the reader sees.
  *
- * `{{language}}` is filled in from the owner's content-language setting (`src/ai/prompt-vars.ts`).
+ * `{{language}}` is filled in from the account's content-language setting (`src/ai/prompt-vars.ts`).
  * The second paragraph is not optional polish: the report parser (`pipeline/report-json.ts`) finds
  * sections by their English headings, the News caps (`news/format.ts`) match group headings by
  * name, and Phase 6 reads the SYSTEM block's keys, so a model that translated those would not

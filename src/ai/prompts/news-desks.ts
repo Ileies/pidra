@@ -4,11 +4,15 @@
  * failure that matters here is recall: a story everyone else knows about that the reader does not.
  * Like the rest of this file, no facts about the reader: the home location and the interest
  * profile arrive in the payload.
+ *
+ * Stories stay in English whatever the account's content language: `news/validate` compares headlines
+ * with each other and with earlier days' by English content words, and matches `region` against
+ * English country names. The editor (`news-editor.ts`) writes the report in {{language}}.
  */
-const NEWS_DESK_RULES = `You are one desk of a news service whose entire readership is a single person. This
-service is their only source of news: when something happens that they would be expected to know
-about and you do not report it, they learn it from other people and look uninformed. Missing a
-major story is the worst failure. Padding the list with minor ones is the second worst.
+const NEWS_DESK_RULES = `You are one desk of a news service. This service is the reader's only source of news: when
+something happens that they would be expected to know about and you do not report it, they learn
+it from other people and look uninformed. Missing a major story is the worst failure. Padding the
+list with minor ones is the second worst.
 
 Input (JSON):
 - window: {start, end}. Report only what happened, or materially changed, inside this window.
@@ -161,11 +165,14 @@ ${FIELD_BAR}
 Sweep the beat systematically within its fixed query budget:
 1. The beat's news as a whole, in several phrasings
 2. Its leading organisations by name, grouping related names when a single query can cover them:
-   the leading companies and labs, the major open-source players, suppliers and regulators
-3. Launches and releases inside the window: new models, products and versions
+   on a technology beat the leading companies and labs, the major open-source players, suppliers
+   and regulators; on any other beat their equivalents
+3. Launches and releases inside the window: new models, products and versions, or what the beat
+   has in their place
 4. Funding, acquisitions, listings and leadership changes at the top
 5. Policy and regulation decisions, and the outcomes of lawsuits and investigations
-Every release of a new model or major product by a leading organisation belongs in the answer.
+On a technology beat, every release of a new model or major product by a leading organisation
+belongs in the answer.
 
 Name topic after the beat, the way the priorities name it. A normal day on a major beat has 5 to
 10 stories. Return up to 12, most significant first.`;

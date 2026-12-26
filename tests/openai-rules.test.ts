@@ -230,6 +230,14 @@ test("a timeout is asked again once, and a second one ends in ModelTimeout", asy
   expect(responseCalls).toHaveLength(2);
 });
 
+test("a call with its own shorter limit is sent once, still on flex", async () => {
+  script.push(timedOut(), { output_text: "never" });
+  await expect(synthesize("s", "u", { timeoutMs: 60_000 })).rejects.toBeInstanceOf(ModelTimeout);
+  expect(responseCalls).toHaveLength(1);
+  expectRules(responseCalls[0]!);
+  expect(responseOptions).toEqual([{ timeout: 60_000 }]);
+});
+
 test("a timeout after quick failures still gets its one retry", async () => {
   script.push(httpError(429), timedOut(), { output_text: "ok" });
   expect((await synthesize("s", "u")).text).toBe("ok");

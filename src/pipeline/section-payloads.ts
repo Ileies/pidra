@@ -116,5 +116,12 @@ export function buildSection2Payload(
   });
 }
 
-// Let reasoning finish before writing the report; the prompts bound the visible section lengths.
-export const BRIEFING_SECTION_OPTS: CallOptions = { reasoningEffort: "high", maxOutputTokens: 0 };
+// Let reasoning finish before writing the report; the prompts bound the visible section lengths. The
+// cap only stops a runaway (sections are about 1.5k visible tokens), and a reply that hits it throws
+// rather than ships cut off. If flex stays silent, the standard tier answers at lower effort.
+export const BRIEFING_SECTION_OPTS: CallOptions = {
+  reasoningEffort: "high",
+  maxOutputTokens: 32_000,
+  completeOnly: true,
+  standardFallback: { reasoningEffort: "medium", maxOutputTokens: 16_000 },
+};

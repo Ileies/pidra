@@ -8,11 +8,11 @@ import type {
   ResponseInputItem,
 } from "openai/resources/responses/responses";
 import type { ModelAttempt, ModelAttemptMeter, ModelAttemptUsage } from "./model-attempt";
-import { fetchWithDeadline, MODEL_TIMEOUT_ATTEMPTS, MODEL_TIMEOUT_MS, ModelTimeout } from "./model-timeout";
+import { makeFlexRetry } from "./flex-retry";
+import { fetchWithDeadline, MODEL_TIMEOUT_ATTEMPTS, MODEL_TIMEOUT_MS, ModelTimeout, STANDARD_FALLBACK_TIMEOUT_MS } from "./model-timeout";
 import { EXTRACTION_MODEL, SYNTHESIS_MODEL } from "./models";
-import { retry } from "../util/retry";
 import { stripControlChars } from "../util/text";
-import { recordAiCall, recordFlexRetry, recordUsage } from "../util/trace";
+import { recordAiCall, recordUsage } from "../util/trace";
 import { assertModelBudget, chargeModelUsage } from "../usage/account-budget";
 
 /**
@@ -30,12 +30,6 @@ const openai = new OpenAI({
   fetch: fetchWithDeadline,
 });
 
-export { EXTRACTION_MODEL, SYNTHESIS_MODEL };
-
-// Flex 429 means "no flex capacity right now", not a failure; 5xx and connection resets are
-// retried the same way (a several-hundred-item run hits them).
-const FLEX_RETRY_DELAYS_MS = [2000, 8000, 20000];
-
 /** The deadline passed: the SDK's error before the response headers, the signal's own while reading the body. */
 function isTimeout(err: unknown): boolean {
   return err instanceof APIConnectionTimeoutError || (err as { name?: string }).name === "TimeoutError";
@@ -48,71 +42,9 @@ function isRetryable(err: unknown): boolean {
   return status === 408 || status === 409 || status === 429 || (status !== undefined && status >= 500);
 }
 
-/**
- * The one retry around a model request. A timeout gets fewer tries than the quick failures and ends in
- * `ModelTimeout`, which `withRetry` does not restart a step for.
- */
-export async function withFlexRetry<T>(fn: () => Promise<T>): Promise<T> {
-  let timeouts = 0;
-  try {
-    return await retry(fn, {
-      attempts: FLEX_RETRY_DELAYS_MS.length + 1,
-      delay: FLEX_RETRY_DELAYS_MS,
-      shouldRetry: (err) => isTimeout(err) ? ++timeouts < MODEL_TIMEOUT_ATTEMPTS : isRetryable(err),
-      onRetry: (err) => {
-        recordFlexRetry();
-        if (isTimeout(err)) console.warn(`[OpenAI] No answer within ${MODEL_TIMEOUT_MS / 60_000} minutes, asking again`);
-      },
-    });
-  } catch (err) {
-    throw isTimeout(err) ? new ModelTimeout(err) : err;
-  }
-}
+const { withFlexRetry, withTrackedFlexRetry } = makeFlexRetry({ isTimeout, isRetryable });
 
-class UnretryableTrackedError extends Error {
-  constructor(cause: unknown) { super("Tracked provider attempt did not complete", { cause }); }
-}
-
-type ProviderRequest = <T>(send: () => PromiseLike<T>) => Promise<T>;
-
-/** Only the exact retryable SDK request error, rethrown after accounting, can start another attempt.
- * Errors from preflight, processing or settlement must not start another paid request. */
-async function withTrackedFlexRetry<T, Sent>(
-  around: (send: () => Promise<Sent>) => Promise<T>,
-  sendOne: (request: ProviderRequest) => Promise<Sent>,
-): Promise<T> {
-  try {
-    return await withFlexRetry(async () => {
-      let providerError: unknown;
-      let sent = false, succeeded = false, closed = false;
-      const request: ProviderRequest = async (send) => {
-        try { return await send(); }
-        catch (error) {
-          if (error && typeof error === "object" && isRetryable(error)) providerError = error;
-          throw error;
-        }
-      };
-      const send = async () => {
-        if (sent || closed) throw new Error("A tracked provider attempt can send only once");
-        sent = true;
-        const value = await sendOne(request);
-        succeeded = true;
-        return value;
-      };
-      try {
-        const result = await around(send);
-        if (!succeeded) throw new Error("Tracker did not await a successful provider attempt");
-        return result;
-      } catch (error) {
-        if (providerError !== undefined && error === providerError) throw error;
-        throw new UnretryableTrackedError(error);
-      } finally { closed = true; }
-    });
-  } catch (error) {
-    if (error instanceof UnretryableTrackedError) throw error.cause;
-    throw error;
-  }
-}
+export { EXTRACTION_MODEL, SYNTHESIS_MODEL, withFlexRetry };
 
 export type { ModelAttempt, ModelAttemptMeter, ModelAttemptUsage };
 
@@ -124,6 +56,15 @@ export interface CallOptions {
   onUsage?: (tokensIn: number, tokensOut: number) => void;
   /** Scoped calls only: reserve before sending, settle before returning the opaque result. */
   attemptMeter?: ModelAttemptMeter;
+  /**
+   * For a call a briefing cannot do without. When flex gives no answer (one silent request, or 429
+   * until the backoff is spent), the call is sent once more on the standard tier, which costs more
+   * but is not queued, with these settings in place of the caller's. The one exception to "flex
+   * only" in CLAUDE.md; the fallback is logged and metered as `requestedTier: "default"`.
+   */
+  standardFallback?: { reasoningEffort: ReasoningEffort; maxOutputTokens: number };
+  /** Synthesis only: throw when the reply ends `incomplete` instead of returning cut-off text. */
+  completeOnly?: boolean;
 }
 
 /** Token counts for a run of calls: pass `tally.onUsage` as `onUsage` and read the totals after. */
@@ -146,26 +87,51 @@ export function usageTally() {
 async function callModel(
   operation: ModelAttempt["operation"],
   params: Omit<ResponseCreateParamsNonStreaming, "store" | "service_tier"> & { model: string },
-  { onUsage, attemptMeter }: CallOptions,
+  { onUsage, attemptMeter, standardFallback }: CallOptions,
 ) {
   assertModelBudget();
-  const body = { ...params, store: false, service_tier: "flex" as const };
-  const response = attemptMeter
-    ? await withTrackedFlexRetry<ModelResponse, { result: ModelResponse; usage: ModelAttemptUsage }>(
-      (send) => attemptMeter({ operation, model: body.model, requestedTier: body.service_tier }, send),
-      async (request) => {
-        // Every SDK request and explicit retry must go through the meter, even on incomplete JSON.
-        const result = await request(() => openai.responses.create(body, { maxRetries: 0 }));
-        const usage = {
-          inputTokens: result.usage?.input_tokens ?? null,
-          outputTokens: result.usage?.output_tokens ?? null,
-          cachedInputTokens: result.usage?.input_tokens_details?.cached_tokens ?? null,
-          reportedTier: result.service_tier ?? null,
-        };
-        return { result, usage };
-      },
-    )
-    : await withFlexRetry(() => openai.responses.create(body));
+  type Body = Omit<ResponseCreateParamsNonStreaming, "service_tier"> & { model: string; service_tier: "flex" | "default" };
+  // One tier's worth of sending: the backoff retries, and the meter when the caller has one.
+  const send = async (body: Body, timeoutAttempts: number, requestOptions: { timeout?: number }) =>
+    attemptMeter
+      ? withTrackedFlexRetry<ModelResponse, { result: ModelResponse; usage: ModelAttemptUsage }>(
+        (sendOnce) => attemptMeter({ operation, model: body.model, requestedTier: body.service_tier }, sendOnce),
+        async (request) => {
+          // Every SDK request and explicit retry must go through the meter, even on incomplete JSON.
+          const result = await request(() => openai.responses.create(body, { maxRetries: 0, ...requestOptions }));
+          const usage = {
+            inputTokens: result.usage?.input_tokens ?? null,
+            outputTokens: result.usage?.output_tokens ?? null,
+            cachedInputTokens: result.usage?.input_tokens_details?.cached_tokens ?? null,
+            reportedTier: result.service_tier ?? null,
+          };
+          return { result, usage };
+        },
+        timeoutAttempts,
+      )
+      : withFlexRetry(() => openai.responses.create(body, requestOptions.timeout === undefined ? undefined : requestOptions), timeoutAttempts);
+
+  const flexBody: Body = { ...params, store: false, service_tier: "flex" };
+  let response: ModelResponse;
+  try {
+    // With a fallback behind it, one silent flex request is enough: the second try would cost
+    // another full deadline, and the standard tier is the better second try.
+    response = await send(flexBody, standardFallback ? 1 : MODEL_TIMEOUT_ATTEMPTS, {});
+  } catch (err) {
+    // Only "flex is not answering": a timeout, or 429 ("no flex capacity") through the whole backoff.
+    const flexUnavailable = err instanceof ModelTimeout || (err as { status?: number }).status === 429;
+    if (!standardFallback || !flexUnavailable) throw err;
+    console.warn(`[OpenAI] Flex gave no answer (${(err as Error).message}), sending ${operation} on the standard tier`);
+    const standardBody: Body = {
+      ...flexBody,
+      service_tier: "default",
+      reasoning: { ...flexBody.reasoning, effort: standardFallback.reasoningEffort },
+      max_output_tokens: standardFallback.maxOutputTokens,
+    };
+    // The SDK's own limit raises the same timeout error the flex path handles; the shorter of it
+    // and the client-wide deadline wins.
+    response = await send(standardBody, 1, { timeout: STANDARD_FALLBACK_TIMEOUT_MS });
+  }
   const tokensIn = response.usage?.input_tokens ?? 0;
   const tokensOut = response.usage?.output_tokens ?? 0;
   recordAiCall();
@@ -246,6 +212,9 @@ export async function synthesize(
     ...(opts.maxOutputTokens === 0 ? {} : { max_output_tokens: opts.maxOutputTokens ?? 4096 }),
   }, opts);
 
+  if (opts.completeOnly && response.status === "incomplete") {
+    throw new Error(`OpenAI synthesis incomplete: ${response.incomplete_details?.reason ?? "unknown"}`);
+  }
   return { text: response.output_text, tokensIn, tokensOut };
 }
 

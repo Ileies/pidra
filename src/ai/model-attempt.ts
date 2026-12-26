@@ -4,7 +4,8 @@
 export interface ModelAttempt {
   operation: "extraction" | "synthesis" | "conversation";
   model: string;
-  requestedTier: "flex";
+  /** "default" is the standard tier, requested only by a call's `standardFallback`. */
+  requestedTier: "flex" | "default";
 }
 
 /** Only provider-reported metadata. Missing values are unknown, not zero; includes incomplete replies. */

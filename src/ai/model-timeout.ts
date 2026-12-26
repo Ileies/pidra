@@ -15,10 +15,13 @@ export const fetchWithDeadline = (url: string | URL | Request, init?: RequestIni
 /** Requests sent before a silent model is given up on. Low, because each one can cost the full limit. */
 export const MODEL_TIMEOUT_ATTEMPTS = 2;
 
+/** The standard-tier request a call falls back to: it is not queued like flex, so it gets a shorter limit. */
+export const STANDARD_FALLBACK_TIMEOUT_MS = 10 * 60_000;
+
 /** Thrown by `withFlexRetry` after its timeout retries are used up: callers must not start over. */
 export class ModelTimeout extends Error {
-  constructor(cause: unknown) {
-    super(`The model did not answer within ${MODEL_TIMEOUT_MS / 60_000} minutes, ${MODEL_TIMEOUT_ATTEMPTS} times in a row`, { cause });
+  constructor(cause: unknown, attempts = MODEL_TIMEOUT_ATTEMPTS) {
+    super(`The model did not answer within ${MODEL_TIMEOUT_MS / 60_000} minutes, ${attempts} time${attempts === 1 ? "" : "s"} in a row`, { cause });
     this.name = "ModelTimeout";
   }
 }

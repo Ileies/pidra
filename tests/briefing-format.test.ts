@@ -25,7 +25,10 @@ test("empty section payloads keep all existing empty and null fields", () => {
     report_date: date, personal_items: [], question_answers: null, calendar_next_7_days: [], active_todos: [],
     known_contacts: [], notes_personal: [], long_term_context: null, context_corrections: null, web_search_mentions: null,
   });
-  expect(BRIEFING_SECTION_OPTS).toEqual({ reasoningEffort: "high", maxOutputTokens: 0 });
+  expect(BRIEFING_SECTION_OPTS).toEqual({
+    reasoningEffort: "high", maxOutputTokens: 32_000, completeOnly: true,
+    standardFallback: { reasoningEffort: "medium", maxOutputTokens: 16_000 },
+  });
 });
 
 function supportedItem(id: string, type: string, data: Record<string, unknown>): ExtractionWithSource {

@@ -261,3 +261,45 @@ test("speech is the one call without store and service_tier, and it keeps the re
   expect([...mp3]).toEqual([1, 2, 3]);
   expect(responseCalls).toHaveLength(0);
 });
+
+const FALLBACK = { reasoningEffort: "medium" as const, maxOutputTokens: 16_000 };
+
+test("with a standard fallback, one silent flex request is followed by one standard request at the fallback's settings", async () => {
+  script.push(timedOut(), { output_text: "standard" });
+  const out = await synthesize("s", "u", { reasoningEffort: "high", maxOutputTokens: 32_000, standardFallback: FALLBACK });
+  expect(out.text).toBe("standard");
+  expect(responseCalls).toHaveLength(2);
+  expect(responseCalls[0]).toMatchObject({ service_tier: "flex", store: false, max_output_tokens: 32_000, reasoning: { effort: "high" } });
+  expect(responseCalls[1]).toMatchObject({ service_tier: "default", store: false, max_output_tokens: 16_000, reasoning: { effort: "medium" } });
+  expect(responseOptions[1]).toEqual({ timeout: 10 * 60_000 });
+});
+
+test("a standard fallback also answers a 429 that outlasts the flex backoff", async () => {
+  script.push(httpError(429), httpError(429), httpError(429), httpError(429), { output_text: "standard" });
+  expect((await synthesize("s", "u", { standardFallback: FALLBACK })).text).toBe("standard");
+  expect(responseCalls.map((c) => c.service_tier)).toEqual(["flex", "flex", "flex", "flex", "default"]);
+});
+
+test("a standard fallback is not tried for an error that is not flex being silent, and a silent standard tier ends in ModelTimeout", async () => {
+  script.push(httpError(400));
+  await expect(synthesize("s", "u", { standardFallback: FALLBACK })).rejects.toMatchObject({ status: 400 });
+  expect(responseCalls).toHaveLength(1);
+
+  responseCalls = [];
+  script.push(timedOut(), timedOut(), { output_text: "never" });
+  await expect(synthesize("s", "u", { standardFallback: FALLBACK })).rejects.toBeInstanceOf(ModelTimeout);
+  expect(responseCalls.map((c) => c.service_tier)).toEqual(["flex", "default"]);
+});
+
+test("without a standard fallback nothing is ever sent on another tier", async () => {
+  script.push(timedOut(), timedOut());
+  await expect(synthesize("s", "u")).rejects.toBeInstanceOf(ModelTimeout);
+  expect(responseCalls.map((c) => c.service_tier)).toEqual(["flex", "flex"]);
+});
+
+test("completeOnly throws on an incomplete reply instead of returning cut-off text", async () => {
+  script.push({ status: "incomplete", output_text: "cut", incomplete_details: { reason: "max_output_tokens" } });
+  await expect(synthesize("s", "u", { completeOnly: true })).rejects.toThrow(/incomplete: max_output_tokens/);
+  script.push({ status: "incomplete", output_text: "cut" });
+  expect((await synthesize("s", "u")).text).toBe("cut");
+});

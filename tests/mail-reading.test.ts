@@ -23,7 +23,7 @@ async function run(items: ExtractionItem[], judge: Judge = () => ({ verdict: "re
   const counts = await runExtractionCore(DAY, {
     items, disabledSources: new Set(), mailboxes: new Map([["main", { kind: "personal", customInstructions: null }], ["work", { kind: "work", customInstructions: "Only work" }]]),
     newsletterConfig: { addresses: { "letter@example.test": "Ruled Letter" }, domains: {} }, rssSourceNames: new Set(),
-    prompts: { extraction: "Extract", personalClassification: "Classify" }, knownContacts: [], noteRows: [], ...over,
+    prompts: { extraction: "Extract", personalClassification: "Classify" }, knownContacts: [], noteRows: [], importantSenders: new Set(), ...over,
   }, {
     hasSuccessful: async (item) => done.includes(item.id),
     save: async (item, values, succeeded) => { saved.set(item.id, values[0]!); return succeeded; },
@@ -90,6 +90,21 @@ test("whatever a skim leaves open is read in full: a missing answer, a failed ca
   expect(unknown.gate(pair[1]!).reason).toBe("spam");
 });
 
+test("a sender whose mail mattered before is not judged by title, though the day's limit still holds for them", async () => {
+  const importantSenders = new Set(["tax@example.test"]);
+  const tax = (count: number) => Array.from({ length: count }, (_, i) => mail("Tax@example.test", `Notice ${i}`));
+  const usual = await run([...tax(3), mail("shop@example.test", "A"), mail("shop@example.test", "B"), ...strangers(20)], () => ({ verdict: "routine" }), { importantSenders });
+  expect(usual.skims.map((call) => call.senders.map(({ from }) => from))).toEqual([["shop@example.test"]]);
+  expect(usual.read).toEqual(expect.arrayContaining(["Notice 0", "Notice 1", "Notice 2"]));
+  expect(usual.counts.skimmed).toBe(2);
+
+  // Too many mails: never spam, first among equals, and still not more than are read in a day.
+  const flooded = await run([...strangers(200), ...tax(3)], ({ title }) => ({ verdict: title.startsWith("Notice") ? "spam" : "read" }), { importantSenders });
+  expect(flooded.read).toHaveLength(FULL_READS);
+  expect(flooded.read.slice(0, 3).sort()).toEqual(["Notice 0", "Notice 1", "Notice 2"]);
+  expect((await run(tax(400), undefined, { importantSenders })).read).toHaveLength(FULL_READS);
+});
+
 test("newsletters are not judged by title, and one the reader named is read however full the day is", async () => {
   const letters = [mail("letter@example.test", "Issue 1", { sourceType: "newsletter" }), mail("letter@example.test", "Issue 2"), mail("other@example.test", "Digest 1", { sourceType: "newsletter" }), mail("other@example.test", "Digest 2", { sourceType: "newsletter" })];
   expect((await run([...letters, ...strangers(20)], () => ({ verdict: "spam" }))).read).toEqual(expect.arrayContaining(["Issue 1", "Issue 2", "Digest 1", "Digest 2"]));
@@ -134,7 +149,7 @@ test("a thousand important mails: the most important are read, the rest are coun
 test("when reading fails, hundreds of skimmed mails do not hide it", async () => {
   const items = strangers(400);
   const core = runExtractionCore(DAY, { items, disabledSources: new Set(), mailboxes: new Map(), newsletterConfig: { addresses: {}, domains: {} }, rssSourceNames: new Set(),
-    prompts: { extraction: "Extract", personalClassification: "Classify" }, knownContacts: [], noteRows: [] },
+    prompts: { extraction: "Extract", personalClassification: "Classify" }, knownContacts: [], noteRows: [], importantSenders: new Set() },
   { hasSuccessful: async () => false, save: async (_item, _values, succeeded) => succeeded, recordLoads: async () => {} },
   async <T>(system: string, body: string) => {
     if (!system.includes("You sort a reader's new mail")) throw new Error("down");

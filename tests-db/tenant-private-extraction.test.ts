@@ -249,6 +249,21 @@ test("a mail read as news becomes that source's delivery together with its claim
   expect(await state()).toEqual(after);
 });
 
+test("important senders are the ones whose mail passed the gate on an earlier day, for this account only", async () => {
+  const mail = async (user: TenantId, day: string, from: string, passed: boolean | null, type = "personal_email") => {
+    const id = await raw(user,day,type,from,crypto.randomUUID(),"AZURE history");
+    await sql`INSERT INTO extractions(user_id,run_date,raw_item_id,extracted_json,gate_passed) VALUES (${user},${day},${id},'{"type":"mail"}',${passed})`;
+  };
+  await mail(a,"2094-01-01","passed@example.test",true);
+  await mail(a,"2094-01-02","passed@example.test",false);
+  await mail(a,"2094-01-01","dropped@example.test",false);
+  await mail(a,"2094-01-01","ungated@example.test",null);
+  await mail(a,"2094-01-01","Some Letter",true,"newsletter");
+  await mail(a,"2094-02-01","today@example.test",true);
+  await mail(b,"2094-01-01","other-account@example.test",true);
+  expect((await loadTenantExtractionInputs(a,"2094-02-01",neutralPrompts)).importantSenders).toEqual(new Set(["passed@example.test"]));
+});
+
 test("database role cannot read even its own encrypted mail credential in this fixture", async () => {
   const { withPipelineUser } = await import("../src/db/tenant");
   const { sql: query } = await import("drizzle-orm");

@@ -7,7 +7,9 @@
  *      important `FULL_READS` are read. Nothing but plain spam is dropped here, the others are counted in the report.
  *
  * In both, a mail the model does not clearly wave through is read in full, and so is every mail of a failed call.
- * Newsletters the reader named, RSS and SMS are always read. Pure: the caller stores what comes back (phase2-core.ts).
+ * A sender whose mail mattered before skips step 1, because a title cannot show that this one does not; step 2 still
+ * bounds them, or one such sender could flood the run. Newsletters the reader named, RSS and SMS are always read.
+ * Pure: the caller stores what comes back (phase2-core.ts).
  */
 import { buildPersonalEmailPrompt } from "../ai/prompts/extraction";
 import { MAIL_KINDS, MAIL_SKIM_PROMPT } from "../ai/prompts/mail-skim";
@@ -75,11 +77,15 @@ export interface ReadingPlan {
   skimmed: { item: ExtractionItem; values: ExtractionValues }[];
 }
 
-type SkimInputs = Pick<ExtractionInputs, "mailboxes" | "newsletterConfig">;
+type SkimInputs = Pick<ExtractionInputs, "mailboxes" | "newsletterConfig" | "importantSenders">;
 
 const fromOf = (item: ExtractionItem) => item.rawContent?.match(/^From: (.*)$/m)?.[1] ?? item.sourceName ?? "";
 /** RSS items and SMS belong to no mailbox. */
 const isMail = (item: ExtractionItem) => item.accountId !== null && (item.sourceType === "personal_email" || item.sourceType === "newsletter");
+
+/** The contacts and everyone whose mail mattered before. */
+const knownSenders = (inputs: SkimInputs, context: RunClassificationContext): ReadonlySet<string> =>
+  new Set([...inputs.importantSenders, ...context.knownContacts.map((contact) => contact.identifier.toLowerCase())]);
 
 /** One line of a skim call: a subject one sender used, for every mail that carries exactly it. */
 interface Line {
@@ -143,10 +149,10 @@ async function skim(
   });
 
   // A sender the reader knows is never thrown away as spam on a title: that takes reading it.
-  const contacts = new Set(context.knownContacts.map((contact) => contact.identifier.toLowerCase()));
+  const known = knownSenders(inputs, context);
   for (const item of mails) {
     const verdict = verdicts.get(item.id);
-    if (verdict?.verdict === "spam" && contacts.has(senderAddress(fromOf(item)))) verdicts.set(item.id, { ...verdict, verdict: "read" });
+    if (verdict?.verdict === "spam" && known.has(senderAddress(fromOf(item)))) verdicts.set(item.id, { ...verdict, verdict: "read" });
   }
   return verdicts;
 }
@@ -185,7 +191,8 @@ export async function planReading(
     isMail(item) && !hasSenderRule(fromOf(item), inputs.newsletterConfig) ? "open" : "always");
 
   // A newsletter's text is its news, so its title settles nothing.
-  const bySender = Map.groupBy(open.filter((item) => item.sourceType === "personal_email"), (item) => JSON.stringify([item.accountId, senderAddress(fromOf(item))]));
+  const titled = open.filter((item) => item.sourceType === "personal_email" && !inputs.importantSenders.has(senderAddress(fromOf(item))));
+  const bySender = Map.groupBy(titled, (item) => JSON.stringify([item.accountId, senderAddress(fromOf(item))]));
   const shared = [...bySender.values()].filter((mails) => mails.length > 1).flat();
   const byTitle = shared.length > 0 ? await skim(shared, "title", inputs, context, model, concurrency, onFailure) : new Map<string, Verdict>();
   const left = open.filter((item) => {
@@ -197,7 +204,7 @@ export async function planReading(
   if (left.length <= FULL_READS) return { read: [...always, ...left], skimmed };
 
   const byStart = await skim(left, "first_lines", inputs, context, model, concurrency, onFailure);
-  const contacts = new Set(context.knownContacts.map((contact) => contact.identifier.toLowerCase()));
+  const known = knownSenders(inputs, context);
   const ranked = left.flatMap((item) => {
     const verdict = byStart.get(item.id) ?? UNJUDGED;
     if (verdict.verdict === "spam") {
@@ -205,7 +212,7 @@ export async function planReading(
       return [];
     }
     // Being worth reading outranks the number, and a sender the reader knows breaks a tie.
-    return [{ item, verdict, rank: (verdict.verdict === "read" ? 10 : 0) + verdict.importance + (contacts.has(senderAddress(fromOf(item))) ? 0.5 : 0) }];
+    return [{ item, verdict, rank: (verdict.verdict === "read" ? 10 : 0) + verdict.importance + (known.has(senderAddress(fromOf(item))) ? 0.5 : 0) }];
   }).sort((a, b) => b.rank - a.rank || Date.parse(b.item.receivedAt ?? "") - Date.parse(a.item.receivedAt ?? "") || 0);
   for (const { item, verdict } of ranked.slice(FULL_READS)) setAside(item, verdict, "first_lines", true);
   return { read: [...always, ...ranked.slice(0, FULL_READS).map(({ item }) => item)], skimmed };

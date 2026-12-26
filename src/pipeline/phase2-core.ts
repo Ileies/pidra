@@ -31,6 +31,8 @@ export interface ExtractionInputs {
   prompts: { extraction: string; personalClassification: string };
   knownContacts: ClassificationContext["knownContacts"];
   noteRows: Note[];
+  /** Addresses that sent a personal mail which passed the gate on an earlier day: their mails are not judged by title (`mail-reading.ts`). */
+  importantSenders: ReadonlySet<string>;
   /** Give every mail its own call however many there are (`mail-reading.ts`): for tuning the classification prompt. */
   readEverything?: boolean;
 }

@@ -1,5 +1,5 @@
 // Private collection/commit boundary for the existing extraction stage. No provider or connector is imported here.
-import { and, asc, eq, exists, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, exists, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { resolveTenantPrompt } from "../ai/tenant-prompt-store";
 import { contacts, emailAccounts, extractions, rawItems, sourceQuality } from "../db/schema";
@@ -31,7 +31,7 @@ export async function loadTenantExtractionInputs(
     throw new Error("Both extraction defaults must be explicitly supplied");
   }
 
-  const [items, disabled, accounts, extraction, personalClassification, knownContacts, noteRows, newsletterConfig, feeds] = await Promise.all([
+  const [items, disabled, accounts, extraction, personalClassification, knownContacts, noteRows, newsletterConfig, feeds, passed] = await Promise.all([
     withPipelineUser(user, (tx) => tx.select().from(rawItems)
       .where(and(eq(rawItems.userId, user), eq(rawItems.runDate, day)))),
     withPipelineUser(user, (tx) => tx.select({ sourceName: sourceQuality.sourceName }).from(sourceQuality)
@@ -47,6 +47,9 @@ export async function loadTenantExtractionInputs(
     selectStepNotes(user, "classify", day),
     loadNewsletterConfig(user),
     loadRssFeeds(user),
+    withPipelineUser(user, (tx) => tx.selectDistinct({ sender: rawItems.sourceName }).from(rawItems)
+      .innerJoin(extractions, and(eq(extractions.userId, rawItems.userId), eq(extractions.rawItemId, rawItems.id)))
+      .where(and(eq(rawItems.userId, user), eq(rawItems.sourceType, "personal_email"), lt(rawItems.runDate, day), eq(extractions.gatePassed, true)))),
   ]);
 
   return {
@@ -58,6 +61,7 @@ export async function loadTenantExtractionInputs(
     prompts: { extraction: extraction.text, personalClassification: personalClassification.text },
     knownContacts,
     noteRows,
+    importantSenders: new Set(passed.flatMap(({ sender }) => (sender ? [sender.toLowerCase()] : []))),
   };
 }
 

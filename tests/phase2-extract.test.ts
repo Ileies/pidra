@@ -34,7 +34,7 @@ const coreDefaults: Omit<ExtractionInputs, "items"> = {
   rssSourceNames: new Set(["Feed Letter"]),
   disabledSources: new Set(["Disabled Letter"]),
   prompts: { extraction:"Extract newsletter", personalClassification:"Classify mail" },
-  knownContacts: [], noteRows:[],
+  knownContacts: [], noteRows:[], importantSenders: new Set(),
 };
 
 test("shared core caps and records only notes matching each real classification", async () => {

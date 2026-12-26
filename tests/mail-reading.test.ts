@@ -45,23 +45,23 @@ async function run(items: ExtractionItem[], judge: Judge = () => ({ verdict: "re
   return { counts, skims, read, saved, json, gate };
 }
 
-test("up to twenty new mails, every one is read in full, whoever sent it", async () => {
+test("up to the limit of a normal day, every new mail is read in full, whoever sent it", async () => {
   const items = Array.from({ length: SKIM_FROM }, (_, i) => mail("shop@example.test", `Order ${i}`));
   const result = await run(items);
   expect([result.skims.length, result.read.length, result.counts.skimmed]).toEqual([0, SKIM_FROM, 0]);
   // Mails an earlier attempt finished are not new, and neither RSS items nor messages are mails.
-  const more = [...items, mail("shop@example.test", "Order 20"), mail("feed", "Post", { sourceType: "newsletter", accountId: null }), mail("+41", "Hi", { sourceType: "sms", accountId: null })];
+  const more = [...items, mail("shop@example.test", "One more order"), mail("feed", "Post", { sourceType: "newsletter", accountId: null }), mail("+41", "Hi", { sourceType: "sms", accountId: null })];
   expect((await run(more, undefined, {}, [items[0]!.id])).skims).toEqual([]);
 });
 
-test("past twenty, mails that share a sender are one call with the titles, the address once and no contents", async () => {
+test("past that limit, mails that share a sender are one call with the titles, the address once and no contents", async () => {
   const shop = [mail("shop@example.test", "Order shipped"), mail("shop@example.test", "Payment failed"), mail("SHOP@example.test", "Order shipped"), mail("shop@example.test", "Order delivered")];
   const single = strangers(SKIM_FROM);
   const result = await run([...shop, ...single], ({ title }) => ({ verdict: title === "Payment failed" ? "read" : "routine", kind: "orders and deliveries" }));
   expect(result.skims.map((call) => call.senders)).toEqual([[{ from: "shop@example.test", mails: [
     { n: 1, title: "Order shipped", count: 2 }, { n: 2, title: "Payment failed" }, { n: 3, title: "Order delivered" }] }]]);
   expect(result.read.sort()).toEqual([...single.map((_, i) => `Letter ${i}`), "Payment failed"].sort());
-  expect(result.counts).toMatchObject({ items: 24, skimmed: 3, failed: 0 });
+  expect(result.counts).toMatchObject({ items: SKIM_FROM + 4, skimmed: 3, failed: 0 });
   for (const item of [shop[0]!, shop[2]!, shop[3]!]) {
     expect(result.json(item)).toMatchObject({ email_category: "automated", judged_by: "title", mailbox: "personal" });
     expect(result.gate(item)).toMatchObject({ passed: false, reason: "automated_low_urgency", detail: { judgedBy: "title" } });
@@ -70,7 +70,7 @@ test("past twenty, mails that share a sender are one call with the titles, the a
 });
 
 test("one sender in two mailboxes is judged under each mailbox's own instructions, with only its own contact entry", async () => {
-  const items = [mail("a@example.test", "1"), mail("a@example.test", "2"), mail("a@example.test", "3", { accountId: "work" }), mail("a@example.test", "4", { accountId: "work" }), ...strangers(20)];
+  const items = [mail("a@example.test", "1"), mail("a@example.test", "2"), mail("a@example.test", "3", { accountId: "work" }), mail("a@example.test", "4", { accountId: "work" }), ...strangers(SKIM_FROM)];
   const contact = (identifier: string) => ({ identifier, name: null, relationship: null, contextNotes: null });
   const { skims } = await run(items, undefined, { knownContacts: [contact("A@example.test"), contact("b@example.test")] });
   expect(skims.map((call) => call.senders[0]!.mails.map((m) => m.title))).toEqual([["1", "2"], ["3", "4"]]);
@@ -80,20 +80,20 @@ test("one sender in two mailboxes is judged under each mailbox's own instruction
 
 test("whatever a skim leaves open is read in full: a missing answer, a failed call, a known sender called spam", async () => {
   const pair = [mail("a@example.test", "Left out"), mail("a@example.test", "Spam")];
-  const items = [...pair, ...strangers(20)];
+  const items = [...pair, ...strangers(SKIM_FROM)];
   expect((await run(items, ({ title }) => (title === "Left out" ? null : { verdict: "spam" }))).read).toContain("Left out");
-  expect((await run(items, () => { throw new Error("no capacity"); })).read).toHaveLength(22);
+  expect((await run(items, () => { throw new Error("no capacity"); })).read).toHaveLength(SKIM_FROM + 2);
   const contacts = [{ identifier: "a@example.test", name: null, relationship: null, contextNotes: null }];
-  expect((await run(items, () => ({ verdict: "spam" }), { knownContacts: contacts })).read).toHaveLength(22);
+  expect((await run(items, () => ({ verdict: "spam" }), { knownContacts: contacts })).read).toHaveLength(SKIM_FROM + 2);
   const unknown = await run(items, () => ({ verdict: "spam" }));
-  expect(unknown.read).toHaveLength(20);
+  expect(unknown.read).toHaveLength(SKIM_FROM);
   expect(unknown.gate(pair[1]!).reason).toBe("spam");
 });
 
 test("a sender whose mail mattered before is not judged by title, though the day's limit still holds for them", async () => {
   const importantSenders = new Set(["tax@example.test"]);
   const tax = (count: number) => Array.from({ length: count }, (_, i) => mail("Tax@example.test", `Notice ${i}`));
-  const usual = await run([...tax(3), mail("shop@example.test", "A"), mail("shop@example.test", "B"), ...strangers(20)], () => ({ verdict: "routine" }), { importantSenders });
+  const usual = await run([...tax(3), mail("shop@example.test", "A"), mail("shop@example.test", "B"), ...strangers(SKIM_FROM)], () => ({ verdict: "routine" }), { importantSenders });
   expect(usual.skims.map((call) => call.senders.map(({ from }) => from))).toEqual([["shop@example.test"]]);
   expect(usual.read).toEqual(expect.arrayContaining(["Notice 0", "Notice 1", "Notice 2"]));
   expect(usual.counts.skimmed).toBe(2);
@@ -107,7 +107,7 @@ test("a sender whose mail mattered before is not judged by title, though the day
 
 test("newsletters are not judged by title, and one the reader named is read however full the day is", async () => {
   const letters = [mail("letter@example.test", "Issue 1", { sourceType: "newsletter" }), mail("letter@example.test", "Issue 2"), mail("other@example.test", "Digest 1", { sourceType: "newsletter" }), mail("other@example.test", "Digest 2", { sourceType: "newsletter" })];
-  expect((await run([...letters, ...strangers(20)], () => ({ verdict: "spam" }))).read).toEqual(expect.arrayContaining(["Issue 1", "Issue 2", "Digest 1", "Digest 2"]));
+  expect((await run([...letters, ...strangers(SKIM_FROM)], () => ({ verdict: "spam" }))).read).toEqual(expect.arrayContaining(["Issue 1", "Issue 2", "Digest 1", "Digest 2"]));
   const flooded = await run([...letters, ...strangers(200)], () => ({ verdict: "spam" }));
   expect(flooded.read).toEqual(["Issue 1", "Issue 2"]);
   expect(flooded.gate(letters[2]!).reason).toBe("skipped_by_extraction");

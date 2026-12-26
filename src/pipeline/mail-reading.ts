@@ -23,8 +23,8 @@ import { classificationContextFor, type RunClassificationContext } from "./class
 import { emailEffectiveRelevance } from "./email-category";
 import type { ExtractionInputs, ExtractionItem, ExtractionModel, ExtractionValues } from "./phase2-core";
 
-/** Up to this many new mails a day, every one is read in full. */
-export const SKIM_FROM = 20;
+/** Up to this many new mails a day, every one is read in full: a title can mislead, and a normal busy day is cheap to read. */
+export const SKIM_FROM = 50;
 /** The most mails one run reads in full. */
 export const FULL_READS = 150;
 

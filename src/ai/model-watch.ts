@@ -17,7 +17,7 @@ export const SILENT_AFTER_MS: Record<Tier, number> = { flex: 20 * 60_000, defaul
 export const RECOVERY_WAIT_MS = 30 * 60_000;
 const RECOVERY_PAUSE_MS = 60_000;
 
-/** Nothing was sent. A `ModelTimeout`, so that a step ends at once and a call with a standard-tier fallback goes there. */
+/** Nothing was sent. A `ModelTimeout`, so that a step ends at once and a call that may use the standard tier goes there. */
 export class ModelSilent extends ModelTimeout {
   constructor(why: string) {
     super(undefined);
@@ -68,19 +68,24 @@ export function noteUnanswered(tier: Tier, startedAt: number): void {
 
 export const flexIsSilent = (): boolean => store.getStore()?.flex.silent ?? false;
 
+/** Flex left the last thing it was asked unanswered, which may be the start of a silence or a single failure: worth a second round, not yet another tier. */
+export const flexLeftUnanswered = (): boolean => (store.getStore()?.flex.unansweredSince ?? null) !== null;
+
 /**
- * Between two rounds of work: when flex had stopped answering, sends `ask` (one flex call) until it is answered or
- * `RECOVERY_WAIT_MS`, or the watch's deadline, has passed. Never throws. The standard tier starts afresh either way.
+ * Between two rounds of work: when flex had left something unanswered, sends `ask` (one flex call) until it is answered or
+ * `RECOVERY_WAIT_MS`, or the watch's deadline, has passed. Without an answer flex counts as silent from then on, also when
+ * it refused quickly and `SILENT_AFTER_MS` had not passed yet. Never throws. The standard tier starts afresh either way.
  */
 export async function waitForFlex(ask: () => Promise<unknown>): Promise<void> {
   const watch = store.getStore();
-  if (!watch?.flex.silent) return;
+  if (!watch || !flexLeftUnanswered()) return;
   console.log("[OpenAI] Waiting for the flex tier to answer again");
   watch.default = fresh();
   const until = Math.min(Date.now() + RECOVERY_WAIT_MS, watch.deadline);
-  // An unanswered `ask` marks flex as silent again; any other error is an answer, and nothing to wait for.
-  await retry(() => { watch.flex.silent = false; return ask(); }, {
-    attempts: Infinity, delay: () => RECOVERY_PAUSE_MS, shouldRetry: () => watch.flex.silent && Date.now() + RECOVERY_PAUSE_MS < until,
+  // Only `ask` being left unanswered counts here; any other error is an answer, and nothing to wait for.
+  await retry(() => { watch.flex = fresh(); return ask(); }, {
+    attempts: Infinity, delay: () => RECOVERY_PAUSE_MS, shouldRetry: () => flexLeftUnanswered() && Date.now() + RECOVERY_PAUSE_MS < until,
   }).catch(() => {});
+  watch.flex.silent = flexLeftUnanswered();
   console.log(watch.flex.silent ? "[OpenAI] The flex tier still does not answer" : "[OpenAI] The flex tier answers again");
 }

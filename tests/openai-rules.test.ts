@@ -52,6 +52,7 @@ process.env.OPENAI_API_KEY ??= "test-key";
 const { extractJson, synthesize, converse, speak, withFlexRetry, usageTally } =await import("../src/ai/openai?openai-rules-test");
 
 const { ModelTimeout } = await import("../src/ai/model-timeout");
+const { withModelWatch } = await import("../src/ai/model-watch");
 
 const httpError = (status: number) => Object.assign(new Error(`HTTP ${status}`), { status });
 const connectionLost = () => new sdk.APIConnectionError({});
@@ -303,6 +304,41 @@ test("without a standard fallback nothing is ever sent on another tier", async (
   script.push(timedOut(), timedOut());
   await expect(synthesize("s", "u")).rejects.toBeInstanceOf(ModelTimeout);
   expect(responseCalls.map((c) => c.service_tier)).toEqual(["flex", "flex"]);
+});
+
+test("a reading call goes to the standard tier unchanged, but only while flex counts as silent", async () => {
+  let now = 1_000_000;
+  const clock = spyOn(Date, "now").mockImplementation(() => now);
+  const read = () => extractJson("s", "u", { maxOutputTokens: 700, standardWhenSilent: true });
+  try {
+    // Outside a watch nothing ever counts as silent.
+    script.push(timedOut(), timedOut());
+    await expect(read()).rejects.toBeInstanceOf(ModelTimeout);
+    expect(responseCalls.map((c) => c.service_tier)).toEqual(["flex", "flex"]);
+
+    await withModelWatch(10 * 3_600_000, async () => {
+      // One call without an answer, quickly: not silent yet, so it stays on flex.
+      responseCalls = [];
+      script.push(timedOut(), timedOut());
+      await expect(read()).rejects.toBeInstanceOf(ModelTimeout);
+      expect(responseCalls.map((c) => c.service_tier)).toEqual(["flex", "flex"]);
+
+      // The call during which it becomes clear is not lost, and the next ones do not ask flex first.
+      now += 21 * 60_000;
+      script.push(timedOut(), timedOut());
+      await read();
+      await read();
+      expect(responseCalls.slice(2).map((c) => c.service_tier)).toEqual(["flex", "flex", "default", "default"]);
+      const [flex, standard] = [responseCalls[2]!, responseCalls[4]!];
+      expect(standard).toEqual({ ...flex, service_tier: "default" });
+      expect(standard).toMatchObject({ store: false, max_output_tokens: 700 });
+
+      // Any other call still waits for flex to come back.
+      responseCalls = [];
+      await expect(extractJson("s", "u")).rejects.toBeInstanceOf(ModelTimeout);
+      expect(responseCalls).toHaveLength(0);
+    });
+  } finally { clock.mockRestore(); }
 });
 
 test("completeOnly throws on an incomplete reply instead of returning cut-off text", async () => {

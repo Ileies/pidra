@@ -4,7 +4,7 @@
 export interface ModelAttempt {
   operation: "extraction" | "synthesis" | "conversation";
   model: string;
-  /** "default" is the standard tier, requested only by a call's `standardFallback`. */
+  /** "default" is the standard tier, requested only through a call's `standardFallback` or `standardWhenSilent`. */
   requestedTier: "flex" | "default";
 }
 

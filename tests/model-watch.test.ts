@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { ModelTimeout } from "../src/ai/model-timeout";
 import {
-  assertAnswering, flexIsSilent, ModelSilent, noteAnswer, noteUnanswered, RECOVERY_WAIT_MS, waitForFlex, withModelWatch,
+  assertAnswering, flexIsSilent, flexLeftUnanswered, ModelSilent, noteAnswer, noteUnanswered, RECOVERY_WAIT_MS, waitForFlex, withModelWatch,
 } from "../src/ai/model-watch";
 
 const MIN = 60_000, HOUR = 60 * MIN;
@@ -109,6 +109,20 @@ test("the wait gives up after half an hour, or at the deadline, and flex stays s
     expect(now - from).toBeLessThanOrEqual(5 * MIN);
   }, 35 * MIN);
 });
+
+test("quick refusals too short to count as silence are still waited out, and count as silence when the wait brings nothing", () => watched(async () => {
+  unanswered("flex", 0.5);
+  expect([flexLeftUnanswered(), flexIsSilent()]).toEqual([true, false]);
+  const from = now;
+  let asked = 0;
+  await waitForFlex(async () => { asked++; unanswered("flex", 0.5); throw new Error("no capacity"); });
+  expect(asked).toBeGreaterThan(15);
+  expect(now - from).toBeLessThanOrEqual(RECOVERY_WAIT_MS);
+  expect(flexIsSilent()).toBe(true);
+  // An answer clears both, so that a normal morning never waits.
+  noteAnswer("flex");
+  expect([flexLeftUnanswered(), flexIsSilent()]).toEqual([false, false]);
+}));
 
 test("an error that is an answer ends the wait: only silence is worth waiting for", () => watched(async () => {
   unanswered("flex", 30);

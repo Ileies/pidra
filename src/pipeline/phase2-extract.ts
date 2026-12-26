@@ -5,7 +5,7 @@ import { baseline } from "../ai/prompt-catalog";
 import { extractJson } from "../ai/openai";
 import type { TenantId } from "../db/tenant-id";
 import { setDetail } from "../util/trace";
-import { runExtractionCore, type ExtractionCounts } from "./phase2-core";
+import { runExtractionCore, type ExtractionCounts, type ExtractionModel } from "./phase2-core";
 import { loadTenantExtractionInputs, tenantExtractionPersistence } from "./tenant-extraction-store";
 
 export async function runPhase2(user: TenantId, runDate: string): Promise<ExtractionCounts> {
@@ -17,7 +17,9 @@ export async function runPhase2(user: TenantId, runDate: string): Promise<Extrac
     personalClassification: baseline("personal_classification").text,
   });
 
-  const counts = await runExtractionCore(runDate, inputs, tenantExtractionPersistence(user, runDate), extractJson, {
+  // Every reading call, the skims of a crowded mailbox included, may use the standard tier once flex has stopped answering.
+  const model: ExtractionModel = (system, content, options) => extractJson(system, content, { ...options, standardWhenSilent: true });
+  const counts = await runExtractionCore(runDate, inputs, tenantExtractionPersistence(user, runDate), model, {
     onQueue: ({ items, skipped, passthrough }) => {
       if (passthrough > 0) {
         console.log(`[Phase 2] ${passthrough} item(s) need no extraction (todo/calendar/news desk) - read directly by Phase 3`);

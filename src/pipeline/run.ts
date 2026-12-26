@@ -27,7 +27,7 @@ import type { ContextPayload } from "./phase3-context";
 import { shareLongTermContext, type LongTermContext } from "./long-term-context";
 import { loadPackage } from "../usage/entitlements";
 import { watchRunCost } from "../usage/report-cost";
-import { flexIsSilent, ModelSilent } from "../ai/model-watch";
+import { flexIsSilent, flexLeftUnanswered, ModelSilent } from "../ai/model-watch";
 
 const NO_ACTIONS: Awaited<ReturnType<typeof proposeQuickActions>> = { proposals: [], tokensIn: 0, tokensOut: 0, aiCalls: 0 };
 
@@ -75,7 +75,7 @@ function topStory(news: string): string | null {
 export interface RunOptions {
   /**
    * The caller starts a second run if this one fails: its failure is not announced as "no briefing today", and it does fail
-   * when too much stays unread. Without it the briefing is written from what could be read.
+   * when too much stays unread or the news desks could not start. Without it the briefing is written from what there is.
    */
   willRetry?: boolean;
 }
@@ -124,12 +124,18 @@ async function executePipeline(user: TenantId, date: string, run: { id: string }
     const read = async () => {
       const { failed } = await runPhase2(user, date);
       // The second try reads what is left, and by then the model may answer again (`briefings.ts`).
-      if (failed > 0 && willRetry && flexIsSilent()) throw new ModelSilent(`The model stopped answering with ${failed} items left to read`);
+      if (failed > 0 && willRetry && flexLeftUnanswered()) throw new ModelSilent(`The model stopped answering with ${failed} items left to read`);
     };
     if (willRetry) await withRetry("phase2", read);
     // Nobody tries again after this one: whatever is still unread is named in the report without a summary (`unread.ts`).
     else await tolerant("phase2", read, () => {}, readingErrors, "[Phase 2] Reading failed, the report only names what was not read:");
     const news = await newsDesk;
+    // The desks stay on flex, so while it is silent only the second round can still bring the news. Not worth it for a desk
+    // that had searched already: the account's searches of the day would be spent twice.
+    const unresearched = news.desks.filter((desk) => desk.status === "failed" && desk.searchCalls === 0).length;
+    if (unresearched > 0 && willRetry && flexIsSilent()) {
+      await withRetry("news", async () => { throw new ModelSilent(`The model stopped answering before ${unresearched} news desk(s) could start`); });
+    }
     const ctx = await withRetry("phase3", () => runPhase3(user, date, news, loadContext));
 
     // Without an assistant nothing could act on an answer, so such a package gets the summaries alone.

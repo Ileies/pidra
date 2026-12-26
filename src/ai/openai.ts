@@ -10,7 +10,7 @@ import type {
 import type { ModelAttempt, ModelAttemptMeter, ModelAttemptUsage } from "./model-attempt";
 import { makeFlexRetry } from "./flex-retry";
 import { fetchWithDeadline, MODEL_TIMEOUT_ATTEMPTS, MODEL_TIMEOUT_MS, ModelTimeout, STANDARD_FALLBACK_TIMEOUT_MS } from "./model-timeout";
-import { assertAnswering, noteAnswer, noteUnanswered } from "./model-watch";
+import { assertAnswering, flexIsSilent, noteAnswer, noteUnanswered } from "./model-watch";
 import { EXTRACTION_MODEL, SYNTHESIS_MODEL } from "./models";
 import { stripControlChars } from "../util/text";
 import { recordAiCall, recordUsage } from "../util/trace";
@@ -60,10 +60,15 @@ export interface CallOptions {
   /**
    * For a call a briefing cannot do without. When flex gives no answer (one silent request, or 429
    * until the backoff is spent), the call is sent once more on the standard tier, which costs more
-   * but is not queued, with these settings in place of the caller's. The one exception to "flex
-   * only" in CLAUDE.md; the fallback is logged and metered as `requestedTier: "default"`.
+   * but is not queued, with these settings in place of the caller's. An exception to "flex only" in
+   * CLAUDE.md; the fallback is logged and metered as `requestedTier: "default"`.
    */
   standardFallback?: { reasoningEffort: ReasoningEffort; maxOutputTokens: number };
+  /**
+   * For the many calls that read the day's items (`pipeline/phase2-extract.ts`), the other exception: sent on the standard
+   * tier, otherwise unchanged, only while the model watch counts flex as silent. One stuck request is not enough.
+   */
+  standardWhenSilent?: boolean;
   /** Synthesis only: throw when the reply ends `incomplete` instead of returning cut-off text. */
   completeOnly?: boolean;
   /** Give up on flex after one request of this length, for a caller that asks again itself. */
@@ -90,7 +95,7 @@ export function usageTally() {
 async function callModel(
   operation: ModelAttempt["operation"],
   params: Omit<ResponseCreateParamsNonStreaming, "store" | "service_tier"> & { model: string },
-  { onUsage, attemptMeter, standardFallback, timeoutMs }: CallOptions,
+  { onUsage, attemptMeter, standardFallback, standardWhenSilent, timeoutMs }: CallOptions,
 ) {
   assertModelBudget();
   type Body = Omit<ResponseCreateParamsNonStreaming, "service_tier"> & { model: string; service_tier: "flex" | "default" };
@@ -140,13 +145,15 @@ async function callModel(
   } catch (err) {
     // Only "flex is not answering": a timeout, or 429 ("no flex capacity") through the whole backoff.
     const flexUnavailable = err instanceof ModelTimeout || (err as { status?: number }).status === 429;
-    if (!standardFallback || !flexUnavailable) throw err;
+    if (!flexUnavailable || !(standardFallback || (standardWhenSilent && flexIsSilent()))) throw err;
     console.warn(`[OpenAI] Flex gave no answer (${(err as Error).message}), sending ${operation} on the standard tier`);
     const standardBody: Body = {
       ...flexBody,
       service_tier: "default",
-      reasoning: { ...flexBody.reasoning, effort: standardFallback.reasoningEffort },
-      max_output_tokens: standardFallback.maxOutputTokens,
+      ...(standardFallback && {
+        reasoning: { ...flexBody.reasoning, effort: standardFallback.reasoningEffort },
+        max_output_tokens: standardFallback.maxOutputTokens,
+      }),
     };
     // The SDK's own limit raises the same timeout error the flex path handles; the shorter of it
     // and the client-wide deadline wins.

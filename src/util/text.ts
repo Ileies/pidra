@@ -16,6 +16,24 @@ export function squash(text: string | null | undefined, max = Infinity): string 
 }
 
 /**
+ * Text from outside (a mail subject, an extracted claim) as one line inside a report written by code: no
+ * emphasis, link, code span, tag or HTML comment, which the report parser, the refs resolver or the page
+ * would read as structure. Anything but a string is "".
+ */
+export function inlineText(value: unknown, max = Infinity): string {
+  if (typeof value !== "string") return "";
+  const text = squash(value
+    .replace(/<!--|-->/g, "")
+    .replace(/<+(?=[a-z/!?])/gi, "")
+    .replace(/[*`\\]/g, "")
+    .replace(/\[/g, "(").replace(/\]/g, ")")
+    // A bare address would become a link too.
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/(?:www\.)?|\bwww\./gi, ""), max);
+  // The cut can halve an emoji, and jsonb rejects the half that is left.
+  return stripControlChars(text).trim();
+}
+
+/**
  * Removes unpaired UTF-16 surrogates and stray control bytes.
  *
  * Both ends of the pipeline need this. Inbound: real mail and newsletter HTML contains these

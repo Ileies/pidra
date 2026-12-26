@@ -10,7 +10,7 @@ import { runPhase1 } from "./phase1-ingest";
 import { runPhase2 } from "./phase2-extract";
 import { runPhase3 } from "./phase3-context";
 import { EMPTY_GATE, runQuestionGate } from "./phase4-questiongate";
-import { newsItemsOf, runNewsSection, runSection1, runSection1Fallback, runSection2, shareSection1Inputs } from "./phase5-synthesis";
+import { newsItemsOf, runNewsSection, runSection1, runSection1Fallback, runSection2, runSection2Fallback, shareSection1Inputs } from "./phase5-synthesis";
 import { runPhase6 } from "./phase6-memory";
 import { BLOCKING_RUN_HOURS } from "./stale-runs";
 import { beginTenantRun, finishTenantRun, sweepTenantStaleRuns } from "./tenant-run-store";
@@ -126,6 +126,7 @@ async function executePipeline(user: TenantId, date: string, run: { id: string }
     // Section 1, the News section, the quick actions and the question gate run in parallel.
     // Section 2 starts once these are done; the gate only reconciles questions and never waits for answers.
     const section1Errors: StepAttemptError[] = [];
+    const section2Errors: StepAttemptError[] = [];
     const editorErrors: StepAttemptError[] = [];
     const actionErrors: StepAttemptError[] = [];
     const questionErrors: StepAttemptError[] = [];
@@ -152,7 +153,14 @@ async function executePipeline(user: TenantId, date: string, run: { id: string }
       assistant ? runQuestionGate(user, ctx, date, questionErrors) : EMPTY_GATE,
       assistant ? tolerantQuickActions(user, ctx, date, actionErrors) : NO_ACTIONS,
     ]);
-    const s2 = await withRetry("phase5-section2", () => runSection2(user, ctx, date, gate.answers));
+    // The same last retreat as Section 1: a plain list of the day's mails, appointments and due to-dos.
+    const s2 = await tolerant(
+      "phase5-section2",
+      () => runSection2(user, ctx, date, gate.answers),
+      () => runSection2Fallback(user, ctx, date),
+      section2Errors,
+      "[Phase 5] Section 2 failed, writing it as a plain list without the model:",
+    );
 
     const synthesis = {
       section1: s1.text,
@@ -191,6 +199,7 @@ async function executePipeline(user: TenantId, date: string, run: { id: string }
         ...ingest.failures.map((f) => ({ step: "phase1", attempt: 1, error: `${f.source}: ${f.error}`, ts })),
         ...news.failures.map((f) => ({ step: "news", attempt: 1, error: `${f.source}: ${f.error}`, ts })),
         ...section1Errors,
+        ...section2Errors,
         ...editorErrors,
         ...actionErrors,
         ...questionErrors,

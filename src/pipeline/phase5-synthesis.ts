@@ -10,7 +10,7 @@ import type { ExtractionWithSource } from "./gate-items";
 import type { QuestionAnswer } from "./phase4-questiongate";
 import { editorPayload, finishNewsSection, type NewsItem } from "../news/format";
 import type { NewsExtraction } from "../news/validate";
-import { extractions } from "../db";
+import { extractions, rawItems } from "../db";
 import type { TenantId } from "../db/tenant-id";
 import { withPipelineUser } from "../db/tenant";
 import { and, eq, inArray } from "drizzle-orm";
@@ -20,8 +20,10 @@ import { SECTION1_CAPACITY } from "./section1-handoff";
 import { recentlyTold } from "./told";
 import { judgeSection1Repeats } from "./section1-repeats";
 import { renderSection1Fallback } from "./section1-fallback";
+import { renderSection2Fallback } from "./section2-fallback";
 import type { ReportedStory } from "../news/validate";
 import { squash } from "../util/text";
+import { splitMail } from "../util/mail-text";
 import { BRIEFING_SECTION_OPTS, buildSection1Payload, buildSection2Payload } from "./section-payloads";
 
 export interface SynthesisResult {
@@ -146,6 +148,32 @@ export async function runSection1Fallback(
 export async function runSection2(user: TenantId, ctx: ContextPayload, runDate: string, questionAnswers: QuestionAnswer[] = []) {
   const result = await synthesizeSection(user, "Section 2","section2", buildSection2Payload(ctx, runDate, questionAnswers), BRIEFING_SECTION_OPTS);
   return { ...result, text: withMailOverview(result.text, ctx.mailOverview) };
+}
+
+/** The subjects of the mails Section 2 is about, by raw item id: the extraction does not keep them. */
+async function subjectsOf(user: TenantId, items: ExtractionWithSource[]): Promise<Map<string, string>> {
+  const ids = items.flatMap((i) => (i.sourceType === "personal_email" && i.extraction.rawItemId ? [i.extraction.rawItemId] : []));
+  if (ids.length === 0) return new Map();
+  const rows = await withPipelineUser(user, (tx) => tx.select({ id: rawItems.id, raw: rawItems.rawContent }).from(rawItems)
+    .where(and(eq(rawItems.userId, user), inArray(rawItems.id, ids))));
+  return new Map(rows.map((row) => [row.id, splitMail(row.raw).subject ?? ""]));
+}
+
+/**
+ * Section 2 without the model, for when `runSection2` has used up its retries (flex and the standard
+ * tier both gave nothing): mails, appointments and due to-dos as a plain list. Makes no model call, and
+ * works without the subjects if they cannot be read.
+ */
+export async function runSection2Fallback(user: TenantId, ctx: ContextPayload, runDate: string) {
+  const subjects = await subjectsOf(user, ctx.personalItems).catch((err) => {
+    console.error("[Phase 5] Could not read the mail subjects, the fallback Section 2 names the senders only:", err);
+    return new Map<string, string>();
+  });
+  const text = renderSection2Fallback({
+    personalItems: ctx.personalItems, subjects, contacts: ctx.knownContacts,
+    calendarItems: ctx.calendarItems, todoItems: ctx.todoItems, mailOverview: ctx.mailOverview,
+  }, runDate);
+  return { text, tokensIn: 0, tokensOut: 0 };
 }
 
 /**

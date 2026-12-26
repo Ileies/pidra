@@ -1,7 +1,7 @@
 // Section 1 written by code, the last resort when the model cannot be reached on flex or standard: the
 // day's extracted items as bullets under `## Intelligence Briefing`, in the shape `report-json.ts` parses.
 // Pure, so it is testable; `phase5-synthesis.ts` runs it and marks the shown items as handed off.
-import { squash } from "../util/text";
+import { inlineText } from "../util/text";
 import type { ExtractionWithSource } from "./gate-items";
 import type { Section1Verdict } from "./section1-repeats";
 
@@ -12,11 +12,6 @@ export const FALLBACK_ALSO_NOTED_ENTRIES = 10;
 export const FALLBACK_NOTE = "_The model did not answer in time, so this section lists today's items as they were extracted, without a written summary._";
 
 interface Claim { headline?: unknown; key_claim?: unknown; substance?: unknown; topic_tags?: unknown }
-
-/** A model-free line: no markup that the parser or the refs resolver would read as structure. */
-function plain(value: unknown, max: number): string {
-  return typeof value === "string" ? squash(value.replace(/<!--/g, "").replace(/\*/g, ""), max) : "";
-}
 
 function domainOf(claim: Claim): string {
   const tag = Array.isArray(claim.topic_tags) ? claim.topic_tags.find((t) => typeof t === "string" && t.trim()) : undefined;
@@ -36,7 +31,7 @@ export function renderSection1Fallback(items: ExtractionWithSource[], verdict: S
     const { id, rawItemId, extractedJson } = item.extraction;
     const claim = (extractedJson ?? {}) as Claim;
     if (claim.substance === "teaser" || verdict?.repeats.has(id)) continue;
-    if (!plain(claim.headline, 200) && !plain(claim.key_claim, 400)) continue;
+    if (!inlineText(claim.headline, 200) && !inlineText(claim.key_claim, 400)) continue;
     const key = verdict?.groups.get(id) ?? `article:${rawItemId}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -48,9 +43,9 @@ export function renderSection1Fallback(items: ExtractionWithSource[], verdict: S
   for (const entry of main) domains.set(domainOf(entry.claim), [...(domains.get(domainOf(entry.claim)) ?? []), entry]);
 
   const bullet = ({ item, claim }: (typeof main)[number], prefix = "") => {
-    const headline = plain(claim.headline, 200);
+    const headline = inlineText(claim.headline, 200);
     const update = verdict?.updates.has(item.extraction.id) ? "UPDATE: " : "";
-    const parts = [headline ? `**${update}${headline}**` : "", plain(claim.key_claim, 400), `<!--refs:${item.extraction.id}-->`];
+    const parts = [headline ? `**${update}${headline}**` : "", inlineText(claim.key_claim, 400), `<!--refs:${item.extraction.id}-->`];
     return `- ${prefix}${parts.filter(Boolean).join(" ")}`;
   };
 

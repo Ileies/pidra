@@ -10,7 +10,7 @@ import { runPhase1 } from "./phase1-ingest";
 import { runPhase2 } from "./phase2-extract";
 import { runPhase3 } from "./phase3-context";
 import { EMPTY_GATE, runQuestionGate } from "./phase4-questiongate";
-import { newsItemsOf, runNewsSection, runSection1, runSection2, shareSection1Inputs } from "./phase5-synthesis";
+import { newsItemsOf, runNewsSection, runSection1, runSection1Fallback, runSection2, shareSection1Inputs } from "./phase5-synthesis";
 import { runPhase6 } from "./phase6-memory";
 import { BLOCKING_RUN_HOURS } from "./stale-runs";
 import { beginTenantRun, finishTenantRun, sweepTenantStaleRuns } from "./tenant-run-store";
@@ -125,12 +125,21 @@ async function executePipeline(user: TenantId, date: string, run: { id: string }
 
     // Section 1, the News section, the quick actions and the question gate run in parallel.
     // Section 2 starts once these are done; the gate only reconciles questions and never waits for answers.
+    const section1Errors: StepAttemptError[] = [];
     const editorErrors: StepAttemptError[] = [];
     const actionErrors: StepAttemptError[] = [];
     const questionErrors: StepAttemptError[] = [];
     const section1Inputs = shareSection1Inputs(user, ctx, date);
     const [s1, newsSection, gate, actions] = await Promise.all([
-      withRetry("phase5-section1", () => runSection1(user, ctx, date, section1Inputs)),
+      // Last retreat when flex and the standard tier both gave nothing: the items as extracted, so
+      // the day's data is never lost. The attempts still reach `step_errors` and show on /runs.
+      tolerant(
+        "phase5-section1",
+        () => runSection1(user, ctx, date, section1Inputs),
+        () => runSection1Fallback(user, ctx, date, section1Inputs),
+        section1Errors,
+        "[Phase 5] Section 1 failed, writing it from the extracted items without the model:",
+      ),
       // The editor is the one step here with a fallback that loses nothing but polish: the
       // stories are checked and stored already, so they are written out as they stand.
       tolerant(
@@ -181,6 +190,7 @@ async function executePipeline(user: TenantId, date: string, run: { id: string }
       stepErrors: [
         ...ingest.failures.map((f) => ({ step: "phase1", attempt: 1, error: `${f.source}: ${f.error}`, ts })),
         ...news.failures.map((f) => ({ step: "news", attempt: 1, error: `${f.source}: ${f.error}`, ts })),
+        ...section1Errors,
         ...editorErrors,
         ...actionErrors,
         ...questionErrors,

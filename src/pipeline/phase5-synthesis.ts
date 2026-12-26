@@ -19,6 +19,7 @@ import { withMailOverview } from "./mail-reading";
 import { SECTION1_CAPACITY } from "./section1-handoff";
 import { recentlyTold } from "./told";
 import { judgeSection1Repeats } from "./section1-repeats";
+import { renderSection1Fallback } from "./section1-fallback";
 import type { ReportedStory } from "../news/validate";
 import { squash } from "../util/text";
 import { BRIEFING_SECTION_OPTS, buildSection1Payload, buildSection2Payload } from "./section-payloads";
@@ -111,15 +112,35 @@ export async function runSection1(
   const sent = verdict ? selected.filter((i) => !verdict.repeats.has(i.extraction.id)) : selected;
   const payload = buildSection1Payload(ctx, runDate, sent, told, verdict);
   const result = await synthesizeSection(user, "Section 1","section1", payload, BRIEFING_SECTION_OPTS);
-  const mark = async (items: ExtractionWithSource[], handoff: string) => {
-    if (items.length === 0) return;
-    await withPipelineUser(user, (tx) => tx.update(extractions)
-      .set({ synthesisHandoff: handoff })
-      .where(and(eq(extractions.userId, user), inArray(extractions.id, items.map((item) => item.extraction.id)))));
-  };
-  await mark(sent, "sent");
-  await mark(selected.filter((i) => !sent.includes(i)), "already_told");
+  await markHandoff(user, sent, "sent");
+  await markHandoff(user, selected.filter((i) => !sent.includes(i)), "already_told");
   return { ...result, tokensIn: result.tokensIn + judgeUsage.tokensIn, tokensOut: result.tokensOut + judgeUsage.tokensOut };
+}
+
+async function markHandoff(user: TenantId, items: ExtractionWithSource[], handoff: string) {
+  if (items.length === 0) return;
+  await withPipelineUser(user, (tx) => tx.update(extractions)
+    .set({ synthesisHandoff: handoff })
+    .where(and(eq(extractions.userId, user), inArray(extractions.id, items.map((item) => item.extraction.id)))));
+}
+
+/**
+ * Section 1 without the model, for when `runSection1` has used up its retries (flex and the standard
+ * tier both gave nothing): the items as extracted, so the day's data still reaches the reader. Takes
+ * the same shared loader as `runSection1`; if even that fails, the gate's own selection is used and
+ * no repeat verdict applies. Marks only the items it shows as `sent`. Makes no model call.
+ */
+export async function runSection1Fallback(
+  user: TenantId,
+  ctx: ContextPayload,
+  runDate: string,
+  loadInputs = shareSection1Inputs(user, ctx, runDate),
+) {
+  const inputs = await loadInputs().catch(() => null);
+  const selected = inputs?.selected ?? ctx.newsletterItems.slice(0, SECTION1_CAPACITY);
+  const { text, shown } = renderSection1Fallback(selected, inputs?.verdict ?? null);
+  await markHandoff(user, shown, "sent").catch((err) => console.error("[Phase 5] Could not mark the fallback Section 1 items as sent:", err));
+  return { text, tokensIn: inputs?.judgeUsage.tokensIn ?? 0, tokensOut: inputs?.judgeUsage.tokensOut ?? 0 };
 }
 
 export async function runSection2(user: TenantId, ctx: ContextPayload, runDate: string, questionAnswers: QuestionAnswer[] = []) {

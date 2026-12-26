@@ -61,13 +61,16 @@ export async function forEachAccount(
 }
 
 /**
- * `forEachAccount`, then once more for the accounts that failed, after everyone else has had their turn. Resolves
- * to the accounts that failed both times. `work` must reuse what its first try stored; `lastTry` tells it that nobody tries again.
+ * `forEachAccount`, then once more for the accounts that failed, after everyone else has had their turn and
+ * `beforeSecondTry` is done. Resolves to the accounts that failed both times. `work` must reuse what its first try stored;
+ * `lastTry` tells it that nobody tries again.
  */
 export async function forEachAccountTwice(
   job: string, accounts: readonly TenantId[], work: (user: TenantId, lastTry: boolean) => Promise<unknown>,
+  beforeSecondTry: () => Promise<void> = async () => {},
 ): Promise<TenantId[]> {
   const first = await forEachAccount(job, accounts, (user) => work(user, false));
   if (first.failed.length === 0) return [];
+  await beforeSecondTry();
   return (await forEachAccount(`${job} (second try)`, first.failed, (user) => work(user, true))).failed;
 }

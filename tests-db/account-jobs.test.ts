@@ -81,14 +81,16 @@ describe("forEachAccount", () => {
   });
 
   test("a failed briefing is tried once more after everyone else, and only the second failure counts", async () => {
-    const tries: [string, boolean][] = [];
+    const tries: ([string, boolean] | "between")[] = [];
+    const between = async () => { tries.push("between"); };
     const failed = await loop.forEachAccountTwice("test", [a, b, c], async (user, lastTry) => {
       tries.push([user, lastTry]);
       if (user === a || (user === b && !lastTry)) throw new Error("timeout");
-    });
-    expect(tries).toEqual([[a, false], [b, false], [c, false], [a, true], [b, true]]);
+    }, between);
+    expect(tries).toEqual([[a, false], [b, false], [c, false], "between", [a, true], [b, true]]);
     expect(failed).toEqual([a]);
-    expect(await loop.forEachAccountTwice("test", [c], async () => {})).toEqual([]);
+    expect(await loop.forEachAccountTwice("test", [c], async () => {}, between)).toEqual([]);
+    expect(tries).toHaveLength(6);
   });
 });
 

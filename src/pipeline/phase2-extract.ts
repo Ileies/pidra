@@ -5,10 +5,10 @@ import { baseline } from "../ai/prompt-catalog";
 import { extractJson } from "../ai/openai";
 import type { TenantId } from "../db/tenant-id";
 import { setDetail } from "../util/trace";
-import { runExtractionCore } from "./phase2-core";
+import { runExtractionCore, type ExtractionCounts } from "./phase2-core";
 import { loadTenantExtractionInputs, tenantExtractionPersistence } from "./tenant-extraction-store";
 
-export async function runPhase2(user: TenantId, runDate: string): Promise<void> {
+export async function runPhase2(user: TenantId, runDate: string): Promise<ExtractionCounts> {
   console.log(`[Phase 2] Starting extraction for ${runDate}`);
 
   // The code baselines are the default; an active `prompt_versions` row of this account replaces one.
@@ -31,4 +31,5 @@ export async function runPhase2(user: TenantId, runDate: string): Promise<void> 
   setDetail(counts);
   if (counts.skimmed > 0) console.log(`[Phase 2] ${counts.skimmed} of ${counts.items} items were judged without reading them in full (mail-reading.ts)`);
   console.log(`[Phase 2] Extraction complete (${counts.failed}/${counts.items} failed)`);
+  return counts;
 }

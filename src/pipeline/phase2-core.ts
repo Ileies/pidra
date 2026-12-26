@@ -63,7 +63,7 @@ const CONCURRENCY = 4;
 // delivery (`web_news`) arrives with its extraction rows already written by `src/news/store.ts`.
 // Keep this in sync with the branches in `extractItem`: anything missing here is silently never
 // extracted, anything extra pads the failure ratio below with guaranteed successes.
-const EXTRACTABLE_SOURCE_TYPES = new Set(["newsletter", "personal_email", "sms"]);
+export const EXTRACTABLE_SOURCE_TYPES: ReadonlySet<string> = new Set(["newsletter", "personal_email", "sms"]);
 
 interface NewsletterExtraction {
   source: string;
@@ -239,6 +239,10 @@ async function extractItem(
   return persistence.save(item, values, succeeded, newsletterSource);
 }
 
+/**
+ * Reads every item that has no result yet; what fails stays open for the next call. Throws when more than half failed,
+ * so that the caller tries again before a briefing is written from next to nothing (`run.ts`).
+ */
 export async function runExtractionCore(
   runDate: string,
   inputs: ExtractionInputs,
@@ -263,7 +267,7 @@ export async function runExtractionCore(
   // An earlier attempt or run of the day may have done part of the work.
   const done = await inParallel(activeItems, CONCURRENCY, (item) => persistence.hasSuccessful(item));
   const pending = activeItems.filter((_item, index) => !done[index]);
-  const { read, skimmed } = inputs.readEverything ? { read: pending, skimmed: [] }
+  const { read, skimmed, unjudged } = inputs.readEverything ? { read: pending, skimmed: [], unjudged: [] }
     : await planReading(runDate, pending, inputs, classificationContext, model, CONCURRENCY, log?.onSkimFailure);
   // Stored first: a run that dies while reading does not have to judge them again.
   const stored = await inParallel(skimmed, CONCURRENCY, ({ item, values }) => persistence.save(item, [values], true));
@@ -271,14 +275,12 @@ export async function runExtractionCore(
 
   await persistence.recordLoads([...classificationContext.usedNoteIds]);
 
-  const failed = [...stored, ...results].filter((ok) => !ok).length;
+  const failedReads = results.filter((ok) => !ok).length + unjudged.length;
+  const failed = stored.filter((ok) => !ok).length + failedReads;
   // Skimmed mails are left out: hundreds of them would hide that every mail worth reading failed.
   const attempted = activeItems.length - skimmed.length;
-  const failedReads = results.filter((ok) => !ok).length;
   if (attempted > 0 && failedReads / attempted > 0.5) {
-    throw new Error(
-      `[Phase 2] ${failedReads}/${attempted} items failed extraction (>50%) - aborting run instead of synthesizing from a near-empty context`
-    );
+    throw new Error(`[Phase 2] ${failedReads}/${attempted} items failed extraction (>50%)`);
   }
 
   return { items: activeItems.length, skimmed: skimmed.length, failed, concurrency: CONCURRENCY };

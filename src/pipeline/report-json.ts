@@ -143,7 +143,8 @@ function entries(lines: string[]): ReportEntry[] {
     .filter((entry) => entry.md !== "" && !RULE_ONLY.test(entry.md));
 }
 
-function urgencyFor(heading: string): Urgency {
+/** The group a `###` heading of Section 2 stands for. */
+export function urgencyFor(heading: string): Urgency {
   for (const [pattern, urgency] of URGENCIES) {
     if (pattern.test(heading.trim())) return urgency;
   }

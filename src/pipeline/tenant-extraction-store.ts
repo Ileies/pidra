@@ -21,6 +21,14 @@ function requireRunDate(day: string): string {
   return day;
 }
 
+/** Lower-case addresses whose personal mail to this account passed the gate on a day before `day`. */
+export async function loadImportantSenders(user: TenantId, day: string): Promise<Set<string>> {
+  const passed = await withPipelineUser(user, (tx) => tx.selectDistinct({ sender: rawItems.sourceName }).from(rawItems)
+    .innerJoin(extractions, and(eq(extractions.userId, rawItems.userId), eq(extractions.rawItemId, rawItems.id)))
+    .where(and(eq(rawItems.userId, user), eq(rawItems.sourceType, "personal_email"), lt(rawItems.runDate, day), eq(extractions.gatePassed, true))));
+  return new Set(passed.flatMap(({ sender }) => (sender ? [sender.toLowerCase()] : [])));
+}
+
 /** No password, remote host or connector state is selected. The current raw account reference is the IMAP login. */
 export async function loadTenantExtractionInputs(
   account: TenantId, runDate: string, neutralPrompts: NeutralExtractionPrompts,
@@ -31,7 +39,7 @@ export async function loadTenantExtractionInputs(
     throw new Error("Both extraction defaults must be explicitly supplied");
   }
 
-  const [items, disabled, accounts, extraction, personalClassification, knownContacts, noteRows, newsletterConfig, feeds, passed] = await Promise.all([
+  const [items, disabled, accounts, extraction, personalClassification, knownContacts, noteRows, newsletterConfig, feeds, importantSenders] = await Promise.all([
     withPipelineUser(user, (tx) => tx.select().from(rawItems)
       .where(and(eq(rawItems.userId, user), eq(rawItems.runDate, day)))),
     withPipelineUser(user, (tx) => tx.select({ sourceName: sourceQuality.sourceName }).from(sourceQuality)
@@ -47,9 +55,7 @@ export async function loadTenantExtractionInputs(
     selectStepNotes(user, "classify", day),
     loadNewsletterConfig(user),
     loadRssFeeds(user),
-    withPipelineUser(user, (tx) => tx.selectDistinct({ sender: rawItems.sourceName }).from(rawItems)
-      .innerJoin(extractions, and(eq(extractions.userId, rawItems.userId), eq(extractions.rawItemId, rawItems.id)))
-      .where(and(eq(rawItems.userId, user), eq(rawItems.sourceType, "personal_email"), lt(rawItems.runDate, day), eq(extractions.gatePassed, true)))),
+    loadImportantSenders(user, day),
   ]);
 
   return {
@@ -61,7 +67,7 @@ export async function loadTenantExtractionInputs(
     prompts: { extraction: extraction.text, personalClassification: personalClassification.text },
     knownContacts,
     noteRows,
-    importantSenders: new Set(passed.flatMap(({ sender }) => (sender ? [sender.toLowerCase()] : []))),
+    importantSenders,
   };
 }
 

@@ -25,6 +25,7 @@ import type { ReportedStory } from "../news/validate";
 import { squash } from "../util/text";
 import { splitMail } from "../util/mail-text";
 import { BRIEFING_SECTION_OPTS, buildSection1Payload, buildSection2Payload } from "./section-payloads";
+import { withUnreadMails, withUnreadNewsletters } from "./unread";
 
 export interface SynthesisResult {
   section1: string;
@@ -116,7 +117,10 @@ export async function runSection1(
   const result = await synthesizeSection(user, "Section 1","section1", payload, BRIEFING_SECTION_OPTS);
   await markHandoff(user, sent, "sent");
   await markHandoff(user, selected.filter((i) => !sent.includes(i)), "already_told");
-  return { ...result, tokensIn: result.tokensIn + judgeUsage.tokensIn, tokensOut: result.tokensOut + judgeUsage.tokensOut };
+  return {
+    text: withUnreadNewsletters(result.text, ctx.unread, runDate),
+    tokensIn: result.tokensIn + judgeUsage.tokensIn, tokensOut: result.tokensOut + judgeUsage.tokensOut,
+  };
 }
 
 async function markHandoff(user: TenantId, items: ExtractionWithSource[], handoff: string) {
@@ -142,12 +146,15 @@ export async function runSection1Fallback(
   const selected = inputs?.selected ?? ctx.newsletterItems.slice(0, SECTION1_CAPACITY);
   const { text, shown } = renderSection1Fallback(selected, inputs?.verdict ?? null);
   await markHandoff(user, shown, "sent").catch((err) => console.error("[Phase 5] Could not mark the fallback Section 1 items as sent:", err));
-  return { text, tokensIn: inputs?.judgeUsage.tokensIn ?? 0, tokensOut: inputs?.judgeUsage.tokensOut ?? 0 };
+  return {
+    text: withUnreadNewsletters(text, ctx.unread, runDate),
+    tokensIn: inputs?.judgeUsage.tokensIn ?? 0, tokensOut: inputs?.judgeUsage.tokensOut ?? 0,
+  };
 }
 
 export async function runSection2(user: TenantId, ctx: ContextPayload, runDate: string, questionAnswers: QuestionAnswer[] = []) {
   const result = await synthesizeSection(user, "Section 2","section2", buildSection2Payload(ctx, runDate, questionAnswers), BRIEFING_SECTION_OPTS);
-  return { ...result, text: withMailOverview(result.text, ctx.mailOverview) };
+  return { ...result, text: withMailOverview(withUnreadMails(result.text, ctx.unread, runDate), ctx.mailOverview) };
 }
 
 /** The subjects of the mails Section 2 is about, by raw item id: the extraction does not keep them. */
@@ -171,7 +178,7 @@ export async function runSection2Fallback(user: TenantId, ctx: ContextPayload, r
   });
   const text = renderSection2Fallback({
     personalItems: ctx.personalItems, subjects, contacts: ctx.knownContacts,
-    calendarItems: ctx.calendarItems, todoItems: ctx.todoItems, mailOverview: ctx.mailOverview,
+    calendarItems: ctx.calendarItems, todoItems: ctx.todoItems, mailOverview: ctx.mailOverview, unread: ctx.unread,
   }, runDate);
   return { text, tokensIn: 0, tokensOut: 0 };
 }

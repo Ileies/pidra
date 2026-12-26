@@ -20,6 +20,8 @@ import { gateExtractions, persistGate, type ExtractionWithSource } from "./gate-
 import { mailOverview, type MailOverview } from "./mail-reading";
 import { selectSection2Notes } from "./section2-notes";
 import { prioritiseTodos } from "./todos";
+import type { UnreadItem } from "./unread";
+import { loadUnread } from "./unread-store";
 
 export interface ContextPayload {
   volumeSignal: "light" | "normal" | "heavy";
@@ -31,6 +33,8 @@ export interface ContextPayload {
   personalItems: ExtractionWithSource[];
   /** Set on a day with more mails than are read in full: what the report has to say about the others. */
   mailOverview: MailOverview | null;
+  /** What Phase 2 could not read. The sections name it by code (`unread.ts`); the model is not told. */
+  unread: UnreadItem[];
   /** News desk stories that passed the gate, for the News section. */
   newsItems: ExtractionWithSource[];
   /** How the news desks did on this run: the window, the home, which desks failed. */
@@ -119,6 +123,8 @@ export async function runPhase3(
   );
   const newsItems = items.filter((i) => i.gate.passed && i.sourceType === NEWS_SOURCE_TYPE);
   const notesPersonal = await selectSection2Notes(user, runDate, personalItems, calendarItems, todoItems);
+  const unread = await loadUnread(user, runDate, allContacts);
+  if (unread.length > 0) console.warn(`[Phase 3] ${unread.length} item(s) were not read, the report names them without a summary`);
 
   // Every newsletter item that passed the gate cleared the threshold, so the two are the same
   // figure now.
@@ -158,6 +164,7 @@ export async function runPhase3(
     personalItems,
     mailOverview: mailOverview(
       todaysExtractions.map(({ extraction, accountId }) => ({ rawItemId: extraction.rawItemId, accountId, json: extraction.extractedJson })), runDate),
+    unread,
     newsItems,
     newsDesk,
     notesIntel,

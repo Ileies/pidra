@@ -2,6 +2,7 @@
 // that nothing doubtful is lost that way, and that the number of full reads is bounded. Driven through the extraction core
 // with a scripted model; the model's own judgement is not what is tested here.
 import { expect, test } from "bun:test";
+import { ModelTimeout } from "../src/ai/model-timeout";
 import { decideGate } from "../src/pipeline/gate";
 import { FULL_READS, mailOverview, SKIM_FROM, withMailOverview } from "../src/pipeline/mail-reading";
 import { runExtractionCore, type ExtractionInputs, type ExtractionItem, type ExtractionValues } from "../src/pipeline/phase2-core";
@@ -146,14 +147,30 @@ test("a thousand important mails: the most important are read, the rest are coun
   expect(withMailOverview("text", null)).toBe("text");
 });
 
-test("when reading fails, hundreds of skimmed mails do not hide it", async () => {
-  const items = strangers(400);
-  const core = runExtractionCore(DAY, { items, disabledSources: new Set(), mailboxes: new Map(), newsletterConfig: { addresses: {}, domains: {} }, rssSourceNames: new Set(),
+/** 400 mails whose reading fails; `skim` answers or fails the first look at them. Collects the ids of the rows stored as judged. */
+function failingRead(judged: string[], skim: (call: number) => void) {
+  let calls = 0;
+  return runExtractionCore(DAY, { items: strangers(400), disabledSources: new Set(), mailboxes: new Map(), newsletterConfig: { addresses: {}, domains: {} }, rssSourceNames: new Set(),
     prompts: { extraction: "Extract", personalClassification: "Classify" }, knownContacts: [], noteRows: [], importantSenders: new Set() },
-  { hasSuccessful: async () => false, save: async (_item, _values, succeeded) => succeeded, recordLoads: async () => {} },
+  { hasSuccessful: async () => false, save: async (item, _values, succeeded) => { if (succeeded) judged.push(item.id); return succeeded; }, recordLoads: async () => {} },
   async <T>(system: string, body: string) => {
     if (!system.includes("You sort a reader's new mail")) throw new Error("down");
+    skim(++calls);
     return { mails: (JSON.parse(body) as Skimmed).flatMap(({ mails }) => mails.map(({ n }) => ({ n, verdict: "routine", importance: 1, kind: "other" }))) } as T;
   });
-  await expect(core).rejects.toThrow("150/150 items failed extraction");
+}
+
+test("when reading fails, hundreds of skimmed mails do not hide it", async () => {
+  const judged: string[] = [];
+  await expect(failingRead(judged, () => {})).rejects.toThrow("150/150 items failed extraction");
+  expect(judged).toHaveLength(250);
+});
+
+test("mails nobody looked at because the model was silent are left open for a later try, not stored as unimportant", async () => {
+  const judged: string[] = [];
+  await expect(failingRead(judged, () => { throw new ModelTimeout(null); })).rejects.toThrow("400/400 items failed extraction");
+  expect(judged).toEqual([]);
+  // Silent from the fifth of eight calls on: 200 were judged, and the 150 full reads go to those that were not.
+  await expect(failingRead(judged, (call) => { if (call > 4) throw new ModelTimeout(null); })).rejects.toThrow("200/200 items failed extraction");
+  expect(judged).toHaveLength(200);
 });

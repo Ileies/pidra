@@ -20,7 +20,7 @@ const event = (title: string, start: string, end = start, location: string | nul
 const todo = (title: string, due: string | null) => ({ id: title, title, notes: null, due, list_name: "Tasks", status: "needsAction" });
 
 const render = (over: Partial<Section2FallbackInputs>) => renderSection2Fallback(
-  { personalItems: [], subjects: new Map(), contacts: [], calendarItems: [], todoItems: [], mailOverview: null, ...over }, DAY);
+  { personalItems: [], subjects: new Map(), contacts: [], calendarItems: [], todoItems: [], mailOverview: null, unread: [], ...over }, DAY);
 const parsed = (section: string) => {
   const report = parseReport(`${section}\n\n---\n\n## Intelligence Briefing`, DAY)!;
   return Object.fromEntries(report.personal.map((g) => [g.urgency, g.entries])) as Partial<Record<Urgency, { md: string; refIds: string[] }[]>>;

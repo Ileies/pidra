@@ -37,7 +37,7 @@ export async function writeSourceDailyScores(user: TenantId, runDate: string, re
   const bySource = new Map<string, { relevances: number[]; neutrals: number[]; included: number }>();
   for (const row of rows) {
     // An unread delivery says nothing about its source.
-    if (!row.sourceName || row.gateReason === "over_mail_limit") continue;
+    if (!row.sourceName || row.gateReason === "over_mail_limit" || row.gateReason === "extraction_failed") continue;
     const entry = bySource.get(row.sourceName) ?? { relevances: [], neutrals: [], included: 0 };
     if (row.relevanceScore != null) {
       entry.relevances.push(row.relevanceScore);

@@ -7,6 +7,7 @@ import { addDays, isLocalDate } from "../util/time";
 import { inlineText } from "../util/text";
 import type { ExtractionWithSource } from "./gate-selection";
 import { withMailOverview, type MailOverview } from "./mail-reading";
+import { senderLabel, withUnreadMails, type UnreadItem } from "./unread";
 
 /** Mail and SMS bullets, most urgent first, before the rest are only counted. */
 export const FALLBACK_MAIL_ENTRIES = 50;
@@ -23,6 +24,7 @@ export interface Section2FallbackInputs {
   calendarItems: CalendarEvent[];
   todoItems: TodoItem[];
   mailOverview: MailOverview | null;
+  unread: UnreadItem[];
 }
 
 const HEADINGS = ["Critical", "High priority", "Normal", "Mentions"] as const;
@@ -59,16 +61,15 @@ interface MailLine { heading: Heading; due: string; text: string; ids: string[] 
 
 /** One line per mail, and one for several that say the same: same sender, subject and action. */
 function mailLines({ personalItems, subjects, contacts }: Section2FallbackInputs, runDate: string): MailLine[] {
-  const names = new Map(contacts.map((c) => [c.identifier.toLowerCase(), inlineText(c.name, 80)]));
+  const names = new Map(contacts.map((c) => [c.identifier.toLowerCase(), c.name]));
   const lines = new Map<string, MailLine>();
   for (const { extraction, sourceName, sourceType } of personalItems) {
     const json = (extraction.extractedJson ?? {}) as Record<string, unknown>;
-    const address = inlineText(sourceName, 120) || "an unknown sender";
-    const name = names.get((sourceName ?? "").toLowerCase());
+    const from = senderLabel(sourceName, names.get((sourceName ?? "").toLowerCase()));
     const title = inlineText(subjects.get(extraction.rawItemId ?? ""), 160) || (sourceType === "sms" ? "SMS" : "Mail");
     const action = inlineText(json.action_required, 300);
     const text = [
-      `**${title}** from ${name ? `${name} (${address})` : address}${action ? `: ${/[.!?]$/.test(action) ? action : `${action}.`}` : "."}`,
+      `**${title}** from ${from}${action ? `: ${/[.!?]$/.test(action) ? action : `${action}.`}` : "."}`,
       dueText(json.deadline, runDate),
       json.mailbox === "spam" ? "It came to a throwaway address." : "",
     ].filter(Boolean).join(" ");
@@ -137,7 +138,8 @@ export function renderSection2Fallback(inputs: Section2FallbackInputs, runDate: 
 
   const groups = [...bullets].filter(([, list]) => list.length > 0);
   // Inside the first group: directly under the `##` the parser would file the note under Normal, below what is urgent.
-  const body = groups.length === 0 ? [SECTION2_FALLBACK_NOTE, "Nothing to list today."]
-    : groups.map(([heading, list], index) => `### ${heading}\n\n${index === 0 ? `${SECTION2_FALLBACK_NOTE}\n\n` : ""}${list.join("\n")}`);
-  return withMailOverview(["## Personal Action Center", ...body].join("\n\n"), inputs.mailOverview);
+  const body = groups.length > 0
+    ? groups.map(([heading, list], index) => `### ${heading}\n\n${index === 0 ? `${SECTION2_FALLBACK_NOTE}\n\n` : ""}${list.join("\n")}`)
+    : [SECTION2_FALLBACK_NOTE, ...(inputs.unread.some((item) => item.sourceType !== "newsletter") ? [] : ["Nothing to list today."])];
+  return withMailOverview(withUnreadMails(["## Personal Action Center", ...body].join("\n\n"), inputs.unread, runDate), inputs.mailOverview);
 }

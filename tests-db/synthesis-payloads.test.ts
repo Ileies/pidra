@@ -63,7 +63,7 @@ const newsItem = (id: string, s: Any) => ({ extraction: { id, extractedJson: s }
 const baseCtx = (over: Any = {}) => ({
   volumeSignal: "normal", highRelevanceCount: 2, activeTopics: [], revivableTopics: [], newsletterItems: [], personalItems: [],
   newsItems: [], newsDesk: { home: null }, notesIntel: [], notesPersonal: [], knownContacts: [],
-  calendarItems: [], todoItems: [], webSearchResults: [],
+  calendarItems: [], todoItems: [], webSearchResults: [], unread: [],
   longTermContext: { corrections: [], intelSections: "", personalSections: "", interestSections: "", generatedAt: null, problem: null },
   ...over,
 }) as never;

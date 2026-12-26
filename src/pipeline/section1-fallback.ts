@@ -10,6 +10,8 @@ export const FALLBACK_MAIN_ENTRIES = 20;
 export const FALLBACK_ALSO_NOTED_ENTRIES = 10;
 
 export const FALLBACK_NOTE = "_The model did not answer in time, so this section lists today's items as they were extracted, without a written summary._";
+/** On a day without a single item to list. */
+export const FALLBACK_EMPTY_NOTE = "_The model did not answer in time, and there are no items to list._";
 
 interface Claim { headline?: unknown; key_claim?: unknown; substance?: unknown; topic_tags?: unknown }
 
@@ -64,5 +66,5 @@ export function renderSection1Fallback(items: ExtractionWithSource[], verdict: S
   }
   if (noted.length > 0) sections.push(`### Also noted\n\n${noted.join("\n")}`);
 
-  return { text: ["## Intelligence Briefing", FALLBACK_NOTE, ...sections].join("\n\n"), shown };
+  return { text: ["## Intelligence Briefing", shown.length > 0 ? FALLBACK_NOTE : FALLBACK_EMPTY_NOTE, ...sections].join("\n\n"), shown };
 }

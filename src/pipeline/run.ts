@@ -27,6 +27,7 @@ import type { ContextPayload } from "./phase3-context";
 import { shareLongTermContext, type LongTermContext } from "./long-term-context";
 import { loadPackage } from "../usage/entitlements";
 import { watchRunCost } from "../usage/report-cost";
+import { flexIsSilent, ModelSilent } from "../ai/model-watch";
 
 const NO_ACTIONS: Awaited<ReturnType<typeof proposeQuickActions>> = { proposals: [], tokensIn: 0, tokensOut: 0, aiCalls: 0 };
 
@@ -72,7 +73,10 @@ function topStory(news: string): string | null {
 }
 
 export interface RunOptions {
-  /** The caller starts a second run if this one fails, so its failure is not announced as "no briefing today". */
+  /**
+   * The caller starts a second run if this one fails: its failure is not announced as "no briefing today", and it does fail
+   * when too much stays unread. Without it the briefing is written from what could be read.
+   */
   willRetry?: boolean;
 }
 
@@ -116,7 +120,15 @@ async function executePipeline(user: TenantId, date: string, run: { id: string }
     const loadContext = shareLongTermContext(user);
     const newsDesk = span("news", () => tolerantNewsDesk(user, date, loadContext));
     const ingest = await withRetry("phase1", () => runPhase1(user, date));
-    await withRetry("phase2", () => runPhase2(user, date));
+    const readingErrors: StepAttemptError[] = [];
+    const read = async () => {
+      const { failed } = await runPhase2(user, date);
+      // The second try reads what is left, and by then the model may answer again (`briefings.ts`).
+      if (failed > 0 && willRetry && flexIsSilent()) throw new ModelSilent(`The model stopped answering with ${failed} items left to read`);
+    };
+    if (willRetry) await withRetry("phase2", read);
+    // Nobody tries again after this one: whatever is still unread is named in the report without a summary (`unread.ts`).
+    else await tolerant("phase2", read, () => {}, readingErrors, "[Phase 2] Reading failed, the report only names what was not read:");
     const news = await newsDesk;
     const ctx = await withRetry("phase3", () => runPhase3(user, date, news, loadContext));
 
@@ -176,7 +188,7 @@ async function executePipeline(user: TenantId, date: string, run: { id: string }
         user,
         date,
         synthesis,
-        ctx.newsletterItems.length + ctx.personalItems.length + ctx.newsItems.length,
+        ctx.newsletterItems.length + ctx.personalItems.length + ctx.newsItems.length + ctx.unread.length,
         ctx.newsletterItems.length + ctx.newsItems.length,
         gate.fired,
         ctx.webSearchResults.length + news.searchCalls,
@@ -198,6 +210,7 @@ async function executePipeline(user: TenantId, date: string, run: { id: string }
       stepErrors: [
         ...ingest.failures.map((f) => ({ step: "phase1", attempt: 1, error: `${f.source}: ${f.error}`, ts })),
         ...news.failures.map((f) => ({ step: "news", attempt: 1, error: `${f.source}: ${f.error}`, ts })),
+        ...readingErrors,
         ...section1Errors,
         ...section2Errors,
         ...editorErrors,

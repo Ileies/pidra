@@ -6,11 +6,13 @@
  *   2. more than `FULL_READS` mails still to read: the rest are judged by sender, title and first lines, and only the most
  *      important `FULL_READS` are read. Nothing but plain spam is dropped here, the others are counted in the report.
  *
- * In both, a mail the model does not clearly wave through is read in full, and so is every mail of a failed call.
+ * In both, a mail the model does not clearly wave through is read in full, and so is every mail of a failed call. While the
+ * model does not answer at all, what is over the limit stays open for a later try (`unjudged`).
  * A sender whose mail mattered before skips step 1, because a title cannot show that this one does not; step 2 still
  * bounds them, or one such sender could flood the run. Newsletters the reader named, RSS and SMS are always read.
  * Pure: the caller stores what comes back (phase2-core.ts).
  */
+import { ModelTimeout } from "../ai/model-timeout";
 import { buildPersonalEmailPrompt } from "../ai/prompts/extraction";
 import { MAIL_KINDS, MAIL_SKIM_PROMPT } from "../ai/prompts/mail-skim";
 import { DEFAULT_MAILBOX_KIND } from "../config/mailbox-kinds";
@@ -75,6 +77,8 @@ export interface ReadingPlan {
   read: ExtractionItem[];
   /** Judged already; `values` is the row to store. */
   skimmed: { item: ExtractionItem; values: ExtractionValues }[];
+  /** Over the limit though nobody looked at them, because the model did not answer. They get no row, so that a later try can still judge them. */
+  unjudged: ExtractionItem[];
 }
 
 type SkimInputs = Pick<ExtractionInputs, "mailboxes" | "newsletterConfig" | "importantSenders">;
@@ -180,7 +184,7 @@ export async function planReading(
   runDate: string, pending: ExtractionItem[], inputs: SkimInputs, context: RunClassificationContext, model: ExtractionModel,
   concurrency: number, onFailure?: (error: unknown) => void,
 ): Promise<ReadingPlan> {
-  if (pending.filter(isMail).length <= SKIM_FROM) return { read: pending, skimmed: [] };
+  if (pending.filter(isMail).length <= SKIM_FROM) return { read: pending, skimmed: [], unjudged: [] };
 
   const skimmed: ReadingPlan["skimmed"] = [];
   const setAside = (item: ExtractionItem, verdict: Omit<Verdict, "n">, judgedBy: JudgedBy, overLimit = false) => skimmed.push({
@@ -201,9 +205,13 @@ export async function planReading(
     setAside(item, verdict, "title");
     return false;
   });
-  if (left.length <= FULL_READS) return { read: [...always, ...left], skimmed };
+  if (left.length <= FULL_READS) return { read: [...always, ...left], skimmed, unjudged: [] };
 
-  const byStart = await skim(left, "first_lines", inputs, context, model, concurrency, onFailure);
+  let silent = false;
+  const byStart = await skim(left, "first_lines", inputs, context, model, concurrency, (error) => {
+    silent ||= error instanceof ModelTimeout;
+    onFailure?.(error);
+  });
   const known = knownSenders(inputs, context);
   const ranked = left.flatMap((item) => {
     const verdict = byStart.get(item.id) ?? UNJUDGED;
@@ -214,8 +222,9 @@ export async function planReading(
     // Being worth reading outranks the number, and a sender the reader knows breaks a tie.
     return [{ item, verdict, rank: (verdict.verdict === "read" ? 10 : 0) + verdict.importance + (known.has(senderAddress(fromOf(item))) ? 0.5 : 0) }];
   }).sort((a, b) => b.rank - a.rank || Date.parse(b.item.receivedAt ?? "") - Date.parse(a.item.receivedAt ?? "") || 0);
-  for (const { item, verdict } of ranked.slice(FULL_READS)) setAside(item, verdict, "first_lines", true);
-  return { read: [...always, ...ranked.slice(0, FULL_READS).map(({ item }) => item)], skimmed };
+  const { judged = [], unjudged = [] } = Object.groupBy(ranked.slice(FULL_READS), ({ item }) => silent && !byStart.has(item.id) ? "unjudged" : "judged");
+  for (const { item, verdict } of judged) setAside(item, verdict, "first_lines", true);
+  return { read: [...always, ...ranked.slice(0, FULL_READS).map(({ item }) => item)], skimmed, unjudged: unjudged.map(({ item }) => item) };
 }
 
 /** What the report says about a day with too many mails, in the shape Section 2's prompt describes. */

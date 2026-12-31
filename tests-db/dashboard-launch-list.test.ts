@@ -67,6 +67,13 @@ describe("/home", () => {
     expect(await listed()).toHaveLength(21);
   });
 
+  test("a client that keeps trying after its limit does not shut the form for everyone else", async () => {
+    let refused = 0;
+    for (let i = 0; i < 2_100; i++) if (typeof (await join({ email: "same@example.com" }, "192.0.2.3")) !== "string") refused++;
+    expect(refused).toBe(2_080);
+    expect(await join({ email: "reader@example.com" })).toBe("/home?list=joined#notify");
+  });
+
   test("a database that refuses is reported as not saved, never as success", async () => {
     await sql`alter table launch_signups rename to launch_signups_away`;
     try {

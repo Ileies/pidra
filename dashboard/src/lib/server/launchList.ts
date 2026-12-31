@@ -7,18 +7,22 @@ import { sql } from "./postgres.js";
 const WINDOW_MS = 60 * 60_000;
 /** Generous on purpose: an office or a campus shares one address. */
 const PER_IP = 20;
-/** Bounds what a botnet can write per hour. Checked first, so it also bounds the map below. */
+/** Bounds what a botnet can write per hour, and with it how many addresses the map below can hold. */
 const OVERALL = 2_000;
 const hits = new Map<string, { count: number; until: number }>();
 
-/** Fixed windows, in memory like the login's counters: a restart only forgives. */
-function allow(key: string, limit: number): boolean {
+/** Tries in the running window. Fixed windows, in memory like the login's counters: a restart only forgives. */
+function tries(key: string): number {
+  const hit = hits.get(key);
+  return hit && hit.until > Date.now() ? hit.count : 0;
+}
+
+function count(key: string): void {
   const now = Date.now();
   if (hits.size >= 1_000) for (const [k, hit] of hits) if (hit.until <= now) hits.delete(k);
   const hit = hits.get(key);
-  if (hit && hit.until > now) return ++hit.count <= limit;
-  hits.set(key, { count: 1, until: now + WINDOW_MS });
-  return true;
+  if (hit && hit.until > now) hit.count++;
+  else hits.set(key, { count: 1, until: now + WINDOW_MS });
 }
 
 export type ListOutcome = "ok" | "invalid" | "limited";
@@ -27,7 +31,10 @@ export type ListOutcome = "ok" | "invalid" | "limited";
 async function change(input: string, ip: string, write: (email: string) => Promise<unknown>): Promise<ListOutcome> {
   const email = parseMailAddress(input)?.address.toLowerCase();
   if (!email || email.length > 254) return "invalid";
-  if (!allow("all", OVERALL) || !allow(ip, PER_IP)) return "limited";
+  // A refused try counts nowhere, or one client could use up the overall limit and shut the form for everyone.
+  if (tries(ip) >= PER_IP || tries("all") >= OVERALL) return "limited";
+  count(ip);
+  count("all");
   await write(email);
   return "ok";
 }

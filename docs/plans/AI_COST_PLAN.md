@@ -6,9 +6,9 @@ Every token figure below comes from caps and prompt sizes, not from the DB. Trea
 
 ## 0. Measure first
 
-- Flex on `gpt-6-luna` is listed at $0.05 in / $0.25 out per MTok (Standard is double). `.env.example` and the packages' spend cap use these rates (the `.env` files still need them, `docs/todo/user.md`). Confirm them against the real OpenAI usage view for one week.
-- At those rates daily text spend is cents. TTS (about $0.13 per fully played day) and Brave can rival it, so quality-risking text trims save little.
-- Usage is thinly recorded: `pipeline_run_steps` and `daily_reports` only, as input/output sums. Add `input_tokens_details.cached_tokens`, `output_tokens_details.reasoning_tokens` and a per-call row (call site, effort, status). Chat, deepen, weekly jobs and `processAnswer` are not recorded at all, and `context_builder_runs` records zero tokens, so what a harvest costs is unknown.
+- Flex on `gpt-6-luna` is listed at $0.05 in / $0.25 out per MTok (Standard is double). `.env.example` and the packages' spend cap use these rates (the `.env` files still need them, `docs/todo/user.md`). The prices (cached input $0.005, Standard exactly double) match OpenAI's pricing page on 2026-12-31. Still open: compare them with the real OpenAI usage view for one week.
+- Measured 2026-12-31 over 30 days: a briefing with news costs about 4 cents of model tokens (dearest day 5.3) and 28 Brave searches, 14 cents at list price; one without news under 1 cent. Search, not text, is the larger part, and TTS (about $0.13 per fully played day) can rival both, so quality-risking text trims save little.
+- Tokens are recorded as input/output sums: `pipeline_run_steps` for runs, `context_builder_runs` for harvests, `model_usage` for chat, answers, deepen and the meta-run (the last two need migration 0025 and the deploy, so what a harvest or a chat costs is still unmeasured). Missing: `input_tokens_details.cached_tokens`, `output_tokens_details.reasoning_tokens`, a per-call row (call site, effort, status), the tier of a step (a standard fallback costs double and counts at the flex price) and searches outside a briefing.
 - `daily_reports.tokens_in/out` leaves out Phase 2. Use `pipeline_run_steps` for the true total, and never sum parent and child displayed totals.
 - Cheap first step: read `raw_content.tokensIn/tokensOut` per desk.
 

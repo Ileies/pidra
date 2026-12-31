@@ -12,7 +12,7 @@ The schema is split by concern and re-exported from `src/db/schema/index.ts`, so
 - `auth.ts`: `auth_credentials`, `auth_pin`, `auth_sessions`
 - `config.ts`: `prompt_versions`, `disabled_skills`, `enabled_skills`, `skill_executions`, `user_settings`, `email_accounts`, `newsletter_sender_rules`, `rss_feeds`
 
-Also `tenancy.ts` (`users`), `jobs.ts` and `usage.ts` (account-private briefing jobs, run provider attempts and usage metering) and `audio.ts`, added with the multi-user groundwork (see "Tenancy" below).
+Also `tenancy.ts` (`users`), `jobs.ts` and `usage.ts` (account-private briefing jobs, run provider attempts, usage metering and `model_usage`) and `audio.ts`, added with the multi-user groundwork (see "Tenancy" below).
 
 Each table has one writer module; don't add a second writer (`email_accounts` has the one deliberate, narrow exception under "Email accounts"). Tables described below as append-only (`question_events`, `note_revisions`, `context_corrections`) are never updated or deleted by regular code.
 
@@ -57,7 +57,8 @@ Production has the tenant layout since 2026-12-03: `migrations/0001` to `0004` a
 - `user_settings` also holds the news home (`home_country`, `home_city`, `home_region`, `also_countries`, all null while unset; migration 0020).
 - `user_settings.package` (`mail`, `news` or `pro`, default `news`, CHECK; only `setPackage` writes it) is what the account may use, and `agent_messages_day` / `agent_messages` count today's assistant messages (only `src/usage/account-budget.ts` writes them). Migration 0023 (`docs/operations.md`, "Account packages").
 - `launch_signups`: the public homepage's launch list (`email` primary key, lower-cased by CHECK, and `created_at`). A platform table like `brave_daily_usage`: visitors have no account, so no `user_id` and no row security. Only `dashboard/src/lib/server/launchList.ts` reads and writes it, and the operator empties it from `/admin` after the launch email. Migration 0024, not yet applied to production (`docs/operations.md`).
-- `context_builder_runs`: one row per harvest, with the `document`, the `progress` snapshot (only while running; migration 0021) and the run's `error_log`.
+- `context_builder_runs`: one row per harvest, with the `document`, the `progress` snapshot (only while running; migration 0021), the run's `error_log` and its model tokens (`sonnet_tokens_in/out`, historical names; 0 on every build made before they were recorded).
+- `model_usage`: model tokens spent outside a briefing run, one row per account, UTC day and `kind` (`assistant | deepen | meta_run`) with calls and tokens, no price or content. Only `src/usage/model-usage.ts` writes it. With `pipeline_run_steps` and `context_builder_runs` it covers every text call of an account except the one small flex probe per morning. Migration 0025, not yet applied to production (`docs/operations.md`).
 - `report_actions`: the quick actions a report offers, with state `proposed | running | done | failed | queued | dismissed`, or `discarded` with the reason code that threw a proposal out.
 - `report_audio`: the spoken report, one MP3 (`audio`, bytea) per chapter, primary key (`report_date`, `chapter_key`, `variant`). `chapter_key` hashes the chapter's spoken text; `variant` is `model:voice`, so changing either speaks again instead of serving stale audio. Also `duration_ms` (exact, from the MP3 frames) and `chars`. Written only by `src/audio/store.ts`, never touches `daily_reports`. About 9.6 MB per fully cached report; rows older than 30 days are dropped when a chapter is generated, the day just spoken excepted.
 

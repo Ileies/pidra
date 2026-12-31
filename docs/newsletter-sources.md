@@ -65,3 +65,17 @@ A newsletter recognised at ingest whose source also has an RSS feed is dropped f
 | 30 | B | Console.dev | Dev Tools | Weekly | Curated developer tools and open-source projects |
 | 31 | B | Bytes.dev | JavaScript | Weekly | JS ecosystem, close to the SvelteKit stack |
 | 32 | C | NeuroNews International | Neuroscience/BCI | Weekly | Clinical neuroscience and BCI trials |
+
+## Publisher terms
+
+Read 2026-12-31 for the question whether a paid product may summarize these sources (`docs/plans/MULTI_USER_PLAN.md` section 9.5). Not a legal opinion. Numbers are those of the table above.
+
+| Finding | Sources |
+|---|---|
+| Own terms forbid commercial use; all of these also ban automated collection | 7 Money Stuff, 8 Sinocism, 14 China Brief, 16 MIT Technology Review, 19 Term Sheet, 22 Quanta Magazine, 27 War on the Rocks. 14, 16 and 27 also have an AI clause; those of 14 and 27 (both updated autumn 2026) bar feeding their content to a system that summarizes it |
+| Substack-hosted, no own terms found. Substack's terms (2026-10-06) forbid copying, modifying, selling or commercializing content without the owner's prior consent, and scraping; they say nothing about RSS or a reader's use of AI. So the author's consent is needed | 1, 2, 3, 4, 6, 9, 11, 12, 13, 18, 20, 24 (host presumed), 29 |
+| Permits with conditions: use by humans and AI to evaluate tools, also commercially, with citation; anything else by permission | 30 Console.dev |
+| No clause found. Silence is not permission: copyright still applies | 5 The Diff, 10 Farnam Street, 15 TLDR AI, 17 Benedict Evans, 21 Hacker Newsletter, 25 What's on Weibo, 26 Interconnected, 28 Palladium |
+| Not readable or not clear | 31 Bytes.dev (the owner's general terms at fireship.dev/terms say nothing about content use), 23 FoundMyFitness and 32 NeuroNews International (both refuse automated reading) |
+
+No source except Console.dev clearly allows a paid product to summarize it. In the EU the text and data mining exception (Article 4 of the DSM Directive) and its opt-outs may matter, and a case about it (C-250/25) is pending at the Court of Justice: a question for the lawyer.

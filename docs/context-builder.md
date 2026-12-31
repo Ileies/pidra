@@ -23,7 +23,7 @@ The files hold the summaries and the document, not raw bodies or the full corpus
 | From index | `--from-index` | Rebuilds synthesis, output and seeds from stored extractions with a full synthesis; Tasks and GitHub are refetched. |
 | Seed only | `--seed-only` | Reapplies the two DB seeds (contacts, rule notes) from stored extractions; no fetch, no model calls. |
 
-State lives in the database: `context_builder_runs` (status, the document, item counts, `progress`, `error_log`) and `context_builder_indexed_items` (the persistent skip set and stored extraction JSON). `progress` is a snapshot written every 2 s for the dashboard and cleared on completion; the builder never reads it (resume works from the run row and the stored extractions). `error_log` is per run: a resumed run keeps its records, any other starts empty, and a dry run or `--seed-only` only prints errors. An update whose delta exceeds 30% of the index prints a full-rebuild recommendation and proceeds. `hasCompletedRun(user)` (`run-tracking.ts`) is what separates a first build from the monthly delta.
+State lives in the database: `context_builder_runs` (status, the document, item counts, `progress`, `error_log`) and `context_builder_indexed_items` (the persistent skip set and stored extraction JSON). `progress` is a snapshot written every 2 s for the dashboard and cleared on completion; the builder never reads it (resume works from the run row and the stored extractions). The run row's `sonnet_tokens_in/out` (historical names) hold what the build's model calls used: a build that dies keeps its count and a resumed one goes on from it. `error_log` is per run: a resumed run keeps its records, any other starts empty, and a dry run or `--seed-only` only prints errors. An update whose delta exceeds 30% of the index prints a full-rebuild recommendation and proceeds. `hasCompletedRun(user)` (`run-tracking.ts`) is what separates a first build from the monthly delta.
 
 ## Accounts
 
@@ -31,7 +31,7 @@ The Context Builder runs per account: `runContextBuilder(user, ...)` takes the a
 
 - **Files.** The only file a run leaves is `.dashboard-run.log`, for runs started from the dashboard; it can contain mailbox addresses. The owner's sits in `DATA_DIR/context-builder/`, another account's in `DATA_DIR/context-builder/accounts/<id>/` (`contextBuilderDirFor`, `src/config/data-dir.ts`). The Keep token file stays shared: it is the owner's. A process runs one build at a time.
 - **Sources.** Keep, Google Tasks and GitHub use credentials from the environment, so they are fetched for the owner only. Another account harvests its stored mailboxes only.
-- **Starting from the dashboard.** The dashboard tracks one child per account. A non-owner start is refused with 429 while its newest run (of any outcome) is younger than `CONTEXT_BUILDER_MIN_INTERVAL_HOURS` (default 24, 0 disables), because a harvest reads a whole mailbox and costs model spend that no allowance covers (`context_builder_runs` records zero tokens for harvests, so that cost is unknown). The owner is exempt.
+- **Starting from the dashboard.** The dashboard tracks one child per account. A non-owner start is refused with 429 while its newest run (of any outcome) is younger than `CONTEXT_BUILDER_MIN_INTERVAL_HOURS` (default 24, 0 disables), because a harvest reads a whole mailbox and costs model spend that no allowance covers. The owner is exempt.
 
 A failed source does not abort the run; synthesis uses what arrived. Check the run's `error_log` and source counts before treating a completed run as full coverage.
 

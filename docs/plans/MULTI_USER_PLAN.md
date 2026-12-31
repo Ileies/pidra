@@ -4,9 +4,9 @@ Status: proposed 2026-10-07; checked against the code and production on 2026-12-
 
 | Phase | State | Open |
 |---|---|---|
-| 0 Decisions | partly | Scale, hosting, pricing, legal entity, publisher terms, Brave plan, Google verification (section 12) |
+| 0 Decisions | partly | Done: cost per briefing measured (section 3), Brave's and the publishers' terms read (sections 3 and 9.5), `/privacy` brought up to date, RLS spike, closed beta first with 100 people (2026-12-02), flex fallback (2026-12-26). Open: scale for launch and 12 months, hosting, pricing and margin, legal entity, Brave's answer and plan, the publisher decision, OpenAI account limits and a week against its usage view, Google verification, Stripe, email and error tracking accounts (section 12) |
 | 1 Foundations | done, in production | Nothing blocking. `migrations/0001` to `0019` applied, RLS forced, owner bridge removed, `scripts/check-tenant-scope.ts` with an empty exception list. The app still shares its Postgres cluster with other services |
-| 2 Shared content, per-user pipeline | partly | Done: every scheduled job runs per account, one failing account does not stop the rest, account packages with daily model and assistant-message limits (migration 0023), per-account Brave keys and call counts, a per-account news home, reader-neutral briefing and news desk prompts, Context Builder run state in the database (migrations 0020 to 0023 are applied to production). Open: the shared content layer (`item_verdicts`, `sources`, `user_sources`; every account extracts its own newsletters), the per-user gate and a neutral topic taxonomy, per-user weekly review and meta-run prompts, per-user local dates, a real queue and scheduler (accounts run one after another in one unit; the `jobs` table has no production worker), a global OpenAI budget alarm |
+| 2 Shared content, per-user pipeline | partly | Done: every scheduled job runs per account, one failing account does not stop the rest, account packages with daily model and assistant-message limits (migration 0023), per-account Brave keys and call counts, a per-account news home, reader-neutral briefing and news desk prompts, Context Builder run state in the database (migrations 0020 to 0023 are applied to production), token counts for context builds and for model work outside briefings (migration 0025, not yet applied or deployed). Open: the shared content layer (`item_verdicts`, `sources`, `user_sources`; every account extracts its own newsletters), the per-user gate and a neutral topic taxonomy, per-user weekly review and meta-run prompts, per-user local dates, a real queue and scheduler (accounts run one after another in one unit; the `jobs` table has no production worker), a global OpenAI budget alarm |
 | 3 Accounts and auth | done for invite-only | Open signup, transactional email, auth events and admin audit, auth state outside process memory, account suspension, bridge key separation |
 | 4 Onboarding and connectors | partly | Done: `/welcome` checklist, Gmail and Outlook sign-in, operator export and deletion, per-account harvest. Open: Google Calendar and Tasks per account, envelope encryption, the mail scrubber, interests and delivery time in onboarding |
 | 5 Billing | not started | Packages and their limits exist (`src/usage/packages.ts`, set by an operator). Open: names, prices, payment and everything else |
@@ -60,6 +60,21 @@ Consequence: this is a re-architecture of the data model, the auth model, the jo
 
 ## 3. Cost and capacity model (must be measured before pricing)
 
+Measured 2026-12-31 over 30 complete UTC days (`scripts/phase0/usage.ts`, `cost.ts`), at flex prices and Brave's list price:
+
+- A full briefing with news: about 4 US cents of model tokens (dearest day 5.3) and 28 Brave searches, 14 cents at $5 per 1,000. Search is about three quarters of the cost.
+- A briefing without news (no Brave key): under 1 cent.
+- Not representative: no account but the owner's has a news briefing to measure yet (the invited ones had no Brave key). Context builds, chat and the meta-run are unmeasured until migration 0025 is applied and deployed.
+- What the reader starts is capped per day by package (`src/usage/packages.ts`), which over 30 days allows up to $1.50 (Mail), $3 (News) and $30 (Pro) per account: prices have to cover that.
+
+Brave Search API terms (https://api-dashboard.search.brave.com/terms-of-service, last updated 2026-09-01, and https://brave.com/search/api/, read 2026-12-31):
+
+- No storing, caching or databasing of results beyond transient storage required to operate the application, no redistribution, resale, sublicensing or derivative works. Using results in one's own application for its end users is the licensed purpose. Storage rights only with a custom plan through sales.
+- PIDRA conflicts with this today: the news desks store the complete results for good (`docs/todo/now.md`).
+- A key may not be shared with third parties beyond affiliates, contractors and agents who need to know the API. Whether an invited person may enter their own key into PIDRA, the live model, is not answered.
+- $5 per 1,000 requests, $5 of free credit a month (about 1,000 searches, a little more than one full news account uses), 50 requests a second, no monthly quota.
+- Nothing has been asked of Brave yet (`docs/todo/user.md`).
+
 Shape of one run for one user today (from the code, no budget config exists):
 
 - Newsletter item: 2 calls (claims extraction plus entity extraction). Personal mail or SMS item: 1 call with the whole contact directory and up to 30 notes in the prompt.
@@ -78,10 +93,10 @@ Sharing savings (A3): the world desk, serendipity desk, country-level talk desk 
 
 Actions:
 
-- [ ] Compute the owner's real cost per run for the last 30 days from `pipeline_runs`, `pipeline_run_steps` (token counts exist) and `report_audio` cost columns. This number sets the price floor. Split it into shared and per-user parts.
-- [ ] Decide Brave plan and confirm its terms allow serving results to paying customers, its requests-per-second limit, and its monthly quota. Size per-user searches (about 10 for `beat`, `field` and slots) plus shared desks.
-- [ ] Confirm OpenAI account tier limits and whether to fall back from flex to the standard tier when flex is unavailable (cost trade-off per plan).
-- [ ] Build a per-user usage ledger (`usage_events`: user_id, provider, model, tokens, calls, cost, run_id, kind) written by `src/ai/openai.ts` and `src/search/brave.ts`. All caps and billing read from it.
+- [ ] Split the measured cost into shared and per-user parts.
+- [ ] Ask Brave sales about storage rights and both key models (own key per account; one plan of the operator), then decide the plan. Size per-user searches (about 10 for `beat`, `field` and slots) plus shared desks.
+- [ ] Confirm OpenAI account tier limits (the fallback from flex to the standard tier is decided, 2026-12-26).
+- [ ] Complete the usage record for billing. Tokens are recorded per account (`pipeline_run_steps`, `context_builder_runs`, `model_usage`), but there is no single ledger with provider, model and cost, and cached tokens, a step's tier and searches outside a briefing are not recorded. No cap reads it today.
 - [ ] Define plan caps: monthly model spend, chat messages, TTS minutes, email accounts, harvest depth, number of personal desks. A cap hit degrades loudly in the report (the existing "say it out loud" rule), never silently.
 
 ## 4. Schema change set
@@ -158,12 +173,11 @@ Each phase ends with a gate. Do not start the next phase before the gate passes.
 ### Phase 0: Decisions, measurement, long-lead items (no code)
 
 - [ ] Answer the decisions in section 12.
-- [ ] Measure cost per run (section 3). Pick a price hypothesis and a target margin.
-- [ ] Legal groundwork in section 9: engage counsel, name the controller entity, start the subprocessor list. Review publisher terms for the shared newsletter layer (section 9.5).
+- [ ] Pick a price hypothesis and a target margin (measured cost in section 3).
+- [ ] Legal groundwork in section 9: engage counsel, name the controller entity, start the subprocessor list. Decide on the shared newsletter layer with the publisher terms (section 9.5).
 - [ ] Start Google OAuth verification early. Calendar and Tasks scopes are sensitive, the review takes weeks, and until verified the app is limited to 100 test users with a warning screen. That is enough for a closed beta and not for launch. Prepare the Limited Use disclosure (section 9.3).
 - [ ] Create the Stripe account (test mode first), the transactional email provider (with SPF and DKIM for the sending domain), and error tracking with PII scrubbing.
 - [ ] Decide hosting for a paid service (section 8.3).
-- [ ] Spike: RLS with the Bun SQL driver and with the dashboard's `postgres` pool. Verify per-transaction `set_config('app.user_id', ..., true)` works under pooling, and decide how long-running pipeline runs hold the setting (reserved connection per run versus per-statement transactions).
 
 Gate: written decisions, a cost-per-run number, a Brave and OpenAI capacity answer, a working RLS spike.
 
@@ -195,7 +209,7 @@ Gate: the owner's pipeline run on a restored production dump produces the same r
 - [ ] Job queue and scheduler (A8): `jobs` table, a scheduler tick, workers with a concurrency limit, per-provider rate limiters shared across workers through the DB (replace the in-process Brave queue), per-user error isolation, retry and backoff, visible job state. `src/job.ts` becomes a worker entry. The systemd units shrink to bridge, dashboard, scheduler and worker.
 - [ ] Weekly and monthly jobs per user: `feedback`, `prune`, `review`, `source-scoring`, `meta-run`, `context-builder`. `prune` and `source-scoring` are global SQL today and must become per-user.
 - [ ] `meta-run` and prompts: today it aggregates across the whole instance and writes one `global` note. Make it per user, writing only to that user's notes, and keep prompt changes an admin decision based on non-personal aggregate statistics. Never let one customer's feedback or content shape the global prompts.
-- [ ] Usage ledger and a global OpenAI budget alarm (section 3); per-user spend caps cover only what the reader starts (model and speech), tallied in memory apart from speech; briefings are never capped and only raise a per-run cost alarm. Brave is counted per account on the account's own key (owner's decision, 2026-12-25, until a larger plan is bought); drop the unused `brave_daily_usage` in a later migration.
+- [ ] Completed usage record and a global OpenAI budget alarm (section 3); per-user spend caps cover only what the reader starts (model and speech), tallied in memory apart from speech; briefings are never capped and only raise a per-run cost alarm. Brave is counted per account on the account's own key (owner's decision, 2026-12-25, until a larger plan is bought); drop the unused `brave_daily_usage` in a later migration.
 - [ ] Audio: per-user keys, a cost ledger entry per TTS call, per-plan limits, storage outside Postgres with retention.
 - [ ] Make the weekly review and meta-run prompts per user. (The briefing and desk prompts are reader-neutral; desk stories stay English on purpose, `docs/prompt-tuning-context.md`.)
 - [ ] Context Builder as a queued per-user job: configurable lookback (default well below 3 years), per-user cost cap. Progress and errors already live on the run row. The dashboard's start and stop (a single module-level child process in `lib/server/contextBuilder.ts`) becomes enqueue and cancel.
@@ -392,17 +406,23 @@ This section is an engineering checklist, not legal advice. Have a lawyer review
 
 Calendar and Tasks scopes are sensitive and require OAuth app verification. Google's API Services User Data Policy has Limited Use requirements. Sending Google user data to a third-party model provider must be disclosed and must fit those limits, and use of the data for general AI training is not allowed. The existing privacy page already claims Limited Use compliance, so verify that claim against what the pipeline really does (Calendar and Tasks text goes to OpenAI for extraction, synthesis and quick actions). Scope to the minimum, publish the disclosure, and get the verification before leaving the 100-test-user limit.
 
+`/privacy` (effective 2026-12-31, not deployed, not legally reviewed) now describes the Gmail and Outlook mailbox sign-in, Gmail's full-access permission, speech, OpenAI's abuse logs and the per-account Brave key. Open for the owner and the lawyer: Limited Use among other things says no person reads the Google data without the user's consent (exceptions: security, law), while the page says the operator can technically read everything and makes no such promise in its own words.
+
 ### 9.4 Sensitive data and processors
 
 - [ ] OpenAI: `store: false` and `service_tier: "flex"` do not mean zero retention (abuse monitoring retention applies unless a zero-data-retention agreement exists). The policy must not claim otherwise, and the question of zero-data-retention terms should be settled before taking customer mail.
-- [ ] The speech endpoint is the documented exception (`speak()` cannot pass `store: false` or `service_tier`), so spoken report text reaches OpenAI without them. Disclose it, and make audio opt-in.
+- [ ] The speech endpoint is the documented exception (`speak()` cannot pass `store: false` or `service_tier`), so spoken report text reaches OpenAI without them. `/privacy` discloses it; making audio opt-in is open.
 - [ ] The owner decided diary and other intimate content is in scope for his own data. That decision does not transfer. Special-category data (health, beliefs, and similar) needs explicit, separable consent, a per-user switch, and likely exclusion by default. The mail scrubber (Phase 4) is part of this.
 - [ ] Brave receives search queries derived from the home location, interests and intel notes only, never the personal sections (`docs/architecture-rules.md`). Keep that guarantee and state it.
 - [ ] Push payloads can show up to 120 characters of model-generated summary on a lock screen. Make the content level a user setting, defaulting to generic.
 
 ### 9.5 Publisher content
 
-The shared layer receives paid and free newsletters through platform subscriptions and summarizes them for paying customers. Check each publisher's terms for commercial summarization and redistribution before launch, drop or negotiate sources that forbid it, and prefer sources that are public RSS or explicitly permit it. Check Brave's API terms for serving search results to customers as well. This could change the product (for example, link and short-claim output only), so it belongs in Phase 0.
+The shared layer receives paid and free newsletters through platform subscriptions and summarizes them for paying customers. The terms of all 32 were read on 2026-12-31 (not a legal opinion; per source in `docs/newsletter-sources.md`, "Publisher terms"): 7 forbid commercial use, 13 are Substack-hosted and need the author's consent, 8 have no clause, 3 are unreadable or unclear and only Console.dev permits it, with conditions. Silence is not permission.
+
+- [ ] Before launch, drop or negotiate sources and prefer ones that explicitly permit it. This could change the product (for example, link and short-claim output only). Ask the lawyer about the EU text and data mining exception (Article 4 of the DSM Directive), its opt-outs and the pending case C-250/25.
+
+Brave's API terms are in section 3.
 
 ## 10. Testing strategy
 
@@ -426,17 +446,16 @@ Do not hand-edit these while implementing. Pass the reasoning to the commit skil
 
 Blocking Phase 0 answers, in order of impact:
 
-1. Target scale for launch and for 12 months (10, 100, 1000 users). It sets the isolation model, hosting, Brave plan and the amount of queueing work.
+1. Target scale for launch and for 12 months (10, 100, 1000 users; the closed beta is for 100). It sets the isolation model, hosting, Brave plan and the amount of queueing work.
 2. Hosting for a paid service (keep the home or office server, or move).
-3. Pricing and unit economics. Needs the cost-per-run measurement first.
+3. Pricing and unit economics (measured cost in section 3).
 4. Legal entity, jurisdiction and target markets (EU, Switzerland, others). It decides VAT, imprint, consumer-rights handling, and the controller.
 5. The shared newsletter model is acceptable commercially (section 9.5), and which of the 32 sources survive.
 6. Auth: email plus passkey as proposed, and whether the PIN stays.
 7. Which connectors customers get: IMAP, Google Calendar and Tasks, GitHub. Keep and SMS owner-only is the recommendation.
 8. Whether customers get the unattended `questions` surface and write skills, and what confirmation they need.
 9. Whether sensitive categories (health, beliefs, diary-like content) are excluded from model input for customers by default.
-10. Closed beta first, and the size of the beta.
-11. Whether the UI needs translation before launch (`user_settings.ui_language` does nothing yet), or content language only is enough.
+10. Whether the UI needs translation before launch (`user_settings.ui_language` does nothing yet), or content language only is enough.
 
 ## 13. Risks
 
@@ -453,5 +472,5 @@ Blocking Phase 0 answers, in order of impact:
 - Nginx and systemd unit files are in `/etc/nixos/hosts/pronix/`, outside this repo. Statements about timers, rate limits, `ADDRESS_HEADER`, `pg_hba` and how the SMS webhook is reached from the internet come from docs and the survey, not from reading the units.
 - Table and file counts come from a grep of the schema (40 tables). Per-route details come from reading the route files. Some pages' `.svelte` files were not opened.
 - Whether the `notes.source_key` unique index and the `search-columns.sql` columns exist in production.
-- Real cost per run, real Brave plan limits and the OpenAI account's rate limits. They are inputs to Phase 0, not assumptions.
+- The cost of a news briefing for any account but the owner's, and of context builds, chat and the meta-run; recorded tokens against OpenAI's usage view; the OpenAI account's rate limits; whether Brave allows a key per invited account.
 - Whether `drizzle-kit migrate` still hangs. The docs say it does.

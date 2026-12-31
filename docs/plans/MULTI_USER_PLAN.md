@@ -85,7 +85,7 @@ Shape of one run for one user today (from the code, no budget config exists):
 
 What multiplication by N does:
 
-- Brave: the cap is one global pool of 30 per UTC day, and every retry reserves another call. With 2 users the second user's desks already fail closed. Pacing is a 1100 ms in-process queue, so 30 searches take at least 33 s, and separate processes would not share it.
+- Brave: every account has its own 30 calls per UTC day on its own key (`src/search/account-key.ts`), and every retry reserves another call, so one account cannot use up another's. Pacing is one 1100 ms queue for the whole process, so the searches of all accounts wait for each other (28 for a full briefing, at least 31 s each), and separate processes would not share it.
 - OpenAI flex tier: 429 means "no flex capacity". Under concurrent load flex retries will stack. Rate limits (TPM, RPM) of the account tier will bite.
 - Wall clock: a run has a 3 h systemd timeout today. Staggering is mandatory if everyone wants a briefing at 06:30 local.
 

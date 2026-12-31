@@ -50,8 +50,9 @@ export interface RouteDef {
   /**
    * Registered for its offline tier and assistant surface, but never rendered as a nav link on
    * either surface - reachable only from a link inside another page (`/setup`, `/privacy` and
-   * `/terms` from `/settings`). A page earns this only when something else already links to it;
-   * it is not a way to hide a page nobody has gotten around to linking yet.
+   * `/terms` from `/settings`), or the public homepage `/home`, which signed-in readers never see.
+   * A page earns this only when something else already links to it; it is not a way to hide a page
+   * nobody has gotten around to linking yet.
    */
   hidden?: boolean;
 }
@@ -198,6 +199,15 @@ export const ROUTES: RouteDef[] = [
     icon: ICON.settings,
     headerIcon: true,
     children: ["/settings/email-accounts", "/settings/newsletters", "/settings/newsletters/rules"],
+  },
+  {
+    href: "/home",
+    id: "/home",
+    label: "Home",
+    surface: "global",
+    group: "system",
+    icon: ICON.report,
+    hidden: true,
   },
   {
     href: "/privacy",

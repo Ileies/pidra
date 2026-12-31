@@ -1,0 +1,99 @@
+/*
+ * The public homepage (`/home`) only: its palette, headline face and the few rules utilities cannot say.
+ * The colours are the logo's greens (`static/icons/icon.svg`) run from night to paper, fixed in both of the
+ * app's modes. The sample briefing is the app itself, so it uses the app's own ramp under `scheme-dark`.
+ */
+
+@font-face {
+  font-family: "Schibsted Grotesk Variable";
+  src: url("../fonts/schibsted-grotesk-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+.home {
+  --home-night: #0a1d16;
+  --home-forest: #114430;
+  --home-leaf: #a8cb97;
+  --home-mist: #dce8d7;
+  --home-paper: #f3f7f0;
+  --home-ink: #10261d;
+  --home-ink-soft: #456053;
+  --home-rule: #c6d6c1;
+  --home-alert: #ffc2b0;
+  --home-alert-ink: #9c2f14;
+
+  background: var(--home-paper);
+  color: var(--home-ink);
+  color-scheme: light;
+}
+
+/* What shows behind an overscroll, above the hero and below the footer. */
+body:has(.home) {
+  background: #0a1d16;
+}
+
+.home h1,
+.home h2,
+.home h3 {
+  font-family: "Schibsted Grotesk Variable", var(--font-sans);
+  text-wrap: balance;
+}
+.home h1 {
+  font-size: clamp(2.75rem, 1.6rem + 4.9vw, 4.6rem);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+}
+.home h2 {
+  font-size: clamp(2rem, 1.5rem + 2vw, 3.1rem);
+  font-weight: 700;
+  line-height: 1.06;
+  letter-spacing: -0.028em;
+}
+.home h3 {
+  font-size: 1.4rem;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+.home p {
+  text-wrap: pretty;
+}
+
+.home :focus-visible {
+  outline-color: var(--home-forest);
+}
+.home .home-night :focus-visible {
+  outline-color: var(--home-leaf);
+}
+
+/* First light on the horizon, which the briefing rises across. */
+.home-dawn {
+  background:
+    radial-gradient(60% 55% at 74% 104%, rgb(196 222 170 / 0.5), transparent 70%),
+    radial-gradient(110% 75% at 62% 112%, rgb(74 128 88 / 0.75), transparent 72%),
+    var(--home-night);
+}
+
+@keyframes home-rise {
+  from {
+    opacity: 0;
+    transform: translateY(2.5rem);
+  }
+}
+.home-rise {
+  animation: home-rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+/* The sample's entries open like the report's do: the chevron after the last word turns. */
+.home details > summary {
+  list-style: none;
+}
+.home details > summary::-webkit-details-marker {
+  display: none;
+}
+.home details[open] > summary .entry-prose > p:last-child::after {
+  transform: rotate(180deg);
+}

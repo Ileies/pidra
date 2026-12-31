@@ -39,10 +39,12 @@
     <!--
       Inline on purpose: a `<script src>` is an unbudgeted fetch that hangs in a blackhole. The
       CSP allows the inline scripts in this file by content hash, computed in vite.config.ts; keep
-      their tags free of attributes.
+      their tags free of attributes. Not on the public homepage: the worker precaches the whole app,
+      which a visitor has no use for. Every link out of that page loads a new document, so signing in
+      still registers it.
     -->
     <script>
-      if ('serviceWorker' in navigator) {
+      if ('serviceWorker' in navigator && location.pathname !== '/home') {
         navigator.serviceWorker.register('/service-worker.js', { type: 'module' }).catch(() => {});
       }
     </script>

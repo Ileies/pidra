@@ -39,9 +39,12 @@ const PRECACHE_CONCURRENCY = 3;
 /** On a device's first install the page is loading right now; its own requests go first. */
 const FIRST_INSTALL_DELAY_MS = 1_500;
 
+/** Served to link previews and crawlers of the public homepage; the app never shows them. */
+const NOT_FOR_THE_APP = new Set(["/og.png", "/llms.txt", "/robots.txt"]);
+
 const PRECACHE = [
   ...immutable.map((file) => file.path),
-  ...assets.map((file) => file.path),
+  ...assets.map((file) => file.path).filter((path) => !NOT_FOR_THE_APP.has(path)),
   ...prerendered.map((page) => page.path),
 ];
 

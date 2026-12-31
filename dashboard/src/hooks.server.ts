@@ -29,7 +29,7 @@ if (!building && !dev) installShutdownHandlers();
  * although not truly public: it self-gates inside the route (setup token before any credential
  * exists, `locals.session` after).
  */
-const PUBLIC_EXACT = new Set(["/login", "/join", "/setup", "/privacy", "/terms", "/manifest.webmanifest", "/service-worker.js", "/api/health"]);
+const PUBLIC_EXACT = new Set(["/home", "/login", "/join", "/setup", "/privacy", "/terms", "/manifest.webmanifest", "/service-worker.js", "/api/health"]);
 const PUBLIC_PREFIXES = ["/_app/", "/icons/", "/api/auth/"];
 
 function isPublic(pathname: string): boolean {
@@ -135,7 +135,9 @@ export const handle: Handle = async ({ event, resolve }) => {
       return stamp(Response.json({ error: "unauthorized" }, { status: 401 }), false);
     }
     // Not `.search`: SvelteKit forbids reading it while prerendering.
-    return stamp(new Response(null, { status: 303, headers: { location: loginUrl(event.url.pathname) } }), false);
+    // A visitor at the root gets the public homepage. The service worker still sends an expired session to `/login`.
+    const location = event.url.pathname === "/" ? "/home" : loginUrl(event.url.pathname);
+    return stamp(new Response(null, { status: 303, headers: { location } }), false);
   }
 
   // Server-rendered loads are replayed on hydration with headers filtered; `x-pidra` must survive

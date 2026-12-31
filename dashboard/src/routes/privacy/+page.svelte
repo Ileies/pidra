@@ -3,7 +3,7 @@
   import LegalSection from "#lib/components/LegalSection.svelte";
 </script>
 
-<LegalPage title="Privacy Policy" effective="December 25, 2026">
+<LegalPage title="Privacy Policy" effective="December 31, 2026">
   {#snippet intro()}
     PIDRA is a personal information assistant. Its purpose is to collect, connect, analyze, and
     retain information from the sources its operator connects, then use that information to
@@ -23,6 +23,22 @@
       Every person has a separate account, and the application only ever shows you your own data.
       That separation is enforced in the database, but it does not hide your data from the operator:
       the operator administers the database and can technically read what any account stores.
+    </p>
+  </LegalSection>
+
+  <LegalSection title="The launch email">
+    <p>
+      If you leave your email address on the homepage, PIDRA stores that address and the time you
+      gave it, for one purpose: to send you a single email when PIDRA opens. It is used with your
+      consent and for nothing else. You need no account for it, and it is not linked to one.
+    </p>
+    <p>
+      You can take the address off the list at any time under
+      <a class="text-primary-300 underline" href="/home#address" data-sveltekit-reload>What happens to my email address?</a>
+      on the homepage. The list is deleted once the email has been sent. A mailing service may be
+      used to send it and then receives the addresses for that purpose only. Copies in backups
+      expire as described under Retention and control. To limit abuse, the server counts sign-ups
+      per IP address in memory for an hour and does not store them.
     </p>
   </LegalSection>
 

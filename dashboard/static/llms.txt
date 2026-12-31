@@ -1,0 +1,9 @@
+# PIDRA
+
+> PIDRA writes one short briefing every morning for a single reader. It reads that person's mailboxes, newsletters and the day's news, and puts what needs them first.
+
+PIDRA is in a private beta that is open by invitation only. There is no public launch date yet. Anyone can leave an email address on the homepage to get one email on the day it opens.
+
+- [Homepage](https://pidra.de/home): what PIDRA does, a sample briefing, common questions and the launch email sign-up
+- [Privacy policy](https://pidra.de/privacy)
+- [Terms of service](https://pidra.de/terms)

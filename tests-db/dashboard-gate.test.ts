@@ -41,6 +41,11 @@ describe("who gets through", () => {
     expect(seen.resolved).toBe(0);
   });
 
+  test("the root without a session leads to the public homepage, not to the login", async () => {
+    const { res, seen } = await run("/");
+    expect([res.status, res.headers.get("location"), seen.resolved]).toEqual([303, "/home", 0]);
+  });
+
   test("an API request without a session is a 401 JSON, whatever the case of the prefix", async () => {
     for (const path of ["/api/notes", "/API/notes", "/Api/settings", "/api/offline/snapshot", "/api/auth"]) {
       const { res, seen } = await run(path);
@@ -51,10 +56,10 @@ describe("who gets through", () => {
   });
 
   test("only the listed pages and prefixes are public", async () => {
-    const open = ["/login", "/setup", "/privacy", "/terms", "/manifest.webmanifest", "/service-worker.js", "/api/health", "/_app/immutable/a.js", "/icons/192.png", "/api/auth/pin/verify", "/api/auth/webauthn/challenge"];
+    const open = ["/home", "/login", "/setup", "/privacy", "/terms", "/manifest.webmanifest", "/service-worker.js", "/api/health", "/_app/immutable/a.js", "/icons/192.png", "/api/auth/pin/verify", "/api/auth/webauthn/challenge"];
     for (const path of open) expect((await run(path)).seen.resolved, path).toBe(1);
 
-    const closed = ["/", "/2026-10-05", "/login/", "/loginx", "/setup/extra", "/api/healthz", "/api/health/deep", "/api/authx/pin", "/api/authorize", "/_app", "/_apps/x", "/icons", "/privacy/x", "/robots.txt", "/%6Cogin"];
+    const closed = ["/", "/home/", "/home/x", "/2026-10-05", "/login/", "/loginx", "/setup/extra", "/api/healthz", "/api/health/deep", "/api/authx/pin", "/api/authorize", "/_app", "/_apps/x", "/icons", "/privacy/x", "/robots.txt", "/%6Cogin"];
     for (const path of closed) expect((await run(path)).seen.resolved, path).toBe(0);
   });
 

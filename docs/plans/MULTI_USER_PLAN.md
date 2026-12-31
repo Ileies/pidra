@@ -10,7 +10,7 @@ Status: proposed 2026-10-07; checked against the code and production on 2026-12-
 | 3 Accounts and auth | done for invite-only | Open signup, transactional email, auth events and admin audit, auth state outside process memory, account suspension, bridge key separation |
 | 4 Onboarding and connectors | partly | Done: `/welcome` checklist, Gmail and Outlook sign-in, operator export and deletion, per-account harvest. Open: Google Calendar and Tasks per account, envelope encryption, the mail scrubber, interests and delivery time in onboarding |
 | 5 Billing | not started | Packages and their limits exist (`src/usage/packages.ts`, set by an operator). Open: names, prices, payment and everything else |
-| 6 Demo, landing | not started | Everything except the rewritten `/privacy` and `/terms`, which have had no legal review |
+| 6 Demo, landing | partly | Done: landing page `/home` with FAQ and launch-email sign-up, `llms.txt`, logged-out `/` redirect (not yet deployed; migration 0024 not applied). Open: pricing, demo, status, contact, legal review of the rewritten `/privacy` and `/terms` |
 | 7 Hardening | barely started | `bun run backup` works against production (database dump plus an encrypted copy of the server's `.env`, verified 2026-12-25) but the dumps are unencrypted and an off-site copy is open; staging, alerting, load test and runbook are missing |
 
 Near-term work is in `docs/todo/user.md`, `docs/todo/now.md` and `docs/todo/security.md`. The checklists below are not ticked item by item: this table is the status, the lists are the detail. Sections 1 and 4 describe the starting point and the target schema, not the current state.
@@ -218,7 +218,7 @@ issuance and delivery, identity verification, PIN policy, and rollout remain ope
 - [ ] Sessions reference a user, `locals.user` is set in `hooks.server.ts`, with idle timeout, device list, revoke one or all, and revoke on password or email change. Consider the `__Host-` cookie prefix.
 - [ ] Move in-memory auth state (challenges, pkv nonces, IP lockouts, per-nonce PIN counters in `ExpiringMap`) to Postgres, so a restart or a second process does not reset limits. Set `ADDRESS_HEADER` and `XFF_DEPTH` correctly behind nginx or the lockout keys on 127.0.0.1 for everyone (unverified, check the unit).
 - [ ] CSRF: enforce an Origin check on every state-changing JSON endpoint, not only form posts (`docs/todo/security.md` already lists this as open). Required before the first stranger logs in.
-- [ ] Hook allowlist additions: `/signup`, `/pricing`, `/welcome`, `/demo`, `/verify`, `/api/webhooks/stripe` (own signature check), `/api/oauth/*` as needed. Logged-out `/` goes to the landing page, because `/` is a mirrored route for logged-in users.
+- [ ] Hook allowlist additions: `/signup`, `/pricing`, `/welcome`, `/demo`, `/verify`, `/api/webhooks/stripe` (own signature check), `/api/oauth/*` as needed. Already in place: logged-out `/` goes to the landing page `/home`, because `/` is a mirrored route for logged-in users.
 - [ ] Admin role and `/admin` (A11), including user list, usage and cost per user, suspend and unsuspend, job queue, catalog management, prompt approval, and Brave and OpenAI spend. Any impersonation is read-only, explicit and audited in `admin_audit`.
 - [ ] Bridge identity: the bridge stops trusting loopback alone. Done (2026-12-10): every account call carries a 30 s HMAC-signed token naming the account and bound to the call's method and path (`X-Pidra-Bridge-Token`, `src/server/bridge-token.ts`); handlers read the account from the verified token, never from a header or body; the notes catch-all proxy forwards an explicit allowlist of seven routes. Still open: the signing key is one shared `PIDRA_BRIDGE_SECRET` in `.env` that both units read, so a leaked value still lets a caller mint a token for any account, and there is no single-use nonce store. Real separation needs an asymmetric key or per-unit credentials (`docs/todo/security.md`).
 - [ ] Transactional email: verification, magic link, billing notices, security notices, deletion confirmation. This needs a conscious exception to the "dashboard-only notifications" rule in `docs/architecture-rules.md`: system and security email is allowed, user-facing briefing notifications still are not email. The app sends no mail today (the `send_email` skill and SMTP were removed), so this is new, system-only sending.
@@ -258,8 +258,7 @@ Gate: end-to-end in Stripe test mode, including failed payment, cancel and react
 - [ ] Guest sessions (`auth_sessions.kind = demo`), created without signup via `/demo`. The data layer rejects every write for a demo session, not only the UI. The assistant, chat, skills, deepen, TTS generation, quick actions and push are disabled or served from canned content so the demo can never trigger a paid model call or a real side effect. Pre-generate demo audio if the Play button is shown.
 - [ ] Demo and the offline layer: namespace the IndexedDB and caches for the demo so a demo mirror never mixes with a real account on the same device (section 6.4). Add a clear "Demo" banner and a signup call to action.
 - [ ] Abuse controls on `/demo`: rate limit, no unbounded session creation, cheap to serve (the demo should be readable from a snapshot).
-- [ ] Landing page, pricing, FAQ, status and contact. Rewrite `/privacy` and `/terms` (today they speak of one "operator" who "configured your access"). They are prerendered, so adapter-node serves them without the hook's security headers. Fix that.
-- [ ] `dashboard/static/llms.txt`, shipped together with the landing page and not before (until then there is no public content to index): what PIDRA is, how to get access, and links to the public pages.
+- [ ] Pricing, status and contact (the landing page with its FAQ and `llms.txt` is `/home`, `docs/dashboard.md`). Rewrite `/privacy` and `/terms` (today they speak of one "operator" who "configured your access"). They are prerendered, so adapter-node serves them without the hook's security headers. Fix that.
 - [ ] Optional later: a "try it with your interests" teaser that needs no account. Not in v1 (it spends money for anonymous visitors).
 
 Gate: a visitor with no account can use the demo on a phone in under a minute, and cannot cause any write, spend or outbound message.
@@ -294,7 +293,7 @@ Gate: backup restore tested, load test passed, beta users ran for at least two w
 | `/runs`, `/runs/[id]` | User sees own runs. Platform runs and cost only in `/admin`. |
 | `/login`, `/setup` | Rewritten (Phase 3). `/setup` stops being an operator bootstrap for customers. |
 | `/privacy`, `/terms` | Rewritten, with a named controller, contact, processor list and retention. |
-| New | `/signup`, `/verify`, `/welcome` (landing), `/pricing`, `/onboarding`, `/billing`, `/account`, `/demo`, `/admin/*`. |
+| New | `/signup`, `/verify`, `/home` (landing, built), `/pricing`, `/onboarding`, `/billing`, `/account`, `/demo`, `/admin/*`. |
 
 Every new route must also be registered in `lib/routes.ts`, `lib/offline/tiers.ts` or `onlineOnly.ts`, `src/ai/surfaces.ts` and the blackhole `helpers.ts`, or `check-route-surfaces.ts` and `check-offline.ts` fail.
 

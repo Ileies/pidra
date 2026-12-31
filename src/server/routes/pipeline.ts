@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { deepen } from "../../ai/deepen";
 import { isUuid } from "../../util/ids";
 import { withAccountBudget } from "../../usage/account-budget";
+import { meterModelUsage } from "../../usage/model-usage";
 import { bridgeUser } from "../account";
 import { bodyOf } from "../http";
 
@@ -13,5 +14,5 @@ pipeline.post("/api/deepen", async (c) => {
   const valid = (ids ?? []).filter(isUuid).slice(0, 10);
   if (valid.length === 0) return c.json({ error: "No valid IDs" }, 400);
   const user = bridgeUser(c);
-  return c.json({ text: await withAccountBudget(user, () => deepen(user, valid)) });
+  return c.json({ text: await withAccountBudget(user, () => meterModelUsage(user, "deepen", () => deepen(user, valid))) });
 });

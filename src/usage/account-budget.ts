@@ -9,6 +9,7 @@ import { withPipelineUser } from "../db/tenant";
 import type { TenantId } from "../db/tenant-id";
 import { utcDay } from "../util/time";
 import { loadPackage, notIncluded } from "./entitlements";
+import { meterModelUsage } from "./model-usage";
 import type { Package } from "./packages";
 
 /** An account has used its share for the UTC day. The bridge answers it with a 429. */
@@ -104,7 +105,7 @@ async function reserveAgentMessage(user: TenantId, limit: number): Promise<void>
 }
 
 /**
- * Runs one assistant turn of `user` under its allowance and takes one of its daily messages. Refuses before
+ * Runs one assistant turn of `user` under its allowance, counted as its assistant usage, and takes one of its daily messages. Refuses before
  * `work` starts: a 403 when the package has no assistant, `BudgetExceeded` when the money or the messages are used up.
  */
 export async function withAgentTurn<T>(user: TenantId, work: () => Promise<T>, env: Record<string, string | undefined> = process.env): Promise<T> {
@@ -112,7 +113,8 @@ export async function withAgentTurn<T>(user: TenantId, work: () => Promise<T>, e
   if (pkg.agentMessages === 0) throw notIncluded("assistant");
   const allowance = await allowanceFor(user, pkg, env);
   if (pkg.agentMessages !== null) await reserveAgentMessage(user, pkg.agentMessages);
-  return allowance ? store.run(allowance, work) : work();
+  const metered = () => meterModelUsage(user, "assistant", work);
+  return allowance ? store.run(allowance, metered) : metered();
 }
 
 /**

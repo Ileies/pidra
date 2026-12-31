@@ -30,6 +30,7 @@ import { forEachAccount, hasEmailAccount, listJobAccounts } from "./pipeline/acc
 import { pruneDeletedNotes } from "./notes/store";
 import { runContextBuilder } from "../context-builder/run";
 import { hasCompletedRun } from "../context-builder/run-tracking";
+import { meterModelUsage } from "./usage/model-usage";
 
 const today = () => utcDay();
 
@@ -94,7 +95,7 @@ const JOBS: Record<string, (date: string) => Promise<unknown>> = {
   },
   "feedback": perAccount("feedback", (user, date) => runImplicitFeedback(user, date)),
   "source-scoring": perAccount("source-scoring", (user) => runWeeklySourceScoring(user)),
-  "meta-run": perAccount("meta-run", (user) => runWeeklyMetaRun(user)),
+  "meta-run": perAccount("meta-run", (user) => meterModelUsage(user, "meta_run", () => runWeeklyMetaRun(user))),
   "prune": perAccount("prune", (user) => pruneDeletedNotes(user)),
   "context-builder": perAccount("context-builder", harvest, harvestable),
   "context-seed": perAccount("context-seed", harvest, needingFirstHarvest),

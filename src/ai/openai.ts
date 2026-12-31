@@ -15,6 +15,7 @@ import { EXTRACTION_MODEL, SYNTHESIS_MODEL } from "./models";
 import { stripControlChars } from "../util/text";
 import { recordAiCall, recordUsage } from "../util/trace";
 import { assertModelBudget, chargeModelUsage } from "../usage/account-budget";
+import { noteModelUsage } from "../usage/model-usage";
 
 /**
  * The single OpenAI client (CLAUDE.md "OpenAI API rules"): `extractJson` (strict-schema JSON),
@@ -164,6 +165,7 @@ async function callModel(
   recordAiCall();
   recordUsage(tokensIn, tokensOut);
   chargeModelUsage(tokensIn, tokensOut);
+  await noteModelUsage(tokensIn, tokensOut);
   onUsage?.(tokensIn, tokensOut);
   return { response, tokensIn, tokensOut };
 }

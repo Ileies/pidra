@@ -10,7 +10,7 @@ export const LEGACY_TENANT_TABLES = [
 ] as const;
 
 // Created after the legacy inventory and gated from the moment of creation.
-export const SCOPED_TENANT_TABLES = ["audio_generation_jobs", "audio_provider_attempts", "beta_access_grants", "imap_mailbox_checkpoints", "jobs", "run_provider_attempts"] as const;
+export const SCOPED_TENANT_TABLES = ["audio_generation_jobs", "audio_provider_attempts", "beta_access_grants", "imap_mailbox_checkpoints", "jobs", "model_usage", "run_provider_attempts"] as const;
 
 export const CURRENT_PLATFORM_TABLES = ["brave_daily_usage", "launch_signups"] as const;
 

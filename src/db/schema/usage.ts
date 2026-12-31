@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, integer, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { bigint, check, foreignKey, index, integer, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { dateStr, pk, timestamptz } from "./columns";
 import { pipelineRuns } from "./pipeline";
 import { scopedOwnerId } from "./tenancy";
@@ -7,6 +7,21 @@ import { scopedOwnerId } from "./tenancy";
 export type RunProvider = "openai" | "brave";
 export type RunProviderOperation = "extraction" | "synthesis" | "conversation" | "web" | "news" | "context";
 export type RunProviderAttemptStatus = "started" | "succeeded" | "failed";
+export type ModelUsageKind = "assistant" | "deepen" | "meta_run";
+
+/** Model tokens spent outside a briefing run, summed per account, UTC day and kind. Only `src/usage/model-usage.ts` writes it. */
+export const modelUsage = pgTable("model_usage", {
+  userId: scopedOwnerId(),
+  day: dateStr("day").notNull(),
+  kind: text("kind").$type<ModelUsageKind>().notNull(),
+  calls: integer("calls").notNull(),
+  tokensIn: bigint("tokens_in", { mode: "number" }).notNull(),
+  tokensOut: bigint("tokens_out", { mode: "number" }).notNull(),
+}, (t) => [
+  primaryKey({ name: "model_usage_pkey", columns: [t.userId, t.day, t.kind] }),
+  check("model_usage_kind_ck", sql`${t.kind} IN ('assistant', 'deepen', 'meta_run')`),
+  check("model_usage_counts_ck", sql`${t.calls} > 0 AND ${t.tokensIn} >= 0 AND ${t.tokensOut} >= 0`),
+]);
 
 /** One provider attempt in an authenticated run. Usage metadata only; no source data or price. */
 export const runProviderAttempts = pgTable("run_provider_attempts", {

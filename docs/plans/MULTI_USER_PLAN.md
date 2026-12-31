@@ -10,7 +10,7 @@ Status: proposed 2026-10-07; checked against the code and production on 2026-12-
 | 3 Accounts and auth | done for invite-only | Open signup, transactional email, auth events and admin audit, auth state outside process memory, account suspension, bridge key separation |
 | 4 Onboarding and connectors | partly | Done: `/welcome` checklist, Gmail and Outlook sign-in, operator export and deletion, per-account harvest. Open: Google Calendar and Tasks per account, envelope encryption, the mail scrubber, interests and delivery time in onboarding |
 | 5 Billing | not started | Packages and their limits exist (`src/usage/packages.ts`, set by an operator). Open: names, prices, payment and everything else |
-| 6 Demo, landing | partly | Done: landing page `/home` with FAQ and launch-email sign-up, `llms.txt`, logged-out `/` redirect (not yet deployed; migration 0024 not applied). Open: pricing, demo, status, contact, legal review of the rewritten `/privacy` and `/terms` |
+| 6 Demo, landing | partly | Done: landing page `/home` with FAQ and launch-email sign-up, `llms.txt`, logged-out `/` redirect (deployed 2026-12-31 with migration 0024), `/imprint` page. Open: pricing, demo, status, contact, legal review of the rewritten `/privacy` and `/terms` |
 | 7 Hardening | barely started | `bun run backup` works against production (database dump plus an encrypted copy of the server's `.env`, verified 2026-12-25) but the dumps are unencrypted and an off-site copy is open; staging, alerting, load test and runbook are missing |
 
 Near-term work is in `docs/todo/user.md`, `docs/todo/now.md` and `docs/todo/security.md`. The checklists below are not ticked item by item: this table is the status, the lists are the detail. Sections 1 and 4 describe the starting point and the target schema, not the current state.
@@ -389,7 +389,7 @@ This section is an engineering checklist, not legal advice. Have a lawyer review
 
 ### 9.1 Roles and documents
 
-- [ ] Name the controller (a legal entity, address, contact). The current pages describe an anonymous "operator".
+- [ ] Name the controller as a legal entity. `/privacy` names the operator as controller and links `/imprint`, which shows the operator's details from the server's environment (`OPERATOR_*`); no entity is registered yet.
 - [ ] Data processing agreements and a subprocessor list: OpenAI, Brave, hosting provider, Stripe, transactional email provider, error tracking, backup storage, web push services (Apple, Google, Mozilla).
 - [ ] Records of processing, a DPIA (the product reads private mail, calendar and tasks of identifiable people), and a breach notification procedure (there is no `auth_events` or detection today, Phase 3 adds it).
 - [ ] Rewrite `/privacy` and `/terms`; add an imprint if the entity's jurisdiction requires one; consumer terms covering refunds and the EU withdrawal right for digital content; an acceptable use policy.

@@ -49,8 +49,8 @@ export interface RouteDef {
   secondary?: boolean;
   /**
    * Registered for its offline tier and assistant surface, but never rendered as a nav link on
-   * either surface - reachable only from a link inside another page (`/setup`, `/privacy` and
-   * `/terms` from `/settings`), or the public homepage `/home`, which signed-in readers never see.
+   * either surface - reachable only from a link inside another page (`/setup`, `/privacy`,
+   * `/terms` and `/imprint` from `/settings`), or the public homepage `/home`, which signed-in readers never see.
    * A page earns this only when something else already links to it; it is not a way to hide a page
    * nobody has gotten around to linking yet.
    */
@@ -222,6 +222,15 @@ export const ROUTES: RouteDef[] = [
     href: "/terms",
     id: "/terms",
     label: "Terms",
+    surface: "global",
+    group: "system",
+    icon: ICON.legal,
+    hidden: true,
+  },
+  {
+    href: "/imprint",
+    id: "/imprint",
+    label: "Imprint",
     surface: "global",
     group: "system",
     icon: ICON.legal,

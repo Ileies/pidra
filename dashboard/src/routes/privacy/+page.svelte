@@ -14,10 +14,10 @@
 
   <LegalSection title="Who operates PIDRA">
     <p>
-      PIDRA is a privately operated application. The person who invited you and runs this
-      installation is the operator and the contact for questions, access requests, and deletion
-      requests. If you do not know who that is, do not connect an account or provide data until
-      the operator identifies themselves to you.
+      PIDRA is a privately operated application. Its operator is the controller for the data
+      described here and the contact for questions, access requests, and deletion requests. Their
+      name and contact details are in the
+      <a class="text-primary-300 underline" href="/imprint">Imprint</a>.
     </p>
     <p>
       Every person has a separate account, and the application only ever shows you your own data.

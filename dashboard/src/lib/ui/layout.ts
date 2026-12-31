@@ -13,7 +13,7 @@ export const PAGE_SIZES = {
   app: "max-w-app",
   /** Single-column forms: the login gate. */
   form: "max-w-form",
-  /** Long-form legal text (privacy, terms): wider than `read`, still a capped prose measure. */
+  /** Long-form legal text (privacy, terms, imprint): wider than `read`, still a capped prose measure. */
   legal: "max-w-legal",
   /** Deliberately unconstrained: the chat's three-pane grid manages its own width. */
   full: "max-w-none",

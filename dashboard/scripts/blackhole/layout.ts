@@ -52,6 +52,7 @@ const SIZE: Record<string, "read" | "legal"> = {
   "/[date]/detail/[ids]": "read",
   "/privacy": "legal",
   "/terms": "legal",
+  "/imprint": "legal",
 };
 
 /** A row beyond the first on each table-like page, so a fixture shrunk back to one row fails here. */

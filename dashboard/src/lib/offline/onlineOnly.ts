@@ -8,6 +8,7 @@ import type { RouteDef } from "#lib/routes.js";
 /** Pages that need the connection, with the one line `OfflineNotice` says about why. */
 export const ONLINE_ONLY: Readonly<Record<string, { label: string; reason: string }>> = {
   "/home": { label: "Home", reason: "The public homepage and its sign-up form are only served live." },
+  "/imprint": { label: "Imprint", reason: "The operator's contact details are read from the server and are never kept on a device." },
   "/login": { label: "Login", reason: "Signing in needs a live connection to verify the passkey and PIN." },
   "/setup": { label: "Passkey", reason: "Registering a passkey or changing the PIN needs a live connection." },
   "/join": { label: "Join", reason: "Redeeming an invite or recovery link needs a live connection to check the code and save the passkey." },

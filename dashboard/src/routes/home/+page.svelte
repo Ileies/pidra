@@ -196,10 +196,11 @@
 
   <footer class="home-night border-t border-(--home-forest) bg-(--home-night) text-(--home-mist)">
     <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-7 gap-y-2 px-5 pt-5 pb-[calc(1.25rem+var(--safe-b))] sm:px-8">
-      <span class="mr-auto font-semibold text-white">PIDRA</span>
+      <span class="basis-full font-semibold text-white sm:mr-auto sm:basis-auto">PIDRA</span>
       <a href="/login" class="py-2 text-inherit">Log in</a>
       <a href="/privacy" class="py-2 text-inherit">Privacy</a>
       <a href="/terms" class="py-2 text-inherit">Terms</a>
+      <a href="/imprint" class="py-2 text-inherit">Imprint</a>
     </div>
   </footer>
 </div>

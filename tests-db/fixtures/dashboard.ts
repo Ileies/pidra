@@ -17,6 +17,10 @@ const privateEnv: Record<string, string | undefined> = {
   MAIL_GOOGLE_CLIENT_SECRET: undefined,
   MAIL_MICROSOFT_CLIENT_ID: undefined,
   MAIL_MICROSOFT_CLIENT_SECRET: undefined,
+  OPERATOR_NAME: undefined,
+  OPERATOR_ADDRESS: undefined,
+  OPERATOR_EMAIL: undefined,
+  OPERATOR_DETAILS: undefined,
 };
 const appEnv = { building: false, dev: false, version: "test-build" };
 

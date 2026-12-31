@@ -22,5 +22,10 @@ export const variables = defineEnvVars({
 	MAIL_GOOGLE_CLIENT_SECRET: { schema: (input) => input },
 	MAIL_MICROSOFT_CLIENT_ID: { schema: (input) => input },
 	MAIL_MICROSOFT_CLIENT_SECRET: { schema: (input) => input },
-	AUTH_SETUP_TOKEN: { schema: (input) => input }
+	AUTH_SETUP_TOKEN: { schema: (input) => input },
+	// Who runs this installation, shown on `/imprint`. Personal data: only ever in the server's env.
+	OPERATOR_NAME: { schema: (input) => input },
+	OPERATOR_ADDRESS: { schema: (input) => input },
+	OPERATOR_EMAIL: { schema: (input) => input },
+	OPERATOR_DETAILS: { schema: (input) => input }
 });

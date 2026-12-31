@@ -56,7 +56,7 @@ describe("who gets through", () => {
   });
 
   test("only the listed pages and prefixes are public", async () => {
-    const open = ["/home", "/login", "/setup", "/privacy", "/terms", "/manifest.webmanifest", "/service-worker.js", "/api/health", "/_app/immutable/a.js", "/icons/192.png", "/api/auth/pin/verify", "/api/auth/webauthn/challenge"];
+    const open = ["/home", "/login", "/setup", "/privacy", "/terms", "/imprint", "/manifest.webmanifest", "/service-worker.js", "/api/health", "/_app/immutable/a.js", "/icons/192.png", "/api/auth/pin/verify", "/api/auth/webauthn/challenge"];
     for (const path of open) expect((await run(path)).seen.resolved, path).toBe(1);
 
     const closed = ["/", "/home/", "/home/x", "/2026-10-05", "/login/", "/loginx", "/setup/extra", "/api/healthz", "/api/health/deep", "/api/authx/pin", "/api/authorize", "/_app", "/_apps/x", "/icons", "/privacy/x", "/robots.txt", "/%6Cogin"];

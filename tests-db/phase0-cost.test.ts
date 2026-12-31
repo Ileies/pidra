@@ -4,19 +4,19 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { useTestDatabase } from "./fixtures/database";
+import { addAccount, BRIDGE_OWNER_ID, useTestDatabase } from "./fixtures/database";
 import { estimate } from "../scripts/phase0/cost";
+import { requireTenantId } from "../src/db/tenant-id";
 
-const { sql } = await useTestDatabase();
-const query = await Bun.file(new URL("../scripts/phase0/usage-30d.sql", import.meta.url)).text();
+const database = await useTestDatabase();
+const { sql } = database;
+// After the database: src/db reads DATABASE_URL at import.
+const { accountUsage } = await import("../scripts/phase0/usage");
+const OWNER = requireTenantId(BRIDGE_OWNER_ID);
+const OTHER = requireTenantId("33333333-3333-4333-8333-333333333333");
+await addAccount(database, OTHER, "reader@example.test");
 const rates = { inputUsdPerMillion: 1, outputUsdPerMillion: 2, braveUsdPerThousand: 5 };
-const read = async () => {
-  const [row] = await sql.begin(async (tx) => {
-    await tx`SET TRANSACTION READ ONLY`;
-    return tx.unsafe(query);
-  });
-  return typeof row.usage === "string" ? JSON.parse(row.usage) : row.usage;
-};
+const read = async (user = OWNER) => await accountUsage(user) as any;
 
 test("empty telemetry is not a zero-dollar price per briefing", async () => {
   const result = estimate(await read(), rates);
@@ -40,7 +40,11 @@ test("retries are counted; buckets do not leak raw step labels or multiply audio
     await add(rows[0].id, label, n, "ok");
   }
   await add(rows[2].id, "ingest:imap:private@example.test", 200, "failed");
-  await sql`INSERT INTO brave_daily_usage (day,calls) VALUES ((now() AT TIME ZONE 'UTC')::date - 1,12)`;
+  await sql`INSERT INTO model_usage (user_id, day, kind, calls, tokens_in, tokens_out) VALUES
+    (${OWNER}, (now() AT TIME ZONE 'UTC')::date - 1, 'assistant', 3, 1000000, 0), (${OWNER}, (now() AT TIME ZONE 'UTC')::date - 2, 'assistant', 1, 0, 1000000),
+    (${OWNER}, (now() AT TIME ZONE 'UTC')::date, 'assistant', 9, 9, 9), (${OTHER}, (now() AT TIME ZONE 'UTC')::date - 1, 'deepen', 1, 7, 7)`;
+  await sql`INSERT INTO context_builder_runs (user_id, mode, status, started_at, sonnet_tokens_in, sonnet_tokens_out) VALUES
+    (${OWNER}, 'full', 'completed', now() - interval '3 days', 2000000, 500000), (${OWNER}, 'update', 'completed', now() - interval '4 days', 0, 0)`;
   const raw = await read();
   expect(JSON.stringify(raw)).not.toContain("private@example.test");
   expect(raw.traced_work.potential_neutral_desks.input_tokens).toBe(50);
@@ -52,11 +56,17 @@ test("retries are counted; buckets do not leak raw step labels or multiply audio
   expect(result.attempted_runs).toBe(3);
   expect(result.failed_runs).toBe(1);
   expect(result.delivered_report_dates).toBe(1);
-  expect(result.brave_all_surfaces_calls_by_utc_usage_day).toBe(12);
   expect(result.measured_pipeline_estimate_usd).toBeCloseTo(0.1215, 6);
   expect(result.estimate_per_attempted_run_usd).toBeCloseTo(0.1215 / 3, 6);
   expect(result.estimate_per_delivered_report_date_usd).toBeCloseTo(0.1215, 6);
   expect(() => estimate(raw, { ...rates, inputUsdPerMillion: -1 })).toThrow();
+  // Work outside a briefing is reported beside the per-briefing price, never inside it.
+  expect(result.outside_briefings).toEqual([{ kind: "assistant", ai_calls: 4, input_tokens: 1000000, output_tokens: 1000000, text_usd: 3 }]);
+  expect(result.context_builds).toEqual({ runs: 2, runs_without_tokens: 1, input_tokens: 2000000, output_tokens: 500000, text_usd: 3 });
+  // Another account's report counts none of it.
+  expect(await read(OTHER)).toMatchObject({ attempted_runs: 0, run_audio_estimate_usd: 0 });
+  expect((await read(OTHER)).traced_work).toEqual({});
+  expect((await read(OTHER)).outside_briefings).toEqual({ deepen: { ai_calls: 1, input_tokens: 7, output_tokens: 7 } });
 });
 
 test("operator entry point consumes only aggregate JSON and never prints malformed input", async () => {
@@ -68,10 +78,10 @@ test("operator entry point consumes only aggregate JSON and never prints malform
     return Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
   };
   try {
-    await Bun.write(file, JSON.stringify(await read()));
+    await Bun.write(file, JSON.stringify([{ account: "owner", package: "owner", usage: await read() }]));
     const [exit, out] = await invoke();
     expect(exit).toBe(0);
-    expect(JSON.parse(out)).toHaveProperty("estimate_per_delivered_report_date_usd");
+    expect(JSON.parse(out)).toEqual([expect.objectContaining({ account: "owner", estimate_per_delivered_report_date_usd: expect.any(Number) })]);
     await Bun.write(file, JSON.stringify({ "private@example.test": "should-not-appear" }));
     const [invalid, badOut, badErr] = await invoke();
     expect(invalid).toBe(1);

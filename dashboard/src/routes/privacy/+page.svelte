@@ -47,8 +47,10 @@
       A beta account uses the mailboxes you connect yourself, the newsletters you pick, web news
       searches, and what you write in PIDRA. It does not use the operator's own Google Calendar,
       Google Tasks, Google Keep, GitHub or SMS connections: those belong to the operator's
-      account alone and are never available to yours, so the Google section below applies only
-      where you have connected such a source yourself.
+      account alone and are never available to yours. What the Google Calendar and Tasks section
+      below says about reading them therefore concerns the operator's account. If you connect a
+      Gmail or Google Workspace mailbox, the section on mailbox sign-in and the rules for Google
+      data apply to you.
     </p>
   </LegalSection>
 
@@ -70,17 +72,36 @@
     </p>
   </LegalSection>
 
-  <LegalSection title="Google data and permissions">
+  <LegalSection title="Signing in to a Gmail or Outlook mailbox">
+    <p>
+      Gmail, Google Workspace, Outlook.com and Microsoft 365 mailboxes are connected through the
+      provider's own sign-in page, so PIDRA never receives your password. Google's permission for
+      this is full access to Gmail, the only one it offers for reading a mailbox over IMAP;
+      Microsoft's is IMAP access to your mailbox. Both would technically allow more than reading.
+      PIDRA only reads: it opens the mailbox read-only and does not send, change, move or delete
+      any message. It also learns the address you signed in with.
+    </p>
+    <p>
+      These messages are treated like mail from any other connected mailbox: they are stored in
+      your account, and sender, subject and text are sent to OpenAI to decide what matters to you
+      and to write your briefing and your long-term context. The key the provider issues is stored
+      encrypted and is removed when you delete the mailbox in PIDRA. That does not withdraw the
+      permission itself: do that in your Google or Microsoft account.
+    </p>
+  </LegalSection>
+
+  <LegalSection title="Google Calendar, Google Tasks and Google data">
     <p>
       With Google authorization, PIDRA reads calendar events and task lists to prepare briefings,
       track commitments, and answer user requests. At the user's request, its tools can create
-      calendar events and create or complete tasks. The current OAuth permissions are Google
-      Calendar events and Google Tasks. Email is fetched from separately configured mailboxes,
-      not through this Google OAuth grant. Google Keep uses a separate connection.
+      calendar events and create or complete tasks. This authorization covers Google Calendar
+      events and Google Tasks. It is separate from the Gmail sign-in above. Google Keep uses a
+      separate connection.
     </p>
     <p>
-      Google data may be stored in PIDRA's database and reports, combined with other connected
-      information, and sent as needed to an AI provider to produce the features above. PIDRA does
+      Google data, mail from a connected Gmail mailbox included, may be stored in PIDRA's database
+      and reports, combined with other connected information, and sent as needed to OpenAI, the AI
+      provider, to produce the features described here. PIDRA does
       not sell Google user data or use it for advertising or to train a general AI model. Its use
       of information received from Google APIs follows the Google API Services User Data Policy,
       including its Limited Use requirements.
@@ -97,12 +118,26 @@
     </p>
     <p>
       Data is stored on infrastructure controlled by the operator. Depending on the feature,
-      content or summaries may be sent to OpenAI for extraction, synthesis, or chat (with storage
-      of the request switched off), to Brave Search for queries (which are written from your
-      interests and priorities and can reveal them), to Google when reading or writing Calendar
-      and Tasks, and to push delivery services for notifications. These providers may process data in other
+      content or summaries may be sent to OpenAI for extraction, synthesis, chat, or speech, to
+      Brave Search for queries, to Google when reading or writing Calendar and Tasks, to Google or
+      Microsoft when reading a mailbox you signed in to there, and to push delivery services for
+      notifications. These providers may process data in other
       countries under their own terms and safeguards. PIDRA does not publish personal reports or
       sell personal data. Access is intended for the operator and people they explicitly allow.
+    </p>
+    <p>
+      <span class="font-medium text-surface-100">OpenAI.</span> PIDRA asks OpenAI not to store its
+      text requests. OpenAI states that it does not train its models on data sent this way, and
+      that it keeps logs of requests and answers for up to 30 days to detect abuse, or longer where
+      the law requires it. If you press Play on a briefing, the text of that briefing, personal
+      sections included, is sent to OpenAI's speech service, where the same applies. The audio that
+      comes back is stored in your account. Nothing is sent for speech unless you press Play.
+    </p>
+    <p>
+      <span class="font-medium text-surface-100">Brave Search.</span> Searches are made with the
+      Brave key you entered, so Brave can link them to your Brave account. News searches are written
+      from your interests and priorities and can reveal them. A search by the assistant, or a deep
+      dive into an item, can contain words from your question or the headline of that item.
     </p>
     <p>
       Connected credentials are used to access the corresponding source. Keep notes labelled

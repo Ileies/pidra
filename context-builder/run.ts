@@ -9,7 +9,7 @@ import { loadConfig } from "./config";
 import { saveCheckpoint, makeInitialCheckpoint } from "./checkpoint";
 import { loadErrors, getErrors } from "./errors";
 import { bindRun } from "./run-state";
-import { startProgress, pauseProgress, resumeProgress, getTokens } from "./progress";
+import { startProgress, pauseProgress, resumeProgress, getTokens, startTokens } from "./progress";
 import { startMemoryWatchdog, setWatchdogRunId, setWatchdogState } from "./watchdog";
 import { printInventory } from "./inventory";
 import {
@@ -119,6 +119,10 @@ export async function runContextBuilder(user: TenantId, options: ContextBuilderO
   }
 
   const state = makeInitialCheckpoint(runId, mode);
+  // Both from what a resumed run had spent: the first snapshot below would otherwise write its count back to 0.
+  startTokens(resumable ?? undefined);
+  state.openaiTokensIn = resumable?.tokensIn ?? 0;
+  state.openaiTokensOut = resumable?.tokensOut ?? 0;
   setWatchdogState(state);
   if (!dryRun) await saveCheckpoint(state);
   startProgress(state);

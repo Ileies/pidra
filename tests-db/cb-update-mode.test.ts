@@ -272,6 +272,6 @@ describe("the run-tracking loaders", () => {
     expect(await getResumableRun(OWNER)).toBeNull();
     await run("running", { startedAt: "2026-09-01T00:00:00Z" });
     const [{ id }] = await run("running", { startedAt: "2026-09-02T00:00:00Z" }).then(() => database.sql`select id from context_builder_runs order by started_at desc limit 1`);
-    expect(await getResumableRun(OWNER)).toEqual({ id, mode: "update" });
+    expect(await getResumableRun(OWNER)).toEqual({ id, mode: "update", tokensIn: 0, tokensOut: 0 });
   });
 });

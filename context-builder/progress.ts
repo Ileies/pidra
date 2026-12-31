@@ -47,6 +47,12 @@ export function resumeProgress(state: CheckpointState): void {
   render();
 }
 
+/** Starts the count for one build. The counters are the process's, and the monthly job builds one account after another; a resumed build goes on from what it had spent. */
+export function startTokens(spent: { tokensIn: number; tokensOut: number } = { tokensIn: 0, tokensOut: 0 }): void {
+  tokensInTotal = spent.tokensIn;
+  tokensOutTotal = spent.tokensOut;
+}
+
 export function addSonnetTokens(tokIn: number, tokOut: number): void {
   tokensInTotal += tokIn;
   tokensOutTotal += tokOut;

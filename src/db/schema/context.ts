@@ -71,6 +71,7 @@ export const contextBuilderRuns = pgTable("context_builder_runs", {
   completedAt: timestamptz("completed_at"),
   itemsIndexed: integer("items_indexed").default(0),
   itemsSkipped: integer("items_skipped").default(0),
+  // What the build's model calls used (historical names). 0 on every build before 2026-12-31: nothing wrote them.
   sonnetTokensIn: integer("sonnet_tokens_in").default(0),
   sonnetTokensOut: integer("sonnet_tokens_out").default(0),
   // Unread and no longer written: old rows point at an archival file from when the harvest was also kept on disk.

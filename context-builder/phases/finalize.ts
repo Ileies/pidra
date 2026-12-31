@@ -1,7 +1,7 @@
 // Phase 4 (called by run.ts): seeds contacts/rule notes, stores the document and marks the run
 // completed. runDbSeeding is also the whole of --seed-only.
 import { logError } from "../errors";
-import { stopProgress, updateProgress } from "../progress";
+import { getTokens, stopProgress, updateProgress } from "../progress";
 import { finalizeRun } from "../run-tracking";
 import { batchContacts } from "../pipeline/batch-contacts";
 import type { EmailExtraction } from "../pipeline/extract-email";
@@ -56,6 +56,7 @@ export async function finalizePhase(
     await finalizeRun(user, dbRunId, {
       itemsIndexed: totalIndexed,
       document,
+      tokens: getTokens(),
     });
   }
 

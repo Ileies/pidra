@@ -61,15 +61,16 @@ export async function getSkipSet(user: TenantId, source: string): Promise<Set<st
 
 // A run that died mid-way (crash, OOM-kill, watchdog trip) leaves its row status="running"
 // forever. This finds the newest one so run.ts can continue it (the resume mode).
-export async function getResumableRun(user: TenantId): Promise<{ id: string; mode: "full" | "update" } | null> {
+// The tokens are what it had spent so far, for the resumed build to go on counting from.
+export async function getResumableRun(user: TenantId): Promise<{ id: string; mode: "full" | "update"; tokensIn: number; tokensOut: number } | null> {
   const [row] = await withPipelineUser(user, (tx) => tx
-    .select({ id: contextBuilderRuns.id, mode: contextBuilderRuns.mode })
+    .select({ id: contextBuilderRuns.id, mode: contextBuilderRuns.mode, tokensIn: contextBuilderRuns.sonnetTokensIn, tokensOut: contextBuilderRuns.sonnetTokensOut })
     .from(contextBuilderRuns)
     .where(and(eq(contextBuilderRuns.userId, user), eq(contextBuilderRuns.status, "running")))
     .orderBy(desc(contextBuilderRuns.startedAt), desc(contextBuilderRuns.id))
     .limit(1));
   if (!row) return null;
-  return { id: row.id, mode: row.mode === "update" ? "update" : "full" };
+  return { id: row.id, mode: row.mode === "update" ? "update" : "full", tokensIn: row.tokensIn ?? 0, tokensOut: row.tokensOut ?? 0 };
 }
 
 export async function markStaleRunningAsFailed(user: TenantId): Promise<void> {
@@ -92,10 +93,13 @@ export async function createRun(user: TenantId, mode: "full" | "update"): Promis
   return runRow.id;
 }
 
-/** Only a `running` row takes a snapshot, so a flush that lands after the run ended cannot bring one back. */
+/**
+ * Only a `running` row takes a snapshot, so a flush that lands after the run ended cannot bring one back. Its token
+ * counts also go into the row's own columns, which outlive the snapshot: a build that dies has still been paid for.
+ */
 export async function saveRunProgress(user: TenantId, id: string, progress: CheckpointState): Promise<void> {
   await withPipelineUser(user, (tx) => tx.update(contextBuilderRuns)
-    .set({ progress })
+    .set({ progress, sonnetTokensIn: progress.openaiTokensIn, sonnetTokensOut: progress.openaiTokensOut })
     .where(and(eq(contextBuilderRuns.userId, user), eq(contextBuilderRuns.id, id), eq(contextBuilderRuns.status, "running"))));
 }
 
@@ -120,7 +124,7 @@ export async function loadRunErrors(user: TenantId, id: string): Promise<ErrorEn
 export async function finalizeRun(
   user: TenantId,
   id: string,
-  fields: { itemsIndexed: number; document: ContextDocument | null },
+  fields: { itemsIndexed: number; document: ContextDocument | null; tokens: { tokensIn: number; tokensOut: number } },
 ): Promise<boolean> {
   if (fields.document && missingSections(fields.document.fullContext).length > 0) {
     throw new Error("Context document is missing required headings");
@@ -132,6 +136,8 @@ export async function finalizeRun(
       completedAt: new Date().toISOString(),
       itemsIndexed: fields.itemsIndexed,
       document: fields.document,
+      sonnetTokensIn: fields.tokens.tokensIn,
+      sonnetTokensOut: fields.tokens.tokensOut,
       progress: null,
     })
     .where(and(eq(contextBuilderRuns.userId, user), eq(contextBuilderRuns.id, id), eq(contextBuilderRuns.status, "running")))

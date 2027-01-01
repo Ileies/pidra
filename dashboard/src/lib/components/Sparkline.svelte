@@ -15,6 +15,8 @@
     max?: number;
     /** Thresholds for the value colour, high to low. */
     tone?: (value: number) => string;
+    /** Renders min, max and latest. The default's one decimal suits scores and minutes, not cents. */
+    format?: (value: number) => string;
     width?: number;
     height?: number;
     label?: string;
@@ -24,6 +26,7 @@
     points,
     max = 10,
     tone = defaultTone,
+    format = (value) => value.toFixed(1),
     width = 80,
     height = 24,
     label = "Daily score",
@@ -60,7 +63,7 @@
 
   const title = $derived(
     stats
-      ? `${label}: ${stats.min.toFixed(1)}-${stats.max.toFixed(1)} over ${points.length} days, latest ${stats.last.toFixed(1)}`
+      ? `${label}: ${format(stats.min)}-${format(stats.max)} over ${points.length} days, latest ${format(stats.last)}`
       : `${label}: no data`,
   );
 </script>
@@ -101,7 +104,7 @@
     </svg>
     {#if stats}
       <span class="text-xs text-surface-400 tabular-nums whitespace-nowrap">
-        {stats.min.toFixed(1)}–{stats.max.toFixed(1)}
+        {format(stats.min)}–{format(stats.max)}
       </span>
     {/if}
   </span>

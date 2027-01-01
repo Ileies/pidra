@@ -113,6 +113,7 @@
             width={260}
             height={44}
             label="Cost per run in USD"
+            format={fmtCost}
             tone={() => "var(--color-success-500)"}
           />
         </Card>
